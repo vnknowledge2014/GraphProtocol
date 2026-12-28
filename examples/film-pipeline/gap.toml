@@ -1,0 +1,83 @@
+# GAP AI Film Pipeline Example (`ADR-064`, `spec/23-media-artifacts.md`, `MED-001`..`MED-008`)
+# Composes:
+#   1. script_docs  (docs)  — Script & storyboard Markdown/JSON vault (vectorless)
+#   2. audio_gen    (a2a)   — OmniMusic / TTS peer agent returning ArtifactRef envelopes
+#   3. video_gen    (a2a)   — ComfyUI / Veo peer clip generation agent returning ArtifactRef envelopes
+#   4. media        (media) — Thin OTIO v1 timeline graph, integrity verifier, cost-capped FFmpeg/Remotion
+#
+# Development API key (never commit raw production keys):
+#   gap_dev_film_key_01
+profile = "dev"
+
+[server]
+listen = "127.0.0.1:8080"
+shutdown_grace_ms = 5000
+
+[gateway]
+default_tenant = "studio-alpha"
+facade_spotlight = true
+
+[auth]
+allow_anonymous = false
+
+[telemetry]
+log_level = "info"
+log_json = false
+service_name = "gap-film-pipeline"
+
+# 1. Script & Storyboard Docs (Vectorless, Zero Embeddings)
+[[branches]]
+id = "script_docs"
+protocol = "docs"
+trust = "T1"
+
+[branches.docs]
+kind = "docs"
+root_dir = "scripts"
+retrieval_mode = "vectorless"
+
+# 2. OmniMusic / TTS Audio Generation Peer (A2A v1.0)
+[[branches]]
+id = "audio_gen"
+protocol = "a2a"
+trust = "T1"
+
+[branches.a2a]
+url = "http://127.0.0.1:9201"
+allow_loopback = true
+timeout_ms = 30000
+max_hops = 2
+
+# 3. ComfyUI / Veo Video Clip Generation Peer (A2A v1.0)
+[[branches]]
+id = "video_gen"
+protocol = "a2a"
+trust = "T1"
+
+[branches.a2a]
+url = "http://127.0.0.1:9202"
+allow_loopback = true
+timeout_ms = 60000
+max_hops = 2
+
+# 4. Media Timeline Graph, Verifier & Sandboxed Local Engine
+[[branches]]
+id = "media"
+protocol = "media"
+trust = "T1"
+
+[branches.media]
+workspace_dir = "workspace"
+# Uncomment and pin absolute paths on your workstation (zero $PATH lookup, MED-007):
+# ffmpeg_bin = "/opt/homebrew/bin/ffmpeg"
+# ffprobe_bin = "/opt/homebrew/bin/ffprobe"
+# remotion_bin = "/usr/local/bin/remotion"
+max_cost_micros = 5000000
+require_approval_above_micros = 500000
+
+[[api_keys]]
+id = "film-director-agent"
+# Replace with blake3("gap_dev_film_key_01") in local dev:
+key_hash = "8a7d1134387be2f4aeb799122161c9868d94bdbec857230c917947a746ac8ba3"
+tenant = "studio-alpha"
+scopes = ["read", "mutate", "task"]

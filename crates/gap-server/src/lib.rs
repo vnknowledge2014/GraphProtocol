@@ -54,7 +54,10 @@ pub use assemble::{
 };
 pub use bytes::Bytes;
 pub use embed::{EmbeddedGateway, EmbeddedGatewayBuilder};
-pub use gap_a2a::inbound::{A2aTaskBackend, InboundSendRequest};
+pub use gap_a2a::inbound::{
+    A2aTaskBackend, FleetHardwareLoad, FleetRuntimeDescriptor, FleetRuntimeProvider,
+    InboundSendRequest,
+};
 pub use gap_a2a::wire::{
     A2aArtifact, A2aMessage, A2aPart, A2aRole, A2aTask, A2aTaskState, A2aTaskStatus,
 };

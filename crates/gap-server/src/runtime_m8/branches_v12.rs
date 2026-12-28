@@ -1,6 +1,7 @@
-//! Production builders for the 8 extended v1.2a branch protocols (`Graphql`, `Sql`, `Grpc`,
-//! `Cli`, `Code`, `Ndc`, `Olap`, `Surreal`) wiring `RedactingVault` + shared `Arc<Redactor>` and
-//! `wrap_connector_with_redactor` (`DATA-012`, `DATA-013`, `SEC-041`, `SEC-075`, `INV-15`).
+//! Production builders for extended branch protocols (`Graphql`, `Sql`, `Grpc`,
+//! `Cli`, `Code`, `Ndc`, `Olap`, `Surreal`, `Browser`, `Computer`, `Lsp`, `Docs`, `Media`) wiring
+//! `RedactingVault` + shared `Arc<Redactor>` and `wrap_connector_with_redactor`
+//! (`DATA-012`, `DATA-013`, `SEC-041`, `SEC-075`, `INV-15`, `ADR-061`..`ADR-064`).
 
 #[allow(unused_imports)]
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,10 +23,11 @@ use gap_core::clock::SystemClock;
 #[allow(unused_imports)]
 use gap_core::config::{
     BranchAuthKind, BranchAuthSpec, BrowserBranchSpec, CliBranchSpec, CliOpKind, CliSideEffectKind,
-    CodeBranchSpec, ComputerBranchSpec, GraphqlAuthBranchKind, GraphqlBatchKind, GraphqlBranchSpec,
-    GrpcBranchSpec, HasuraJwtAlgSpec, NdcBranchSpec, OlapAuthBranchKind, OlapBranchSpec,
-    OlapScalarBranchKind, SqlBranchSpec, SqlColumnTypeKind, SqlDialectKind, SqlOpKind,
-    SurrealAuthBranchKind, SurrealBranchSpec, SurrealSqlEndpointModeConfig,
+    CodeBranchSpec, ComputerBranchSpec, DocsBranchSpec, GraphqlAuthBranchKind, GraphqlBatchKind,
+    GraphqlBranchSpec, GrpcBranchSpec, HasuraJwtAlgSpec, LspBranchSpec, MediaBranchSpec,
+    NdcBranchSpec, OlapAuthBranchKind, OlapBranchSpec, OlapScalarBranchKind, Profile,
+    SqlBranchSpec, SqlColumnTypeKind, SqlDialectKind, SqlOpKind, SurrealAuthBranchKind,
+    SurrealBranchSpec, SurrealSqlEndpointModeConfig,
 };
 #[allow(unused_imports)]
 use gap_core::ids::{BranchId, TenantId, TenantScope};
@@ -41,6 +43,10 @@ use gap_ngc_cli::{
 };
 #[cfg(feature = "adapter-code")]
 use gap_ngc_code::{CodeGraphConnector, CodeIndexConfig, CodeIndexer};
+#[cfg(feature = "adapter-docs")]
+use gap_ngc_docs::{
+    DocsConnector, DocsIndexer, DocsIndexerConfig, LibreOfficeBridge, LibreOfficeConfig,
+};
 #[cfg(feature = "adapter-graphql")]
 use gap_ngc_graphql::{
     BatchStrategy, GraphqlAuthStrategy, GraphqlConfig, GraphqlConnector, HasuraJwtAlgorithm,
@@ -51,6 +57,10 @@ use gap_ngc_grpc::{
     AdminClassificationPolicy, DescriptorSource, GrpcConfig, GrpcConnector, GrpcCredential,
     TrustTier as GrpcTrustTier,
 };
+#[cfg(feature = "adapter-lsp")]
+use gap_ngc_lsp::LspConnector;
+#[cfg(feature = "adapter-media")]
+use gap_ngc_media::{MediaConnector, MediaConnectorConfig};
 #[cfg(feature = "adapter-ndc")]
 use gap_ngc_ndc::{NdcAuthConfig, NdcConfig, NdcConnector};
 #[cfg(feature = "adapter-olap")]
@@ -75,7 +85,7 @@ use gap_sec::manifest::ExecAllowList;
 use gap_sec::sandbox::{SandboxLauncher, SandboxProfile};
 #[allow(unused_imports)]
 use gap_sec::vault::{RedactingVault, Redactor, Vault};
-#[cfg(feature = "adapter-code")]
+#[cfg(any(feature = "adapter-code", feature = "adapter-docs"))]
 use gap_store::{Caller, SqliteConfig, SqliteContextStore};
 
 #[allow(dead_code)]
@@ -757,31 +767,39 @@ pub async fn build_default_code_branch(
     );
     let default_tenant: TenantScope = server_file.config().gateway.default_tenant.scope();
     let caller = Caller::new("gap-server");
-    if spec.index_on_startup {
-        let root_dir = resolve_rel_path(server_file.base_dir(), &spec.root_dir);
-        let mut idx_cfg = CodeIndexConfig::new(&spec.repo_id, root_dir);
-        if !spec.scip_paths.is_empty() {
-            idx_cfg = idx_cfg.with_scip_paths(
-                spec.scip_paths
-                    .iter()
-                    .map(|p| resolve_rel_path(server_file.base_dir(), p))
-                    .collect(),
-            );
-        }
-        if let Some(debounce) = spec.debounce_ms {
-            idx_cfg.debounce_ms = debounce;
-        }
-        let mut indexer = CodeIndexer::new(
-            idx_cfg,
-            Arc::clone(&store),
-            default_tenant.clone(),
-            caller.clone(),
+    let root_dir = resolve_rel_path(server_file.base_dir(), &spec.root_dir);
+    let mut idx_cfg =
+        CodeIndexConfig::new(&spec.repo_id, root_dir).with_retrieval_mode(spec.retrieval_mode);
+    if !spec.scip_paths.is_empty() {
+        idx_cfg = idx_cfg.with_scip_paths(
+            spec.scip_paths
+                .iter()
+                .map(|p| resolve_rel_path(server_file.base_dir(), p))
+                .collect(),
         );
+    }
+    if let Some(debounce) = spec.debounce_ms {
+        idx_cfg = idx_cfg.with_debounce_ms(debounce);
+    }
+    if !spec.enabled_languages.is_empty() {
+        idx_cfg = idx_cfg.with_enabled_languages(spec.enabled_languages.clone());
+    }
+    if !spec.external_grammar_plugins.is_empty() {
+        idx_cfg = idx_cfg.with_external_grammar_plugins(spec.external_grammar_plugins.clone());
+    }
+    let mut indexer = CodeIndexer::new(
+        idx_cfg,
+        Arc::clone(&store),
+        default_tenant.clone(),
+        caller.clone(),
+    );
+    if spec.index_on_startup {
         indexer
             .reindex_full()
             .map_err(|e| init_err(branch_id, redactor, format!("code index failed: {e}")))?;
     }
-    let connector = CodeGraphConnector::new(branch_id.as_str(), store, default_tenant, caller);
+    let connector = CodeGraphConnector::from_indexer(branch_id.as_str(), &indexer)
+        .with_retrieval_mode(spec.retrieval_mode);
     wrap_connector_with_redactor(branch_id, connector, redactor).await
 }
 
@@ -1377,6 +1395,177 @@ pub async fn build_default_surreal_branch(
         reason:
             "branch protocol `surreal` requires `gap-server` feature `adapter-surreal` (`FED-014`)"
                 .to_owned(),
+    })
+}
+
+/// Builds a lazy sandboxed `gap-ngc-lsp` bridge branch (`LSP-001`..`LSP-008`, `ADR-062`).
+#[cfg(feature = "adapter-lsp")]
+pub async fn build_default_lsp_branch(
+    server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _trust_tier: TrustTier,
+    spec: &LspBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    let redactor = Arc::clone(server_file.secret_redactor());
+    if server_file.config().profile == Profile::Prod && spec.allow_unpinned_dev {
+        return Err(init_err(
+            branch_id,
+            &redactor,
+            "lsp `allow_unpinned_dev = true` is forbidden in `prod` profile (LSP-003)",
+        ));
+    }
+    let mut connector =
+        LspConnector::from_branch_spec(branch_id.as_str(), spec, server_file.base_dir())
+            .map_err(|e| init_err(branch_id, &redactor, e.to_string()))?
+            .with_default_tenant(server_file.config().gateway.default_tenant.as_str())
+            .with_strict_tenant(true);
+    if spec.allow_writes {
+        let approval_vk = super::vault_and_branches::load_approval_verifying_key(
+            server_file,
+            branch_id,
+            &redactor,
+        )?;
+        connector = connector.with_approval_verifying_key(approval_vk);
+    }
+    wrap_connector_with_redactor(branch_id, connector, &redactor).await
+}
+
+/// Stub error constructor when `adapter-lsp` feature is disabled (`LSP-001`).
+#[cfg(not(feature = "adapter-lsp"))]
+pub async fn build_default_lsp_branch(
+    _server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _trust_tier: TrustTier,
+    _spec: &LspBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason: "branch protocol `lsp` requires `gap-server` feature `adapter-lsp` (`LSP-001`)"
+            .to_owned(),
+    })
+}
+
+/// Builds a universal vectorless `gap-ngc-docs` branch (`DOC-001`..`DOC-012`, `ADR-063`).
+#[cfg(feature = "adapter-docs")]
+pub async fn build_default_docs_branch(
+    server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    trust_tier: TrustTier,
+    spec: &DocsBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    let redactor = Arc::clone(server_file.secret_redactor());
+    let is_prod = server_file.config().profile == Profile::Prod;
+    if is_prod && spec.libreoffice_bin.is_some() && !spec.libreoffice_sandbox {
+        return Err(init_err(
+            branch_id,
+            &redactor,
+            "docs `libreoffice_sandbox = false` is forbidden in `prod` profile when `libreoffice_bin` is set (DOC-005, SEC-070)",
+        ));
+    }
+    let root_dir = resolve_rel_path(server_file.base_dir(), &spec.root_dir);
+    let db_path = resolve_state_dir(server_file).join(format!("docs-{branch_id}.db"));
+    let store = Arc::new(
+        SqliteContextStore::open(SqliteConfig::new(&db_path), Arc::new(SystemClock))
+            .map_err(|e| init_err(branch_id, &redactor, format!("docs store open failed: {e}")))?,
+    );
+    let default_tenant: TenantScope = server_file.config().gateway.default_tenant.scope();
+    let caller = Caller::new("gap-server");
+    let mut dcfg = DocsIndexerConfig::new(branch_id.as_str(), spec.kind, root_dir);
+    dcfg.retrieval_mode = spec.retrieval_mode;
+    dcfg.denied_globs = spec.denied_globs.clone();
+    dcfg.denied_tags = spec.denied_tags.clone();
+    dcfg.allow_office_write = spec.allow_office_write;
+    dcfg.trust_tier = trust_tier;
+    if let Some(max_bytes) = spec.max_file_bytes {
+        dcfg.max_file_bytes = max_bytes;
+    }
+    if let Some(max_ratio) = spec.max_zip_ratio {
+        dcfg.max_zip_ratio = max_ratio;
+    }
+    let libreoffice = spec.libreoffice_bin.as_ref().map(|bin| {
+        let lo_cfg = LibreOfficeConfig {
+            bin_path: Some(PathBuf::from(bin)),
+            sandbox_enabled: spec.libreoffice_sandbox,
+            is_prod,
+            allow_unsandboxed_dev: !is_prod && !spec.libreoffice_sandbox,
+            ..LibreOfficeConfig::default()
+        };
+        dcfg.libreoffice = Some(lo_cfg.clone());
+        Arc::new(LibreOfficeBridge::new(lo_cfg))
+    });
+    let indexer = Arc::new(
+        DocsIndexer::new(dcfg, store, default_tenant, caller)
+            .map_err(|e| init_err(branch_id, &redactor, e.message()))?,
+    );
+    indexer.index_all().map_err(|e| {
+        init_err(
+            branch_id,
+            &redactor,
+            format!("docs index failed: {}", e.message()),
+        )
+    })?;
+    let mut connector = DocsConnector::new(branch_id.as_str(), indexer).with_strict_tenant(true);
+    if let Some(lo) = libreoffice {
+        connector = connector.with_libreoffice(lo);
+    }
+    wrap_connector_with_redactor(branch_id, connector, &redactor).await
+}
+
+/// Stub error constructor when `adapter-docs` feature is disabled (`DOC-001`).
+#[cfg(not(feature = "adapter-docs"))]
+pub async fn build_default_docs_branch(
+    _server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _trust_tier: TrustTier,
+    _spec: &DocsBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason: "branch protocol `docs` requires `gap-server` feature `adapter-docs` (`DOC-001`)"
+            .to_owned(),
+    })
+}
+
+/// Builds a cost-capped, `ArtifactRef`-backed `gap-ngc-media` branch (`MED-001`..`MED-008`, `ADR-064`).
+#[cfg(feature = "adapter-media")]
+pub async fn build_default_media_branch(
+    server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    trust_tier: TrustTier,
+    spec: &MediaBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    let redactor = Arc::clone(server_file.secret_redactor());
+    let workspace_root = resolve_rel_path(server_file.base_dir(), &spec.workspace_dir);
+    let approval_vk =
+        super::vault_and_branches::load_approval_verifying_key(server_file, branch_id, &redactor)?;
+    let mut mcfg =
+        MediaConnectorConfig::from_branch_spec(branch_id.as_str(), workspace_root, spec.clone());
+    mcfg.trust_tier = trust_tier;
+    mcfg.approval_verifying_key = Some(approval_vk);
+    mcfg.redactor = Arc::clone(&redactor);
+    let connector =
+        MediaConnector::new(mcfg).map_err(|e| init_err(branch_id, &redactor, e.to_string()))?;
+    wrap_connector_with_redactor(branch_id, connector, &redactor).await
+}
+
+/// Stub error constructor when `adapter-media` feature is disabled (`MED-001`).
+#[cfg(not(feature = "adapter-media"))]
+pub async fn build_default_media_branch(
+    _server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _trust_tier: TrustTier,
+    _spec: &MediaBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason: "branch protocol `media` requires `gap-server` feature `adapter-media` (`MED-001`)"
+            .to_owned(),
     })
 }
 

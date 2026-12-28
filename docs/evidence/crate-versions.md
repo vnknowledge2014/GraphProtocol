@@ -130,3 +130,34 @@ Verified offline against the 218 vendored upstream files in `third_party/specs/`
   - `fips203 0.5.0` (`MIT OR Apache-2.0`, `#![deny(..., unsafe_code)]`, features `["default-rng", "ml-kem-768", "ml-kem-1024"]`) — NIST FIPS 203 ML-KEM-768 / ML-KEM-1024 key encapsulation mechanism used in pure-Rust `X25519MLKEM768` (`0x11EC`) TLS 1.3 and HTTP/3 QUIC key exchange alongside `ring::kx_group::X25519`.
   - `fips204 0.5.0` (`MIT OR Apache-2.0`, `#![deny(..., unsafe_code)]`, features `["default-rng", "ml-dsa-65", "ml-dsa-87"]`) — NIST FIPS 204 ML-DSA-65 / ML-DSA-87 digital signature standard used across JWT/JWKS (`kty: "AKP"`), W3C VC v2.0 Execution Receipts (`mldsa65-jcs-2026` and multi-proof `[eddsa-jcs-2022, mldsa65-jcs-2026]`), `AuditAnchor`/`AuditAnchorV2`, `T0` `BranchManifest`, and A2A `AgentCard`.
   - Transitive pure-Rust crates locked & vendored: `sha3 0.10.9`, `keccak 0.1.6`, `digest 0.10.7`, `crypto-common 0.1.7`, `block-buffer 0.10.4`, `generic-array 0.14.7`, `cpufeatures 0.2.17` (all `MIT OR Apache-2.0`). Zero `aws-lc-rs`, `aws-lc-sys`, or `BSL` crates added; `cargo deny --offline check advisories bans licenses sources` passes cleanly.
+
+## ADR-061 / ADR-063 / WP-M22-01 Addendum: Tree-Sitter 0.27 Grammars & Pure-Rust Docs/PDF/Office (2026-12-28)
+
+Verified on host `rustc 1.100.1` / `cargo 1.100.1` (`edition = "2024"`, workspace `rust-version = "1.98.1"`) against `tree-sitter 0.27.1` (`LANGUAGE_VERSION=15`, `MIN_COMPATIBLE=13`) and `deny.toml` (`cargo-deny 0.22.2`). All 14 grammar crates (15 `Language` exports including `tsx`) passed runtime `Parser::set_language` checks; all 6 document/PDF/Office crates compiled cleanly with zero `aws-lc-rs`, `aws-lc-sys`, `webpki-roots`, `surrealdb`, or duplicate `axum`/`hyper`/`prost`/`tower`.
+
+| Tier / Feature | Crate | Pin | License | ABI / Notes |
+|---|---|---|---|---|
+| Runtime | `tree-sitter` | `0.27.3` (`^0.27.1`) | `MIT` | Workspace constraint `0.27.1` resolved to `0.27.3` in `Cargo.lock`; `tree-sitter-language 0.1.9` |
+| `lang-core` | `tree-sitter-rust` | `0.24.2` | `MIT` | `abi=15`, PASS |
+| `lang-core` | `tree-sitter-typescript` | `0.23.2` | `MIT` | `typescript abi=14`, `tsx abi=14`, PASS |
+| `lang-core` | `tree-sitter-javascript` | `0.25.0` | `MIT` | `abi=15`, PASS |
+| `lang-core` | `tree-sitter-python` | `0.25.0` | `MIT` | `abi=15`, PASS |
+| `lang-core` | `tree-sitter-go` | `0.25.0` | `MIT` | `abi=15`, PASS |
+| `lang-core` | `tree-sitter-java` | `0.23.5` | `MIT` | `abi=14`, PASS |
+| `lang-core` | `tree-sitter-c` | `0.24.2` | `MIT` | `abi=15`, PASS |
+| `lang-core` | `tree-sitter-cpp` | `0.23.4` | `MIT` | `abi=14`, PASS |
+| `lang-extended` | `tree-sitter-c-sharp` | `0.25.1` | `MIT` | `abi=15`, PASS |
+| `lang-extended` | `tree-sitter-ruby` | `0.23.1` | `MIT` | `abi=14`, PASS |
+| `lang-extended` | `tree-sitter-php` | `0.26.0` | `MIT` | `abi=15`, PASS |
+| `lang-extended` | `tree-sitter-bash` | `0.25.1` | `MIT` | `abi=15`, PASS |
+| `lang-extended` | `tree-sitter-html` | `0.23.2` | `MIT` | `abi=14`, PASS |
+| `lang-extended` | `tree-sitter-css` | `0.25.0` | `MIT` | `abi=15`, PASS |
+| `gap-ngc-docs` | `zip` | `9.10.1` | `MIT` | `default-features = false, features = ["deflate"]` |
+| `gap-ngc-docs` | `quick-xml` | `0.42.0` | `MIT` | Pinned to `0.42.0` (`0.43.0` available) to match `calamine 0.41.0` (`^0.42`) without duplicating `quick-xml` |
+| `gap-ngc-docs` | `calamine` | `0.41.0` | `MIT` | Pure-Rust `XLSX`/`ODS`/`XLS` reader (`zip ^9.1`, `quick-xml ^0.42`) |
+| `gap-ngc-docs` | `rust_xlsxwriter` | `0.107.0` | `MIT OR Apache-2.0` | Pure-Rust `XLSX` writer (gated by `allow_office_write = false` default, `DOC-006`) |
+| `gap-ngc-docs` | `lopdf` | `0.48.0` | `MIT` | Pure-Rust Tier-1 PDF extraction (`flate2 ^1.1`, `aes ^0.9`) |
+| `gap-ngc-docs` | `flate2` | `1.2.0` | `MIT OR Apache-2.0` | `default-features = false, features = ["rust_backend"]` (`miniz_oxide`) |
+
+- **Already vendored structured doc/config parsers (no new crate needed):** `serde_json 1.0.157`, `toml 1.1.8+spec-1.1.0`, `pulldown-cmark 0.13.6` (YAML/frontmatter parsed in pure Rust inside `gap-ngc-code` / `gap-ngc-docs`).
+- **Dropped / deferred grammars:** None — all 8 `lang-core` and all 6 `lang-extended` grammars passed SPDX license and ABI-14/15 checks. Additional languages remain opt-in Tier-3 external plugins via `CodeBranchSpec.external_grammar_plugins` (`KGR-010`).

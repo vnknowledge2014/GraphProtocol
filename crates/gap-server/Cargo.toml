@@ -26,6 +26,9 @@ adapter-vector = ["dep:gap-ngc-vector"]
 adapter-peer = ["dep:gap-ngc-peer"]
 adapter-browser = ["dep:gap-ngc-browser"]
 adapter-computer = ["dep:gap-ngc-computer"]
+adapter-lsp = ["dep:gap-ngc-lsp"]
+adapter-docs = ["dep:gap-ngc-docs"]
+adapter-media = ["dep:gap-ngc-media"]
 adapters-all = [
     "adapter-openapi",
     "adapter-grpc",
@@ -40,6 +43,9 @@ adapters-all = [
     "adapter-peer",
     "adapter-browser",
     "adapter-computer",
+    "adapter-lsp",
+    "adapter-docs",
+    "adapter-media",
 ]
 
 [[bin]]
@@ -68,8 +74,11 @@ gap-ngc-browser = { workspace = true, optional = true }
 gap-ngc-cli = { workspace = true, optional = true }
 gap-ngc-code = { workspace = true, optional = true }
 gap-ngc-computer = { workspace = true, optional = true }
+gap-ngc-docs = { workspace = true, optional = true }
 gap-ngc-graphql = { workspace = true, optional = true }
 gap-ngc-grpc = { workspace = true, optional = true }
+gap-ngc-lsp = { workspace = true, optional = true }
+gap-ngc-media = { workspace = true, optional = true }
 gap-ngc-ndc = { workspace = true, optional = true }
 gap-ngc-olap = { workspace = true, optional = true }
 gap-ngc-openapi = { workspace = true, optional = true }
@@ -103,6 +112,7 @@ tracing-subscriber = { workspace = true, features = ["env-filter", "json"] }
 uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
+gap-a2a.workspace = true
 gap-testkit.workspace = true
 hyper-util = { workspace = true, features = ["client-legacy", "http1", "http2", "tokio"] }
 proptest.workspace = true
@@ -158,6 +168,10 @@ required-features = ["full"]
 
 [[test]]
 name = "m21_adaptive_engine"
+required-features = ["full"]
+
+[[test]]
+name = "m22_wiring"
 required-features = ["full"]
 
 [[test]]

@@ -1126,6 +1126,39 @@ impl BranchFactory for DefaultBranchFactory {
                     )
                     .await
                 }
+                BranchProtocol::Lsp => {
+                    let spec = branch.lsp.as_ref().ok_or_else(|| missing_table("lsp"))?;
+                    crate::runtime_m8::build_default_lsp_branch(
+                        server_file,
+                        branch_index,
+                        &branch.id,
+                        branch.trust_tier(),
+                        spec,
+                    )
+                    .await
+                }
+                BranchProtocol::Docs => {
+                    let spec = branch.docs.as_ref().ok_or_else(|| missing_table("docs"))?;
+                    crate::runtime_m8::build_default_docs_branch(
+                        server_file,
+                        branch_index,
+                        &branch.id,
+                        branch.trust_tier(),
+                        spec,
+                    )
+                    .await
+                }
+                BranchProtocol::Media => {
+                    let spec = branch.media.as_ref().ok_or_else(|| missing_table("media"))?;
+                    crate::runtime_m8::build_default_media_branch(
+                        server_file,
+                        branch_index,
+                        &branch.id,
+                        branch.trust_tier(),
+                        spec,
+                    )
+                    .await
+                }
             }
         })
     }
@@ -1904,6 +1937,36 @@ fn branch_protocol_and_endpoint(branch: &BranchSpec) -> (Protocol, Endpoint) {
                 transport: custom_name.unwrap_or("computer").to_owned(),
             },
         ),
+        BranchProtocol::Lsp => (
+            snap_proto,
+            Endpoint {
+                uri: branch
+                    .lsp
+                    .as_ref()
+                    .map_or_else(String::new, |l| l.root_dir.clone()),
+                transport: custom_name.unwrap_or("lsp").to_owned(),
+            },
+        ),
+        BranchProtocol::Docs => (
+            snap_proto,
+            Endpoint {
+                uri: branch
+                    .docs
+                    .as_ref()
+                    .map_or_else(String::new, |d| d.root_dir.clone()),
+                transport: custom_name.unwrap_or("docs").to_owned(),
+            },
+        ),
+        BranchProtocol::Media => (
+            snap_proto,
+            Endpoint {
+                uri: branch
+                    .media
+                    .as_ref()
+                    .map_or_else(String::new, |m| m.workspace_dir.clone()),
+                transport: custom_name.unwrap_or("media").to_owned(),
+            },
+        ),
     }
 }
 
@@ -1949,6 +2012,7 @@ pub(crate) struct AssembleExtras {
     pub(crate) a2a_backend_override: Option<Arc<dyn gap_a2a::inbound::A2aTaskBackend>>,
     pub(crate) a2a_text_agent: Option<Arc<dyn crate::runtime_m8::A2aTextAgentHandler>>,
     pub(crate) a2a_base_url: Option<String>,
+    pub(crate) a2a_fleet_provider_override: Option<Arc<dyn gap_a2a::inbound::FleetRuntimeProvider>>,
     pub(crate) s1_mode_override: Option<crate::wiring_s1::S1BackendMode>,
     pub(crate) decision_service_override:
         Option<Arc<dyn gap_core::decision::DecisionEvaluationService>>,
@@ -2329,13 +2393,38 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
         }
         Arc::new(backend)
     });
+    let runtime_profile = crate::runtime_m8::build_runtime_profile(cfg);
+    let fleet_policy = if cfg.a2a.effective_fleet_introspection_enabled() {
+        let authorizer: Arc<dyn gap_a2a::inbound::FleetAuthorizer> =
+            Arc::new(crate::runtime_m8::ServerFleetAuthorizer::new(
+                m8_bundle.policy_store.clone(),
+                cfg.a2a.fleet_introspection.max_trust_tier,
+            ));
+        let provider: Arc<dyn gap_a2a::inbound::FleetRuntimeProvider> =
+            extras.a2a_fleet_provider_override.unwrap_or_else(|| {
+                Arc::new(
+                    crate::runtime_m8::ServerFleetRuntimeProvider::new(
+                        cfg.federation.node_id.clone(),
+                        cfg.a2a.runtime_profile,
+                    )
+                    .with_redactor(Arc::clone(&secret_redactor)),
+                )
+            });
+        gap_a2a::inbound::FleetIntrospectionPolicy::new(cfg.a2a.clone(), authorizer, provider)
+            .with_redactor(Arc::clone(&secret_redactor))
+    } else {
+        gap_a2a::inbound::FleetIntrospectionPolicy::disabled()
+    };
     let a2a_facade = gap_a2a::inbound::A2aFacade::new(
         crate::runtime_m8::build_a2a_facade_config(cfg, extras.a2a_base_url.as_deref()),
         Arc::new(crate::runtime_m8::DynA2aTaskBackend::new(a2a_backend)),
         Arc::clone(&discovery.discovery),
         Arc::new(gap_core::clock::SystemClock),
     )
-    .with_branch_visibility(branch_visibility);
+    .with_branch_visibility(branch_visibility)
+    .with_runtime_profile(runtime_profile)
+    .with_redactor(Arc::clone(&secret_redactor))
+    .with_fleet_introspection(fleet_policy);
 
     let mut built_state = attach_m8(AppState::try_new(
         Arc::clone(&snapshot_handle),

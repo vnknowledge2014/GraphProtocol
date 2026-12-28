@@ -1,14 +1,19 @@
-//! `gap-ngc-sdk::Connector` implementation for native code and documentation graph traversal
-//! (`ING-060`..`ING-064`, `INV-12`, `INV-18`).
+//! `gap-ngc-sdk::Connector` implementation for native code and documentation graph traversal,
+//! vectorless hierarchical outlines, structural search, and bounded symbol slicing
+//! (`ING-060`..`ING-064`, `KGR-002`, `KGR-004`, `KGR-007`, `KGR-008`, `KGR-011`, `INV-12`, `INV-18`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use futures_util::stream;
 use gap_core::clock::Timestamp;
+use gap_core::config::RetrievalMode;
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_core::ids::{TenantId, TenantScope};
+use gap_index::{HierarchicalTreeIndex, MAX_TREE_DEPTH, StructuralQueryHooks, TextSpan};
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
 use gap_ngc_sdk::error::{json_map_to_prost_struct, ngc_error_to_proto, prost_struct_to_json_map};
 use gap_proto::NGC_WIRE_VERSION;
@@ -25,6 +30,7 @@ use gap_store::{
 use serde_json::{Map as JsonMap, Value as JsonValue, json};
 use tokio::time::Instant;
 
+use crate::indexer::{CodeIndexer, SymbolCitation, ensure_confined_rel_path};
 use crate::model::{CodeNgcError, EDGE_PREDICATES, NODE_CATEGORIES};
 
 const MAX_TRAVERSE_DEPTH: u32 = gap_store::types::MAX_TRAVERSE_DEPTH;
@@ -34,14 +40,18 @@ const MIN_TRAVERSE_FIRST: u32 = gap_store::types::MIN_TRAVERSE_FIRST;
 const MAX_VISITED_CAP: u32 = gap_store::types::MAX_VISITED_CAP;
 const MIN_SEARCH_LIMIT: u32 = gap_store::types::MIN_SEARCH_LIMIT;
 const MAX_SEARCH_LIMIT: u32 = gap_store::types::MAX_SEARCH_LIMIT;
+const MAX_SLICE_TOKENS: u32 = 16_000;
 const MAX_FOREACH_BATCH: u32 = 256;
 const MAX_IN_FLIGHT: u32 = 64;
 const DEFAULT_TIMEOUT_MS: u32 = 5_000;
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
+const DEFAULT_GRAPH_BOOST: f32 = 0.25;
 
-const CODE_GRAPH_SCHEMA_SDL: &str = r#"
+/// GraphQL SDL schema exposed by `gap-ngc-code` (`ING-060`..`ING-064`, `KGR-002`, `KGR-007`, `KGR-011`).
+pub const CODE_GRAPH_SCHEMA_SDL: &str = r#"
 enum TraverseDirection { OUTBOUND INBOUND BOTH }
 enum CodeTraverseStrategy { BFS DFS SHORTEST WEIGHTED }
+enum RetrievalMode { VECTORLESS HYBRID DENSE_ONLY }
 
 type CodeProvenance {
   source: String!
@@ -68,6 +78,65 @@ type CodeNode {
   validTo: String
   scope: String!
   edges: [CodeEdge!]
+}
+
+type TextSpan {
+  startLine: Int!
+  endLine: Int!
+  startByte: Int!
+  endByte: Int!
+}
+
+type OutlineNode {
+  nodeId: ID!
+  parentId: ID
+  depth: Int!
+  kind: String!
+  title: String!
+  summary: String!
+  signature: String
+  span: TextSpan
+  repoId: String
+  path: String
+  blake3: String
+  childCount: Int!
+  children: [ID!]!
+}
+
+type StructuralSearchHit {
+  nodeId: ID!
+  parentId: ID
+  depth: Int!
+  kind: String!
+  title: String!
+  summary: String!
+  score: Float!
+  bm25Score: Float!
+  hierarchyScore: Float!
+  graphScore: Float!
+  denseScore: Float
+  breadcrumb: [String!]!
+  span: TextSpan
+  repoId: String
+  path: String
+  blake3: String
+}
+
+type SymbolSlice {
+  symbolId: ID!
+  label: String!
+  kind: String
+  repoId: String
+  path: String
+  blake3: String
+  signatureHash: String
+  bodyHash: String
+  summary: String
+  span: TextSpan
+  source: String
+  callers: [CodeNode!]!
+  callees: [CodeNode!]!
+  truncated: Boolean!
 }
 
 type Query {
@@ -107,17 +176,43 @@ type Query {
     asOf: String
     returnFields: [String!]
   ): [CodeNode!]!
+
+  code_outline(
+    path: String
+    maxDepth: Int = 3
+    includeSignatures: Boolean = true
+  ): [OutlineNode!]!
+
+  code_search_structural(
+    query: String!
+    mode: RetrievalMode = VECTORLESS
+    kinds: [String!]
+    languages: [String!]
+    first: Int = 20
+  ): [StructuralSearchHit!]!
+
+  code_symbol_slice(
+    symbolId: ID!
+    includeCallers: Boolean = true
+    includeCallees: Boolean = true
+    maxTokens: Int = 1200
+  ): SymbolSlice
 }
 "#;
 
-/// Async [`Connector`] adapter over a [`ContextStore`] populated by [`crate::CodeIndexer`]
-/// (`ING-060`..`ING-064`).
+/// Async [`Connector`] adapter over a [`ContextStore`] and [`HierarchicalTreeIndex`]
+/// populated by [`crate::CodeIndexer`] (`ING-060`..`ING-064`, `KGR-002`, `KGR-007`).
 pub struct CodeGraphConnector<S: ContextStore> {
     store: Arc<S>,
     default_tenant: TenantScope,
     default_caller: Caller,
     description: ConnectorDescription,
     strict_tenant: bool,
+    tree_index: Arc<RwLock<Arc<HierarchicalTreeIndex>>>,
+    citations: Arc<RwLock<Arc<BTreeMap<String, SymbolCitation>>>>,
+    repo_id: Option<String>,
+    repo_root: Option<PathBuf>,
+    default_retrieval_mode: RetrievalMode,
 }
 
 impl<S: ContextStore> CodeGraphConnector<S> {
@@ -140,7 +235,31 @@ impl<S: ContextStore> CodeGraphConnector<S> {
             default_caller,
             description,
             strict_tenant: false,
+            tree_index: Arc::new(RwLock::new(Arc::new(HierarchicalTreeIndex::empty()))),
+            citations: Arc::new(RwLock::new(Arc::new(BTreeMap::new()))),
+            repo_id: None,
+            repo_root: None,
+            default_retrieval_mode: RetrievalMode::Vectorless,
         }
+    }
+
+    /// Constructs a [`CodeGraphConnector`] pre-attached to an indexed [`CodeIndexer`]'s store,
+    /// [`HierarchicalTreeIndex`], citation metadata, and confined repository root.
+    #[must_use]
+    pub fn from_indexer(connector_id: impl Into<String>, indexer: &CodeIndexer<S>) -> Self {
+        Self::new(
+            connector_id,
+            Arc::clone(indexer.store()),
+            indexer.tenant().clone(),
+            indexer.writer().clone(),
+        )
+        .with_tree_index(indexer.tree_index())
+        .with_citations(indexer.citations())
+        .with_repo_root(
+            indexer.config().repo_id.clone(),
+            indexer.config().root_dir.clone(),
+        )
+        .with_retrieval_mode(indexer.config().retrieval_mode)
     }
 
     /// Requires explicit non-empty `tenant_id` and `principal` on every query when `true`.
@@ -150,10 +269,75 @@ impl<S: ContextStore> CodeGraphConnector<S> {
         self
     }
 
+    /// Attaches a built [`HierarchicalTreeIndex`] backing `code_outline` and `code_search_structural`.
+    #[must_use]
+    pub fn with_tree_index(self, tree: Arc<HierarchicalTreeIndex>) -> Self {
+        if let Ok(mut guard) = self.tree_index.write() {
+            *guard = tree;
+        }
+        self
+    }
+
+    /// Attaches verifiable citation metadata backing `KGR-011` fields on `code_symbol_slice`.
+    #[must_use]
+    pub fn with_citations(self, citations: Arc<BTreeMap<String, SymbolCitation>>) -> Self {
+        if let Ok(mut guard) = self.citations.write() {
+            *guard = citations;
+        }
+        self
+    }
+
+    /// Sets the repository ID and root directory for bounded L2 source slicing (`KGR-007`, `KGR-008`).
+    #[must_use]
+    pub fn with_repo_root(
+        mut self,
+        repo_id: impl Into<String>,
+        root_dir: impl Into<PathBuf>,
+    ) -> Self {
+        self.repo_id = Some(repo_id.into());
+        self.repo_root = Some(root_dir.into());
+        self
+    }
+
+    /// Sets the default retrieval mode when callers omit `mode` (`Vectorless` default, `KGR-002`).
+    #[must_use]
+    pub const fn with_retrieval_mode(mut self, mode: RetrievalMode) -> Self {
+        self.default_retrieval_mode = mode;
+        self
+    }
+
+    /// Atomically swaps in refreshed tree index and citation snapshots after incremental indexing.
+    pub fn attach_indexer_state(
+        &self,
+        tree: Arc<HierarchicalTreeIndex>,
+        citations: Arc<BTreeMap<String, SymbolCitation>>,
+    ) {
+        if let Ok(mut guard) = self.tree_index.write() {
+            *guard = tree;
+        }
+        if let Ok(mut guard) = self.citations.write() {
+            *guard = citations;
+        }
+    }
+
     /// Returns the static connector descriptor.
     #[must_use]
     pub const fn description(&self) -> &ConnectorDescription {
         &self.description
+    }
+
+    fn snapshot_tree(&self) -> Arc<HierarchicalTreeIndex> {
+        self.tree_index
+            .read()
+            .map(|g| Arc::clone(&g))
+            .unwrap_or_else(|_| Arc::new(HierarchicalTreeIndex::empty()))
+    }
+
+    fn snapshot_citations(&self) -> Arc<BTreeMap<String, SymbolCitation>> {
+        self.citations
+            .read()
+            .map(|g| Arc::clone(&g))
+            .unwrap_or_else(|_| Arc::new(BTreeMap::new()))
     }
 }
 
@@ -185,6 +369,11 @@ impl<S: ContextStore + 'static> Connector for CodeGraphConnector<S> {
         let store = Arc::clone(&self.store);
         let default_tenant = self.default_tenant.clone();
         let default_caller = self.default_caller.clone();
+        let tree = self.snapshot_tree();
+        let citations = self.snapshot_citations();
+        let repo_id = self.repo_id.clone();
+        let repo_root = self.repo_root.clone();
+        let default_mode = self.default_retrieval_mode;
 
         check_scope(&scope)?;
         validate_operation_name(&request.operation)?;
@@ -226,8 +415,16 @@ impl<S: ContextStore + 'static> Connector for CodeGraphConnector<S> {
         let started = std::time::Instant::now();
         if request.foreach.is_empty() {
             let outcome = tokio::task::spawn_blocking(move || {
+                let exec = ExecContext {
+                    store: store.as_ref(),
+                    tree: tree.as_ref(),
+                    citations: citations.as_ref(),
+                    repo_id: repo_id.as_deref(),
+                    repo_root: repo_root.as_deref(),
+                    default_mode,
+                };
                 execute_single(
-                    store.as_ref(),
+                    &exec,
                     &tenant,
                     &caller,
                     &op_name,
@@ -293,6 +490,14 @@ impl<S: ContextStore + 'static> Connector for CodeGraphConnector<S> {
             .collect();
 
         let batch_chunks = tokio::task::spawn_blocking(move || {
+            let exec = ExecContext {
+                store: store.as_ref(),
+                tree: tree.as_ref(),
+                citations: citations.as_ref(),
+                repo_id: repo_id.as_deref(),
+                repo_root: repo_root.as_deref(),
+                default_mode,
+            };
             let mut rows_total = 0u64;
             let mut any_truncated = false;
             let mut results = Vec::with_capacity(foreach_items.len());
@@ -302,7 +507,7 @@ impl<S: ContextStore + 'static> Connector for CodeGraphConnector<S> {
                     merged.insert(k, v);
                 }
                 match execute_single(
-                    store.as_ref(),
+                    &exec,
                     &tenant,
                     &caller,
                     &op_name,
@@ -373,6 +578,15 @@ impl<S: ContextStore + 'static> Connector for CodeGraphConnector<S> {
     }
 }
 
+struct ExecContext<'a, S: ContextStore> {
+    store: &'a S,
+    tree: &'a HierarchicalTreeIndex,
+    citations: &'a BTreeMap<String, SymbolCitation>,
+    repo_id: Option<&'a str>,
+    repo_root: Option<&'a Path>,
+    default_mode: RetrievalMode,
+}
+
 struct SingleQueryOutput {
     rows: Vec<prost_types::Struct>,
     next_cursor: String,
@@ -381,7 +595,7 @@ struct SingleQueryOutput {
 
 #[allow(clippy::too_many_arguments)]
 fn execute_single<S: ContextStore>(
-    store: &S,
+    ctx: &ExecContext<'_, S>,
     tenant: &TenantScope,
     caller: &Caller,
     operation: &str,
@@ -400,7 +614,7 @@ fn execute_single<S: ContextStore>(
 
     match operation {
         "code_traverse" => execute_traverse(
-            store,
+            ctx.store,
             tenant,
             caller,
             args,
@@ -412,7 +626,8 @@ fn execute_single<S: ContextStore>(
         "code_node" => {
             let id_str = required_str(args, "id")?;
             let id = NodeId::new(id_str).map_err(CodeNgcError::from)?;
-            let node = store
+            let node = ctx
+                .store
                 .get_node(tenant, caller, &id, as_of)
                 .map_err(CodeNgcError::from)?;
             let wants_edges = return_fields
@@ -426,7 +641,7 @@ fn execute_single<S: ContextStore>(
                         q.max_depth = 1;
                         q.first = 100;
                         q.as_of = as_of;
-                        store
+                        ctx.store
                             .traverse(tenant, caller, &q)
                             .map(|r| {
                                 r.edges
@@ -463,7 +678,8 @@ fn execute_single<S: ContextStore>(
                 MAX_SEARCH_LIMIT,
                 "limit",
             )?;
-            let nodes = store
+            let nodes = ctx
+                .store
                 .search_nodes(tenant, caller, query, limit, as_of)
                 .map_err(CodeNgcError::from)?;
             let wants_edges = return_fields
@@ -478,7 +694,7 @@ fn execute_single<S: ContextStore>(
                         q.max_depth = 1;
                         q.first = 100;
                         q.as_of = as_of;
-                        store
+                        ctx.store
                             .traverse(tenant, caller, &q)
                             .map(|r| {
                                 r.edges
@@ -501,7 +717,7 @@ fn execute_single<S: ContextStore>(
             })
         }
         "code_callers" => execute_callers(
-            store,
+            ctx.store,
             tenant,
             caller,
             args,
@@ -509,9 +725,510 @@ fn execute_single<S: ContextStore>(
             page_limit,
             return_fields.as_deref(),
         ),
+        "code_outline" => execute_outline(ctx, tenant, args),
+        "code_search_structural" => execute_search_structural(ctx, tenant, args, page_limit),
+        "code_symbol_slice" => execute_symbol_slice(ctx, tenant, caller, args, as_of),
         other => Err(NgcErrorInfo::new(
             NgcErrorCode::InvalidArgument,
             format!("unknown code-graph operation `{other}`"),
+        )),
+    }
+}
+
+fn execute_outline<S: ContextStore>(
+    ctx: &ExecContext<'_, S>,
+    tenant: &TenantScope,
+    args: &JsonMap<String, JsonValue>,
+) -> NgcResult<SingleQueryOutput> {
+    let max_depth = parse_bounded_u32(
+        args.get("maxDepth"),
+        None,
+        3,
+        0,
+        u32::try_from(MAX_TREE_DEPTH).unwrap_or(32),
+        "maxDepth",
+    )? as usize;
+    let include_signatures = args
+        .get("includeSignatures")
+        .and_then(JsonValue::as_bool)
+        .unwrap_or(true);
+    let root_id = match args.get("path").and_then(JsonValue::as_str) {
+        Some(raw) if !raw.trim().is_empty() => {
+            let trimmed = raw.trim().trim_start_matches("./");
+            ensure_confined_rel_path(trimmed)?;
+            resolve_outline_root_id(ctx.tree, tenant, ctx.repo_id, trimmed)
+        }
+        _ => None,
+    };
+    if args
+        .get("path")
+        .and_then(JsonValue::as_str)
+        .is_some_and(|p| !p.trim().is_empty())
+        && root_id.is_none()
+    {
+        return Ok(SingleQueryOutput {
+            rows: Vec::new(),
+            next_cursor: String::new(),
+            truncated: false,
+        });
+    }
+
+    let entries = ctx
+        .tree
+        .outline(tenant, root_id.as_deref(), max_depth, include_signatures);
+    let rows = entries
+        .into_iter()
+        .map(|entry| {
+            let mut m = JsonMap::new();
+            m.insert("nodeId".to_owned(), JsonValue::String(entry.node_id));
+            m.insert(
+                "parentId".to_owned(),
+                entry.parent_id.map_or(JsonValue::Null, JsonValue::String),
+            );
+            m.insert("depth".to_owned(), json!(entry.depth));
+            m.insert("kind".to_owned(), JsonValue::String(entry.kind));
+            m.insert("title".to_owned(), JsonValue::String(entry.title));
+            m.insert("summary".to_owned(), JsonValue::String(entry.summary));
+            m.insert(
+                "signature".to_owned(),
+                entry.signature.map_or(JsonValue::Null, JsonValue::String),
+            );
+            m.insert("span".to_owned(), span_to_json(entry.span));
+            m.insert(
+                "repoId".to_owned(),
+                entry
+                    .metadata
+                    .get("repo_id")
+                    .map_or(JsonValue::Null, |v| JsonValue::String(v.clone())),
+            );
+            m.insert(
+                "path".to_owned(),
+                entry
+                    .metadata
+                    .get("path")
+                    .or_else(|| entry.metadata.get("file"))
+                    .map_or(JsonValue::Null, |v| JsonValue::String(v.clone())),
+            );
+            m.insert(
+                "blake3".to_owned(),
+                entry
+                    .metadata
+                    .get("blake3")
+                    .map_or(JsonValue::Null, |v| JsonValue::String(v.clone())),
+            );
+            m.insert("childCount".to_owned(), json!(entry.child_count));
+            m.insert("children".to_owned(), json!(entry.children));
+            json_map_to_prost_struct(&m)
+        })
+        .collect();
+
+    Ok(SingleQueryOutput {
+        rows,
+        next_cursor: String::new(),
+        truncated: false,
+    })
+}
+
+fn resolve_outline_root_id(
+    tree: &HierarchicalTreeIndex,
+    tenant: &TenantScope,
+    repo_id: Option<&str>,
+    rel_path: &str,
+) -> Option<String> {
+    if tree.get_node(tenant, rel_path).is_some() {
+        return Some(rel_path.to_owned());
+    }
+    if let Some(rid) = repo_id {
+        for cand in [
+            format!("file::{rid}::{rel_path}"),
+            format!("dir::{rid}::{rel_path}"),
+            format!("repo::{rid}"),
+        ] {
+            if cand.ends_with(&format!("::{rel_path}")) && tree.get_node(tenant, &cand).is_some() {
+                return Some(cand);
+            }
+        }
+    }
+    // Fall back to deterministic match by metadata["path"] inside caller's tenant.
+    tree.outline(tenant, None, MAX_TREE_DEPTH, false)
+        .into_iter()
+        .find(|e| e.metadata.get("path").map(String::as_str) == Some(rel_path))
+        .map(|e| e.node_id)
+}
+
+fn execute_search_structural<S: ContextStore>(
+    ctx: &ExecContext<'_, S>,
+    tenant: &TenantScope,
+    args: &JsonMap<String, JsonValue>,
+    page_limit: Option<u32>,
+) -> NgcResult<SingleQueryOutput> {
+    let query = required_str(args, "query")?;
+    let mode = parse_retrieval_mode(args.get("mode"), ctx.default_mode)?;
+    let first = parse_bounded_u32(
+        args.get("first"),
+        page_limit,
+        20,
+        MIN_SEARCH_LIMIT,
+        MAX_SEARCH_LIMIT,
+        "first",
+    )? as usize;
+    let kinds = parse_string_set_opt(args.get("kinds"), "kinds")?;
+    let languages = parse_string_set_opt(args.get("languages"), "languages")?;
+
+    let hooks = StructuralQueryHooks {
+        dense_scores: None,
+        extra_bm25_scores: None,
+        allowed_kinds: kinds.as_ref(),
+        allowed_languages: languages.as_ref(),
+        visibility: None,
+    };
+
+    let hits = ctx
+        .tree
+        .search_structural(tenant, query, mode, hooks, DEFAULT_GRAPH_BOOST, first)
+        .map_err(|err| NgcErrorInfo::new(NgcErrorCode::InvalidArgument, err.to_string()))?;
+
+    let rows = hits
+        .into_iter()
+        .map(|h| {
+            let mut m = JsonMap::new();
+            m.insert("nodeId".to_owned(), JsonValue::String(h.node_id));
+            m.insert(
+                "parentId".to_owned(),
+                h.parent_id.map_or(JsonValue::Null, JsonValue::String),
+            );
+            m.insert("depth".to_owned(), json!(h.depth));
+            m.insert("kind".to_owned(), JsonValue::String(h.kind));
+            m.insert("title".to_owned(), JsonValue::String(h.title));
+            m.insert("summary".to_owned(), JsonValue::String(h.summary));
+            m.insert("score".to_owned(), json!(h.score));
+            m.insert("bm25Score".to_owned(), json!(h.bm25_score));
+            m.insert("hierarchyScore".to_owned(), json!(h.hierarchy_score));
+            m.insert("graphScore".to_owned(), json!(h.graph_score));
+            m.insert(
+                "denseScore".to_owned(),
+                h.dense_score.map_or(JsonValue::Null, |d| json!(d)),
+            );
+            m.insert("breadcrumb".to_owned(), json!(h.breadcrumb));
+            m.insert("span".to_owned(), span_to_json(h.span));
+            m.insert(
+                "repoId".to_owned(),
+                h.metadata
+                    .get("repo_id")
+                    .map_or(JsonValue::Null, |v| JsonValue::String(v.clone())),
+            );
+            m.insert(
+                "path".to_owned(),
+                h.metadata
+                    .get("path")
+                    .or_else(|| h.metadata.get("file"))
+                    .map_or(JsonValue::Null, |v| JsonValue::String(v.clone())),
+            );
+            m.insert(
+                "blake3".to_owned(),
+                h.metadata
+                    .get("blake3")
+                    .map_or(JsonValue::Null, |v| JsonValue::String(v.clone())),
+            );
+            json_map_to_prost_struct(&m)
+        })
+        .collect();
+
+    Ok(SingleQueryOutput {
+        rows,
+        next_cursor: String::new(),
+        truncated: false,
+    })
+}
+
+fn execute_symbol_slice<S: ContextStore>(
+    ctx: &ExecContext<'_, S>,
+    tenant: &TenantScope,
+    caller: &Caller,
+    args: &JsonMap<String, JsonValue>,
+    as_of: Option<Timestamp>,
+) -> NgcResult<SingleQueryOutput> {
+    let symbol_id_str = required_str(args, "symbolId")?;
+    let symbol_id = NodeId::new(symbol_id_str).map_err(CodeNgcError::from)?;
+    let include_callers = args
+        .get("includeCallers")
+        .and_then(JsonValue::as_bool)
+        .unwrap_or(true);
+    let include_callees = args
+        .get("includeCallees")
+        .and_then(JsonValue::as_bool)
+        .unwrap_or(true);
+    let max_tokens = parse_bounded_u32(
+        args.get("maxTokens"),
+        None,
+        1_200,
+        16,
+        MAX_SLICE_TOKENS,
+        "maxTokens",
+    )?;
+
+    let Some(node) = ctx
+        .store
+        .get_node(tenant, caller, &symbol_id, as_of)
+        .map_err(CodeNgcError::from)?
+    else {
+        return Ok(SingleQueryOutput {
+            rows: Vec::new(),
+            next_cursor: String::new(),
+            truncated: false,
+        });
+    };
+
+    // Only expose citation metadata for nodes actually visible inside the caller's tenant (`INV-09`).
+    let citation = ctx
+        .tree
+        .get_node(tenant, symbol_id_str)
+        .and_then(|_| ctx.citations.get(symbol_id_str));
+    let rel_path = citation
+        .map(|c| c.path.as_str())
+        .or_else(|| node.props.get("file").and_then(JsonValue::as_str));
+    let repo_id = citation
+        .map(|c| c.repo_id.as_str())
+        .or_else(|| node.props.get("repo").and_then(JsonValue::as_str))
+        .or(ctx.repo_id);
+
+    // Budgeted L2 source excerpt (`KGR-007`, `KGR-008`, `GQL-022`: ~3.6 bytes per token).
+    let max_bytes = (f64::from(max_tokens) * 3.6).floor() as usize;
+    let mut truncated = false;
+    let source = if let (Some(root), Some(rp)) = (ctx.repo_root, rel_path) {
+        if ensure_confined_rel_path(rp).is_ok()
+            && let Ok(canon_root) = fs::canonicalize(root)
+            && let Ok(canon_file) = fs::canonicalize(canon_root.join(rp))
+            && canon_file.starts_with(&canon_root)
+            && let Ok(text) = fs::read_to_string(&canon_file)
+        {
+            let slice_text = if let Some(cit) = citation {
+                text.get(cit.start_byte..cit.end_byte)
+                    .unwrap_or_else(|| slice_lines(&text, cit.start_line, cit.end_line))
+            } else if let Some(sl) = node.props.get("start_line").and_then(JsonValue::as_u64) {
+                slice_lines(&text, sl as usize, sl.saturating_add(40) as usize)
+            } else {
+                text.as_str()
+            };
+            if slice_text.len() > max_bytes {
+                truncated = true;
+                Some(truncate_utf8(slice_text, max_bytes))
+            } else {
+                Some(slice_text.to_owned())
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let call_edge_types = vec![
+        EdgeType::new("CALLS").map_err(CodeNgcError::from)?,
+        EdgeType::new("TESTS").map_err(CodeNgcError::from)?,
+    ];
+    let callers = if include_callers {
+        let mut q = TraverseQuery::new(symbol_id.clone());
+        q.direction = Direction::Inbound;
+        q.edge_types = Some(call_edge_types.clone());
+        q.max_depth = 1;
+        q.first = 50;
+        q.as_of = as_of;
+        ctx.store
+            .traverse(tenant, caller, &q)
+            .map(|res| {
+                res.nodes
+                    .iter()
+                    .filter(|n| n.id != symbol_id)
+                    .map(|n| {
+                        JsonValue::Object(project_node(
+                            n,
+                            &[],
+                            Some(&["id".into(), "type".into(), "label".into(), "summary".into()]),
+                        ))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let callees = if include_callees {
+        let mut q = TraverseQuery::new(symbol_id.clone());
+        q.direction = Direction::Outbound;
+        q.edge_types = Some(call_edge_types);
+        q.max_depth = 1;
+        q.first = 50;
+        q.as_of = as_of;
+        ctx.store
+            .traverse(tenant, caller, &q)
+            .map(|res| {
+                res.nodes
+                    .iter()
+                    .filter(|n| n.id != symbol_id)
+                    .map(|n| {
+                        JsonValue::Object(project_node(
+                            n,
+                            &[],
+                            Some(&["id".into(), "type".into(), "label".into(), "summary".into()]),
+                        ))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    let mut row = JsonMap::new();
+    row.insert(
+        "symbolId".to_owned(),
+        JsonValue::String(node.id.as_str().to_owned()),
+    );
+    row.insert("label".to_owned(), JsonValue::String(node.label));
+    row.insert(
+        "kind".to_owned(),
+        node.props.get("kind").cloned().unwrap_or(JsonValue::Null),
+    );
+    row.insert(
+        "repoId".to_owned(),
+        repo_id.map_or(JsonValue::Null, |r| JsonValue::String(r.to_owned())),
+    );
+    row.insert(
+        "path".to_owned(),
+        rel_path.map_or(JsonValue::Null, |p| JsonValue::String(p.to_owned())),
+    );
+    row.insert(
+        "blake3".to_owned(),
+        citation.map_or(JsonValue::Null, |c| JsonValue::String(c.blake3.clone())),
+    );
+    row.insert(
+        "signatureHash".to_owned(),
+        citation.map_or(JsonValue::Null, |c| {
+            JsonValue::String(c.signature_hash.clone())
+        }),
+    );
+    row.insert(
+        "bodyHash".to_owned(),
+        citation.map_or(JsonValue::Null, |c| JsonValue::String(c.body_hash.clone())),
+    );
+    row.insert(
+        "summary".to_owned(),
+        node.summary.map_or(JsonValue::Null, JsonValue::String),
+    );
+    row.insert(
+        "span".to_owned(),
+        span_to_json(
+            citation.map(|c| TextSpan::new(c.start_line, c.end_line, c.start_byte, c.end_byte)),
+        ),
+    );
+    row.insert(
+        "source".to_owned(),
+        source.map_or(JsonValue::Null, JsonValue::String),
+    );
+    row.insert("callers".to_owned(), JsonValue::Array(callers));
+    row.insert("callees".to_owned(), JsonValue::Array(callees));
+    row.insert("truncated".to_owned(), JsonValue::Bool(truncated));
+
+    Ok(SingleQueryOutput {
+        rows: vec![json_map_to_prost_struct(&row)],
+        next_cursor: String::new(),
+        truncated,
+    })
+}
+
+fn slice_lines(text: &str, start_line: usize, end_line: usize) -> &str {
+    let start_idx = start_line.saturating_sub(1);
+    let end_idx = end_line.max(start_line);
+    let mut offset = 0usize;
+    let mut byte_start = text.len();
+    let mut byte_end = text.len();
+    for (idx, chunk) in text.split_inclusive('\n').enumerate() {
+        if idx == start_idx {
+            byte_start = offset;
+        }
+        offset += chunk.len();
+        if idx + 1 == end_idx {
+            byte_end = offset;
+            break;
+        }
+    }
+    if byte_start > text.len() {
+        byte_start = 0;
+    }
+    let clamped_end = byte_end.min(text.len()).max(byte_start);
+    &text[byte_start..clamped_end]
+}
+
+fn truncate_utf8(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_owned()
+}
+
+fn span_to_json(span: Option<TextSpan>) -> JsonValue {
+    match span {
+        Some(s) => json!({
+            "startLine": s.start_line,
+            "endLine": s.end_line,
+            "startByte": s.start_byte,
+            "endByte": s.end_byte,
+        }),
+        None => JsonValue::Null,
+    }
+}
+
+fn parse_retrieval_mode(
+    arg_val: Option<&JsonValue>,
+    default_mode: RetrievalMode,
+) -> NgcResult<RetrievalMode> {
+    match arg_val {
+        None | Some(JsonValue::Null) => Ok(default_mode),
+        Some(JsonValue::String(s)) => match s.to_ascii_uppercase().as_str() {
+            "VECTORLESS" => Ok(RetrievalMode::Vectorless),
+            "HYBRID" => Ok(RetrievalMode::Hybrid),
+            "DENSE_ONLY" => Ok(RetrievalMode::DenseOnly),
+            _ => Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                format!("unsupported retrieval mode `{s}`"),
+            )),
+        },
+        Some(_) => Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "argument `mode` must be a string",
+        )),
+    }
+}
+
+fn parse_string_set_opt(
+    arg_val: Option<&JsonValue>,
+    field: &str,
+) -> NgcResult<Option<BTreeSet<String>>> {
+    match arg_val {
+        None | Some(JsonValue::Null) => Ok(None),
+        Some(JsonValue::Array(items)) => {
+            let mut out = BTreeSet::new();
+            for item in items {
+                let s = item.as_str().ok_or_else(|| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::InvalidArgument,
+                        format!("entries in `{field}` must be strings"),
+                    )
+                })?;
+                if !s.is_empty() {
+                    out.insert(s.to_owned());
+                }
+            }
+            Ok((!out.is_empty()).then_some(out))
+        }
+        Some(_) => Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            format!("argument `{field}` must be a string array"),
         )),
     }
 }
@@ -796,7 +1513,13 @@ fn check_scope(scope: &CallScope) -> NgcResult<()> {
 
 fn validate_operation_name(op: &str) -> NgcResult<()> {
     match op {
-        "code_traverse" | "code_node" | "code_search" | "code_callers" => Ok(()),
+        "code_traverse"
+        | "code_node"
+        | "code_search"
+        | "code_callers"
+        | "code_outline"
+        | "code_search_structural"
+        | "code_symbol_slice" => Ok(()),
         _ => Err(NgcErrorInfo::new(
             NgcErrorCode::InvalidArgument,
             format!("unknown code-graph operation `{op}`"),
@@ -1093,12 +1816,24 @@ fn build_description(connector_id: String, spec_hash: String) -> ConnectorDescri
                 "code_callers",
                 "Find inbound callers, tests, and documentation referencing a target symbol or node.",
             ),
+            op_desc(
+                "code_outline",
+                "Progressive-disclosure hierarchical outline over indexed repo/directory/file/module/symbol trees.",
+            ),
+            op_desc(
+                "code_search_structural",
+                "Deterministic vectorless/hybrid structural search fusing Block-Max WAND BM25, tree hierarchy, and 1-2 hop graph centrality.",
+            ),
+            op_desc(
+                "code_symbol_slice",
+                "Bounded L2 symbol source slice with citation hashes, line/byte spans, callers, and callees.",
+            ),
         ],
         meta: Some(MetaSummary {
             node_categories: NODE_CATEGORIES.iter().map(|s| (*s).to_owned()).collect(),
             edge_predicates: EDGE_PREDICATES.iter().map(|s| (*s).to_owned()).collect(),
             synopsis_hint: String::from(
-                "Repository code, symbol call, inheritance, test, and documentation graph.",
+                "Repository code, symbol call, inheritance, test, vectorless tree outline, and documentation graph.",
             ),
         }),
         auth: None,

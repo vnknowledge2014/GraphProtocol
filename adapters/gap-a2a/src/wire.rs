@@ -2,9 +2,14 @@
 
 use std::collections::BTreeMap;
 
+use gap_core::artifact::{
+    ArtifactRef, FORBIDDEN_ARTIFACT_SCHEMES, MediaProgressCheckpoint, MediaStage,
+    validate_artifact_uri,
+};
 use gap_core::clock::Timestamp;
 use gap_core::context::DEFAULT_MAX_HOPS;
 use gap_core::error::{ErrorCode, GapError, GapResult};
+use gap_core::snapshot::TrustTier;
 use gap_proto::ngc::v1::TaskState as ProtoTaskState;
 use gap_sec::json::JsonValue;
 
@@ -22,6 +27,26 @@ pub const A2A_CONTENT_TYPE: &str = "application/a2a+json";
 
 /// Versioned GAP peer trace/loop-detection extension URI (`CMP-022`, `SPEC-NOTES.md` `Q-13`).
 pub const GAP_TRACE_EXT_URI: &str = "https://gap-protocol.org/ext/trace/v1";
+
+/// Versioned GAP runtime-profile extension URI inside `AgentCard.capabilities.extensions[]`
+/// (`PROF-003`, `ADR-060`).
+pub const GAP_RUNTIME_PROFILE_EXT_URI: &str = "https://gap-protocol.org/ext/runtime-profile/v1";
+
+/// Versioned GAP opt-in `T0/T1` fleet-introspection extension URI (`PROF-003`, `PROF-005`).
+pub const GAP_FLEET_INTROSPECTION_EXT_URI: &str =
+    "https://gap-protocol.org/ext/fleet-introspection/v1";
+
+/// Canonical HTTP path for opt-in `T0/T1` fleet runtime introspection (`PROF-005`..`PROF-008`).
+pub const FLEET_RUNTIME_PATH: &str = "/a2a/v1/fleet/runtime";
+
+/// Cedar action name checked before serving `/a2a/v1/fleet/runtime` (`PROF-006`, `INV-04`).
+pub const FLEET_INSPECT_ACTION: &str = "inspect_fleet_runtime";
+
+/// Maximum permitted URI length for [`A2aPart::ArtifactRef`] (`MED-002`).
+pub const MAX_ARTIFACT_REF_URI_BYTES: usize = 2_048;
+
+/// Maximum permitted inline string payload length on `A2aPart::Data` strings (`MED-002`).
+pub const MAX_INLINE_DATA_STRING_BYTES: usize = 65_536;
 
 /// Default maximum peer delegation hops matching [`gap_core::context::DEFAULT_MAX_HOPS`].
 pub const DEFAULT_A2A_MAX_HOPS: u8 = DEFAULT_MAX_HOPS;
@@ -178,7 +203,7 @@ impl A2aRole {
     }
 }
 
-/// Tagless A2A v1.0 `Part` union (`{ text }` or `{ data, mediaType }`, `Q-13`).
+/// Tagless A2A v1.0 `Part` union (`{ text }`, `{ data, mediaType }`, or `{ artifactRef, mediaType }`, `Q-13`, `MED-002`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum A2aPart {
     /// Plain-text content part.
@@ -197,9 +222,39 @@ pub enum A2aPart {
         /// Optional extension metadata attached to this part.
         metadata: BTreeMap<String, JsonValue>,
     },
+    /// Out-of-band media artifact reference part (`MED-001`, `MED-002`).
+    ///
+    /// Rejects inline `data:`/`javascript:`/`about:`/`blob:` URIs, raw base64 payloads, and
+    /// oversized URIs so request and streaming memory stays bounded.
+    ArtifactRef {
+        /// Validated [`gap_core::artifact::ArtifactRef`] envelope.
+        artifact_ref: ArtifactRef,
+        /// IANA media type (matches `artifact_ref.mime_type`).
+        media_type: String,
+        /// Optional extension metadata attached to this part.
+        metadata: BTreeMap<String, JsonValue>,
+    },
 }
 
 impl A2aPart {
+    /// Constructs a validated [`A2aPart::ArtifactRef`] rejecting inline `data:`/base64/oversized URIs (`MED-002`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::ValidationError`] if `artifact_ref` fails validation or exceeds URI limits.
+    pub fn artifact_ref(
+        artifact_ref: ArtifactRef,
+        metadata: BTreeMap<String, JsonValue>,
+    ) -> GapResult<Self> {
+        validate_a2a_artifact_ref(&artifact_ref)?;
+        let media_type = artifact_ref.mime_type.clone();
+        Ok(Self::ArtifactRef {
+            artifact_ref,
+            media_type,
+            metadata,
+        })
+    }
+
     /// Encodes this part without a deprecated v0.x `kind` discriminator (`Q-13`).
     #[must_use]
     pub fn to_json_value(&self) -> JsonValue {
@@ -225,33 +280,83 @@ impl A2aPart {
                     obj.insert("metadata".to_owned(), JsonValue::Object(metadata.clone()));
                 }
             }
+            Self::ArtifactRef {
+                artifact_ref,
+                media_type,
+                metadata,
+            } => {
+                obj.insert(
+                    "artifactRef".to_owned(),
+                    artifact_ref_to_json_value(artifact_ref),
+                );
+                obj.insert(
+                    "mediaType".to_owned(),
+                    JsonValue::String(media_type.clone()),
+                );
+                if !metadata.is_empty() {
+                    obj.insert("metadata".to_owned(), JsonValue::Object(metadata.clone()));
+                }
+            }
         }
         JsonValue::Object(obj)
     }
 
-    /// Decodes a v1.0 `Part` JSON object, rejecting ambiguous or `kind`-tagged malformed parts.
+    /// Decodes a v1.0 `Part` JSON object, rejecting ambiguous parts and inline `data:`/base64 blobs (`MED-002`).
     ///
     /// # Errors
     ///
-    /// Returns [`ErrorCode::ValidationError`] when neither `text` nor `data` is valid.
+    /// Returns [`ErrorCode::ValidationError`] when the part is invalid, ambiguous, or embeds inline binary data.
     pub fn from_json_value(val: &JsonValue) -> GapResult<Self> {
         let obj = val
             .as_object()
             .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "A2A Part must be object"))?;
+        if obj.contains_key("inlineData") || obj.contains_key("base64") || obj.contains_key("bytes")
+        {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                "A2A Part forbids inline binary/base64 fields; use artifactRef (MED-002)",
+            ));
+        }
         let metadata = parse_optional_map(obj.get("metadata"))?;
         let text = obj.get("text");
         let data = obj.get("data");
-        match (text, data) {
-            (Some(t), None) => {
+        let artifact_ref = obj.get("artifactRef");
+        let present = usize::from(text.is_some())
+            + usize::from(data.is_some())
+            + usize::from(artifact_ref.is_some());
+        if present > 1 {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                "A2A Part must define exactly one of `text`, `data`, or `artifactRef`",
+            ));
+        }
+        match (text, data, artifact_ref) {
+            (Some(t), None, None) => {
                 let s = t.as_str().ok_or_else(|| {
                     GapError::new(ErrorCode::ValidationError, "Part.text must be string")
                 })?;
+                if contains_forbidden_inline_uri_prefix(s) {
+                    return Err(GapError::new(
+                        ErrorCode::ValidationError,
+                        "Part.text must not carry inline data:/base64 URI payloads (MED-002)",
+                    ));
+                }
                 Ok(Self::Text {
                     text: s.to_owned(),
                     metadata,
                 })
             }
-            (None, Some(d)) => {
+            (None, Some(d), None) => {
+                if let Some(s) = d.as_str()
+                    && (contains_forbidden_inline_uri_prefix(s)
+                        || s.len() > MAX_INLINE_DATA_STRING_BYTES
+                        || looks_like_inline_base64_blob(s))
+                {
+                    return Err(GapError::new(
+                        ErrorCode::ValidationError,
+                        "Part.data forbids inline data:/base64 or oversized string payloads; use artifactRef (MED-002)",
+                    ));
+                }
                 let media_type = obj
                     .get("mediaType")
                     .and_then(JsonValue::as_str)
@@ -263,13 +368,36 @@ impl A2aPart {
                     metadata,
                 })
             }
-            (Some(_), Some(_)) => Err(GapError::new(
+            (None, None, Some(ar)) => {
+                let parsed = artifact_ref_from_json_value(ar)?;
+                validate_a2a_artifact_ref(&parsed)?;
+                let media_type = match obj.get("mediaType") {
+                    Some(mt) => {
+                        let s = mt.as_str().ok_or_else(|| {
+                            GapError::new(
+                                ErrorCode::ValidationError,
+                                "Part.mediaType must be a string",
+                            )
+                        })?;
+                        if s != parsed.mime_type {
+                            return Err(GapError::new(
+                                ErrorCode::ValidationError,
+                                "Part.mediaType must match artifactRef.mime_type (MED-002)",
+                            ));
+                        }
+                        s.to_owned()
+                    }
+                    None => parsed.mime_type.clone(),
+                };
+                Ok(Self::ArtifactRef {
+                    artifact_ref: parsed,
+                    media_type,
+                    metadata,
+                })
+            }
+            _ => Err(GapError::new(
                 ErrorCode::ValidationError,
-                "A2A Part must not define both `text` and `data`",
-            )),
-            (None, None) => Err(GapError::new(
-                ErrorCode::ValidationError,
-                "A2A Part must define either `text` or `data`",
+                "A2A Part must define either `text`, `data`, or `artifactRef`",
             )),
         }
     }
@@ -821,10 +949,105 @@ pub enum A2aStreamEvent {
         /// Optional extension metadata.
         metadata: BTreeMap<String, JsonValue>,
     },
+    /// Resumable async media/task progress checkpoint (`{ "progressUpdate": ... }`, `MED-002`, `MED-004`).
+    ProgressUpdate {
+        /// Task identifier.
+        task_id: String,
+        /// Context identifier.
+        context_id: String,
+        /// Current lifecycle stage (`gap_core::artifact::MediaStage`).
+        stage: MediaStage,
+        /// Completion percentage in `0.0..=100.0`.
+        percent: f32,
+        /// Optional estimated seconds remaining.
+        eta_secs: Option<u64>,
+        /// Optional validated preview [`ArtifactRef`] (no inline `data:` blobs, `MED-002`).
+        preview_artifact: Option<ArtifactRef>,
+        /// Optional opaque idempotent resume/checkpoint token (`MED-004`).
+        checkpoint_token: Option<String>,
+        /// Optional extension metadata.
+        metadata: BTreeMap<String, JsonValue>,
+    },
 }
 
 impl A2aStreamEvent {
-    /// Encodes as an A2A `StreamResponse` JSON DOM object (`Q-14`).
+    /// Builds a validated [`A2aStreamEvent::ProgressUpdate`] from a [`MediaProgressCheckpoint`] (`MED-002`, `MED-004`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::ValidationError`] if the checkpoint or preview artifact is invalid.
+    pub fn from_media_checkpoint(
+        task_id: impl Into<String>,
+        context_id: impl Into<String>,
+        checkpoint: &MediaProgressCheckpoint,
+        eta_secs: Option<u64>,
+        preview_artifact: Option<ArtifactRef>,
+        metadata: BTreeMap<String, JsonValue>,
+    ) -> GapResult<Self> {
+        checkpoint.validate().map_err(|e| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                format!("invalid MediaProgressCheckpoint: {e}"),
+            )
+        })?;
+        if let Some(ref preview) = preview_artifact {
+            validate_a2a_artifact_ref(preview)?;
+        }
+        let percent = match checkpoint.total_units {
+            Some(total) if total > 0 => {
+                ((checkpoint.completed_units as f64 / total as f64) * 100.0).clamp(0.0, 100.0)
+                    as f32
+            }
+            _ if checkpoint.stage == MediaStage::Completed => 100.0,
+            _ => 0.0,
+        };
+        Ok(Self::ProgressUpdate {
+            task_id: task_id.into(),
+            context_id: context_id.into(),
+            stage: checkpoint.stage,
+            percent,
+            eta_secs,
+            preview_artifact,
+            checkpoint_token: Some(checkpoint.resume_token.clone()),
+            metadata,
+        })
+    }
+
+    /// Validates invariants on this stream event (inline URI prohibition, finite percent, safe token).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::ValidationError`] if any field violates `MED-002` or `MED-004`.
+    pub fn validate(&self) -> GapResult<()> {
+        if let Self::ProgressUpdate {
+            percent,
+            preview_artifact,
+            checkpoint_token,
+            ..
+        } = self
+        {
+            if !percent.is_finite() || !(0.0..=100.0).contains(percent) {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    "ProgressUpdate.percent must be finite within 0..=100 (MED-002)",
+                ));
+            }
+            if let Some(preview) = preview_artifact {
+                validate_a2a_artifact_ref(preview)?;
+            }
+            if let Some(token) = checkpoint_token
+                && (token.trim().is_empty() || token.chars().any(char::is_control))
+            {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    "ProgressUpdate.checkpointToken must be non-empty without control characters",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Encodes as an A2A `StreamResponse` JSON DOM object (`Q-14`, `MED-002`).
     #[must_use]
     pub fn to_json_value(&self) -> JsonValue {
         let mut wrapper = BTreeMap::new();
@@ -879,8 +1102,174 @@ impl A2aStreamEvent {
                 }
                 wrapper.insert("artifactUpdate".to_owned(), JsonValue::Object(ev));
             }
+            Self::ProgressUpdate {
+                task_id,
+                context_id,
+                stage,
+                percent,
+                eta_secs,
+                preview_artifact,
+                checkpoint_token,
+                metadata,
+            } => {
+                let mut ev = BTreeMap::new();
+                ev.insert("taskId".to_owned(), JsonValue::String(task_id.clone()));
+                ev.insert(
+                    "contextId".to_owned(),
+                    JsonValue::String(context_id.clone()),
+                );
+                ev.insert(
+                    "stage".to_owned(),
+                    JsonValue::String(media_stage_as_wire_str(*stage).to_owned()),
+                );
+                let safe_pct = if percent.is_finite() {
+                    f64::from(*percent)
+                } else {
+                    0.0
+                };
+                ev.insert("percent".to_owned(), JsonValue::Float(safe_pct));
+                if let Some(eta) = eta_secs {
+                    ev.insert(
+                        "etaSecs".to_owned(),
+                        JsonValue::Int(i64::try_from(*eta).unwrap_or(i64::MAX)),
+                    );
+                }
+                if let Some(preview) = preview_artifact {
+                    ev.insert(
+                        "previewArtifact".to_owned(),
+                        artifact_ref_to_json_value(preview),
+                    );
+                }
+                if let Some(token) = checkpoint_token {
+                    ev.insert(
+                        "checkpointToken".to_owned(),
+                        JsonValue::String(token.clone()),
+                    );
+                }
+                if !metadata.is_empty() {
+                    ev.insert("metadata".to_owned(), JsonValue::Object(metadata.clone()));
+                }
+                wrapper.insert("progressUpdate".to_owned(), JsonValue::Object(ev));
+            }
         }
         JsonValue::Object(wrapper)
+    }
+
+    /// Decodes an [`A2aStreamEvent`] from a `StreamResponse` JSON DOM object (`Q-14`, `MED-002`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::ValidationError`] on unknown wrappers or invalid fields.
+    pub fn from_json_value(val: &JsonValue) -> GapResult<Self> {
+        let obj = val.as_object().ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "A2aStreamEvent must be a JSON object",
+            )
+        })?;
+        let variants = usize::from(obj.contains_key("task"))
+            + usize::from(obj.contains_key("message"))
+            + usize::from(obj.contains_key("statusUpdate"))
+            + usize::from(obj.contains_key("artifactUpdate"))
+            + usize::from(obj.contains_key("progressUpdate"));
+        if variants != 1 {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                "A2aStreamEvent must contain exactly one StreamResponse variant",
+            ));
+        }
+        if let Some(task) = obj.get("task") {
+            return Ok(Self::Task(A2aTask::from_json_value(task)?));
+        }
+        if let Some(msg) = obj.get("message") {
+            return Ok(Self::Message(A2aMessage::from_json_value(msg)?));
+        }
+        if let Some(su) = obj.get("statusUpdate") {
+            let map = su.as_object().ok_or_else(|| {
+                GapError::new(ErrorCode::ValidationError, "statusUpdate must be object")
+            })?;
+            return Ok(Self::StatusUpdate {
+                task_id: req_string(map, "taskId")?,
+                context_id: opt_string(map.get("contextId"))?.unwrap_or_default(),
+                status: A2aTaskStatus::from_json_value(map.get("status").ok_or_else(|| {
+                    GapError::new(ErrorCode::ValidationError, "statusUpdate.status required")
+                })?)?,
+                metadata: parse_optional_map(map.get("metadata"))?,
+            });
+        }
+        if let Some(au) = obj.get("artifactUpdate") {
+            let map = au.as_object().ok_or_else(|| {
+                GapError::new(ErrorCode::ValidationError, "artifactUpdate must be object")
+            })?;
+            return Ok(Self::ArtifactUpdate {
+                task_id: req_string(map, "taskId")?,
+                context_id: opt_string(map.get("contextId"))?.unwrap_or_default(),
+                artifact: A2aArtifact::from_json_value(map.get("artifact").ok_or_else(|| {
+                    GapError::new(
+                        ErrorCode::ValidationError,
+                        "artifactUpdate.artifact required",
+                    )
+                })?)?,
+                append: map
+                    .get("append")
+                    .and_then(JsonValue::as_bool)
+                    .unwrap_or(false),
+                last_chunk: map
+                    .get("lastChunk")
+                    .and_then(JsonValue::as_bool)
+                    .unwrap_or(false),
+                metadata: parse_optional_map(map.get("metadata"))?,
+            });
+        }
+        if let Some(pu) = obj.get("progressUpdate") {
+            let map = pu.as_object().ok_or_else(|| {
+                GapError::new(ErrorCode::ValidationError, "progressUpdate must be object")
+            })?;
+            let stage = media_stage_from_wire_str(&req_string(map, "stage")?)?;
+            let pct_raw = map.get("percent").and_then(as_f64).ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "progressUpdate.percent must be a finite number",
+                )
+            })?;
+            let eta_secs = match map.get("etaSecs") {
+                None | Some(JsonValue::Null) => None,
+                Some(v) => {
+                    let raw = v.as_i64().ok_or_else(|| {
+                        GapError::new(
+                            ErrorCode::ValidationError,
+                            "progressUpdate.etaSecs must be a non-negative integer",
+                        )
+                    })?;
+                    Some(u64::try_from(raw).map_err(|_| {
+                        GapError::new(
+                            ErrorCode::ValidationError,
+                            "progressUpdate.etaSecs must be >= 0",
+                        )
+                    })?)
+                }
+            };
+            let preview_artifact = match map.get("previewArtifact") {
+                None | Some(JsonValue::Null) => None,
+                Some(v) => Some(artifact_ref_from_json_value(v)?),
+            };
+            let ev = Self::ProgressUpdate {
+                task_id: req_string(map, "taskId")?,
+                context_id: opt_string(map.get("contextId"))?.unwrap_or_default(),
+                stage,
+                percent: pct_raw as f32,
+                eta_secs,
+                preview_artifact,
+                checkpoint_token: opt_string(map.get("checkpointToken"))?,
+                metadata: parse_optional_map(map.get("metadata"))?,
+            };
+            ev.validate()?;
+            return Ok(ev);
+        }
+        Err(GapError::new(
+            ErrorCode::ValidationError,
+            "unknown A2aStreamEvent variant",
+        ))
     }
 
     /// Formats this event as a single SSE frame (`data: <json>\n\n` with no `event:` line, `Q-14`).
@@ -964,4 +1353,279 @@ pub(crate) fn opt_string(val: Option<&JsonValue>) -> GapResult<Option<String>> {
             .map(|s| Some(s.to_owned()))
             .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "expected JSON string")),
     }
+}
+
+pub(crate) fn req_string(map: &BTreeMap<String, JsonValue>, key: &str) -> GapResult<String> {
+    map.get(key)
+        .and_then(JsonValue::as_str)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                format!("required non-empty string field `{key}` missing or invalid"),
+            )
+        })
+}
+
+pub(crate) fn as_f64(val: &JsonValue) -> Option<f64> {
+    match val {
+        JsonValue::Int(i) => Some(*i as f64),
+        JsonValue::Float(f) if f.is_finite() => Some(*f),
+        _ => None,
+    }
+}
+
+/// Canonical wire string for [`MediaStage`] (`MED-004`).
+#[must_use]
+pub const fn media_stage_as_wire_str(stage: MediaStage) -> &'static str {
+    match stage {
+        MediaStage::Queued => "queued",
+        MediaStage::Probing => "probing",
+        MediaStage::Transcoding => "transcoding",
+        MediaStage::Rendering => "rendering",
+        MediaStage::Muxing => "muxing",
+        MediaStage::Verifying => "verifying",
+        MediaStage::Completed => "completed",
+        MediaStage::Failed => "failed",
+        MediaStage::Cancelled => "cancelled",
+    }
+}
+
+/// Parses a `snake_case` wire string into [`MediaStage`] (`MED-004`).
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::ValidationError`] on unrecognized stage names.
+pub fn media_stage_from_wire_str(raw: &str) -> GapResult<MediaStage> {
+    match raw {
+        "queued" => Ok(MediaStage::Queued),
+        "probing" => Ok(MediaStage::Probing),
+        "transcoding" => Ok(MediaStage::Transcoding),
+        "rendering" => Ok(MediaStage::Rendering),
+        "muxing" => Ok(MediaStage::Muxing),
+        "verifying" => Ok(MediaStage::Verifying),
+        "completed" => Ok(MediaStage::Completed),
+        "failed" => Ok(MediaStage::Failed),
+        "cancelled" => Ok(MediaStage::Cancelled),
+        other => Err(GapError::new(
+            ErrorCode::ValidationError,
+            format!("unknown MediaStage `{other}`"),
+        )),
+    }
+}
+
+fn contains_forbidden_inline_uri_prefix(raw: &str) -> bool {
+    let trimmed = raw.trim_start().to_ascii_lowercase();
+    FORBIDDEN_ARTIFACT_SCHEMES
+        .iter()
+        .any(|scheme| trimmed.starts_with(scheme))
+}
+
+fn looks_like_inline_base64_blob(raw: &str) -> bool {
+    let lower = raw.to_ascii_lowercase();
+    lower.contains(";base64,")
+}
+
+/// Validates an [`ArtifactRef`] against `MED-001`..`MED-003` and A2A URI size bounds.
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::ValidationError`] on forbidden schemes, inline base64, oversized URIs,
+/// or invalid artifact metadata.
+pub fn validate_a2a_artifact_ref(artifact_ref: &ArtifactRef) -> GapResult<()> {
+    if artifact_ref.uri.len() > MAX_ARTIFACT_REF_URI_BYTES {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            format!(
+                "ArtifactRef.uri exceeds max length ({MAX_ARTIFACT_REF_URI_BYTES} bytes, MED-002)"
+            ),
+        ));
+    }
+    if looks_like_inline_base64_blob(&artifact_ref.uri) {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "ArtifactRef.uri forbids inline base64 payloads (MED-002)",
+        ));
+    }
+    validate_artifact_uri(&artifact_ref.uri).map_err(|e| {
+        GapError::new(
+            ErrorCode::ValidationError,
+            format!("invalid ArtifactRef.uri: {e}"),
+        )
+    })?;
+    artifact_ref.validate().map_err(|e| {
+        GapError::new(
+            ErrorCode::ValidationError,
+            format!("invalid ArtifactRef: {e}"),
+        )
+    })
+}
+
+/// Serializes an [`ArtifactRef`] into deterministic JSON DOM matching `gap_core::artifact::ArtifactRef`.
+#[must_use]
+pub fn artifact_ref_to_json_value(artifact: &ArtifactRef) -> JsonValue {
+    let mut obj = BTreeMap::new();
+    obj.insert(
+        "artifact_id".to_owned(),
+        JsonValue::String(artifact.artifact_id.clone()),
+    );
+    obj.insert("uri".to_owned(), JsonValue::String(artifact.uri.clone()));
+    obj.insert(
+        "mime_type".to_owned(),
+        JsonValue::String(artifact.mime_type.clone()),
+    );
+    obj.insert(
+        "byte_size".to_owned(),
+        JsonValue::Int(i64::try_from(artifact.byte_size).unwrap_or(i64::MAX)),
+    );
+    obj.insert(
+        "blake3_digest".to_owned(),
+        JsonValue::String(artifact.blake3_digest.clone()),
+    );
+    if let Some(d) = artifact.duration_ms {
+        obj.insert(
+            "duration_ms".to_owned(),
+            JsonValue::Int(i64::try_from(d).unwrap_or(i64::MAX)),
+        );
+    }
+    if let Some(w) = artifact.width {
+        obj.insert("width".to_owned(), JsonValue::Int(i64::from(w)));
+    }
+    if let Some(h) = artifact.height {
+        obj.insert("height".to_owned(), JsonValue::Int(i64::from(h)));
+    }
+    if let Some(fps) = artifact.fps
+        && fps.is_finite()
+    {
+        obj.insert("fps".to_owned(), JsonValue::Float(fps));
+    }
+    obj.insert(
+        "ttl_secs".to_owned(),
+        JsonValue::Int(i64::try_from(artifact.ttl_secs).unwrap_or(i64::MAX)),
+    );
+    let tier = match artifact.trust_tier {
+        TrustTier::T0 => "T0",
+        TrustTier::T1 => "T1",
+        TrustTier::T2 => "T2",
+    };
+    obj.insert("trust_tier".to_owned(), JsonValue::String(tier.to_owned()));
+    JsonValue::Object(obj)
+}
+
+/// Parses and validates an [`ArtifactRef`] from JSON DOM, rejecting unknown/inline fields (`MED-001`, `MED-002`).
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::ValidationError`] when required fields are missing, unknown keys appear,
+/// or URI/metadata checks fail.
+pub fn artifact_ref_from_json_value(val: &JsonValue) -> GapResult<ArtifactRef> {
+    let map = val.as_object().ok_or_else(|| {
+        GapError::new(
+            ErrorCode::ValidationError,
+            "artifactRef must be a JSON object",
+        )
+    })?;
+    const ALLOWED_KEYS: &[&str] = &[
+        "artifact_id",
+        "uri",
+        "mime_type",
+        "byte_size",
+        "blake3_digest",
+        "duration_ms",
+        "width",
+        "height",
+        "fps",
+        "ttl_secs",
+        "trust_tier",
+    ];
+    for key in map.keys() {
+        if !ALLOWED_KEYS.contains(&key.as_str()) {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!(
+                    "unexpected field `{key}` in artifactRef (inline payloads forbidden, MED-002)"
+                ),
+            ));
+        }
+    }
+    let req_u64 = |key: &str| -> GapResult<u64> {
+        let raw = map.get(key).and_then(JsonValue::as_i64).ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                format!("artifactRef.{key} must be a non-negative integer"),
+            )
+        })?;
+        u64::try_from(raw).map_err(|_| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                format!("artifactRef.{key} must be >= 0"),
+            )
+        })
+    };
+    let opt_u64 = |key: &str| -> GapResult<Option<u64>> {
+        match map.get(key) {
+            None | Some(JsonValue::Null) => Ok(None),
+            Some(v) => {
+                let raw = v.as_i64().ok_or_else(|| {
+                    GapError::new(
+                        ErrorCode::ValidationError,
+                        format!("artifactRef.{key} must be an integer"),
+                    )
+                })?;
+                u64::try_from(raw).map(Some).map_err(|_| {
+                    GapError::new(
+                        ErrorCode::ValidationError,
+                        format!("artifactRef.{key} must be >= 0"),
+                    )
+                })
+            }
+        }
+    };
+    let opt_u32 = |key: &str| -> GapResult<Option<u32>> {
+        match opt_u64(key)? {
+            None => Ok(None),
+            Some(v) => u32::try_from(v).map(Some).map_err(|_| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("artifactRef.{key} exceeds u32 range"),
+                )
+            }),
+        }
+    };
+    let fps = match map.get("fps") {
+        None | Some(JsonValue::Null) => None,
+        Some(v) => Some(as_f64(v).ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "artifactRef.fps must be a finite number",
+            )
+        })?),
+    };
+    let trust_tier = match req_string(map, "trust_tier")?.as_str() {
+        "T0" => TrustTier::T0,
+        "T1" => TrustTier::T1,
+        "T2" => TrustTier::T2,
+        other => {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!("invalid artifactRef.trust_tier `{other}`"),
+            ));
+        }
+    };
+    let parsed = ArtifactRef {
+        artifact_id: req_string(map, "artifact_id")?,
+        uri: req_string(map, "uri")?,
+        mime_type: req_string(map, "mime_type")?,
+        byte_size: req_u64("byte_size")?,
+        blake3_digest: req_string(map, "blake3_digest")?,
+        duration_ms: opt_u64("duration_ms")?,
+        width: opt_u32("width")?,
+        height: opt_u32("height")?,
+        fps,
+        ttl_secs: req_u64("ttl_secs")?,
+        trust_tier,
+    };
+    validate_a2a_artifact_ref(&parsed)?;
+    Ok(parsed)
 }

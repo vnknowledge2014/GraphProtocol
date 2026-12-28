@@ -1,0 +1,24 @@
+[package]
+name = "gap-ngc-media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "ArtifactRef, resumable async media pipeline, and cost-capped timeline graph NGC adapter (L4, spec/23-media-artifacts.md)."
+
+[dependencies]
+futures-util.workspace = true
+gap-core.workspace = true
+gap-ngc-sdk.workspace = true
+gap-proto.workspace = true
+gap-sec.workspace = true
+prost-types.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "process", "rt", "sync", "time"] }
+tokio-util.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

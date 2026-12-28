@@ -1,17 +1,17 @@
 ---
 name: gap-protocol
-description: Use when installing, configuring, embedding, or operating Graph Agent Protocol (GAP v2.0.1) — M20 r7–r12 security hardening patch plus Adaptive Hardware-Symbiotic Engine (`M21`, `[engine]`, `check_adaptive_engine`, `OPT-001`..`OPT-016`, `ADR-057`..`059`, zero-trust probabilistic filters, Aho-Corasick Redactor, Cedar eq-class bitsets, SQ8/Binary/CSR-HNSW, Block-Max WAND, Bloom semi-join, SoA, SQLite idempotency shield, SlotPoolRing), 40/40 forbid(unsafe_code) & 0 new crates, Computer Use & Browser UI Graph (`gap-ngc-browser`, `gap-ngc-computer`), System-1 Decision v2, LMAX Disruptor rings, GAPB v1 binary IPC/LAN, 0-3 hot-toggle transports, typed GAP-QL (651 tokens), Query.gap.decide, embed-minimal & embed-ipc Rust SDKs, 15 NGC protocols, PQC TLS 1.3, and MCP/A2A/AG-UI.
+description: Use when installing, configuring, embedding, or operating Graph Agent Protocol (GAP v2.1.0) — 18 unified protocols across 43 zero-unsafe crates (`#![forbid(unsafe_code)]`, 64 ADRs, `spec/00`–`23`): A2A dual-tier runtime profiles & opt-in `T0/T1` fleet introspection (`[a2a]`), Tree-sitter 0.27 AST + `BLAKE3` symbol delta + Vectorless `HierarchicalTreeIndex` (`gap-ngc-code`), lazy sandboxed LSP bridge (`gap-ngc-lsp`), universal vectorless docs / Obsidian / 2-tier PDF & Office (`gap-ngc-docs`), `ArtifactRef` + resumable media timelines + Cedar cost-cap (`gap-ngc-media`), M21 Adaptive Engine (`[engine]`, `OPT-001`..`016`), Computer Use (`gap-ngc-browser`, `gap-ngc-computer`), System-1 Decision v2, LMAX Disruptor rings, `GAPB` v1 IPC/LAN, 0-3 hot-toggle transports, GAP-QL (651 tokens), `Query.gap.decide`, `embed-minimal`/`embed-ipc` Rust SDKs, PQC TLS 1.3, and MCP/A2A/AG-UI.
 license: Apache-2.0
-compatibility: Requires Rust 1.98.1+ (edition 2024) and Cargo; optional Docker Engine for integration databases (SurrealDB v4.0, ClickHouse, Qdrant, Postgres).
+compatibility: Requires Rust 1.98.1+ (edition 2024) and Cargo; optional Docker Engine for integration databases (SurrealDB v4.0, ClickHouse, Qdrant, Postgres) and optional external binaries (ffmpeg, ffprobe, remotion, libreoffice, LSP servers) for Tier-2 / media / LSP branches.
 metadata:
   author: Duy Duc Nguyen <office@infiniteagentlabs.com>
-  version: "2.0.1"
+  version: "2.1.0"
   repository: https://github.com/vnknowledge2014/GraphProtocol
 ---
 
-# Graph Agent Protocol (`GAP v2.0.1`) Integration Skill
+# Graph Agent Protocol (`GAP v2.1.0`) Integration Skill
 
-Use this skill when building, deploying, or connecting applications and AI agents to **Graph Agent Protocol (`GAP`)** — a Rust-built, typed GraphQL-profile gateway and zero-trust execution plane (`spec/00`–`spec/20`, `ADR-001`..`ADR-059`, `40/40` `#![forbid(unsafe_code)]`, `0` new external crates in `M21`) unifying **`15` backend protocols** behind constant-token progressive discovery (`651` tokens vs `203,421` Direct-MCP at `N=1,000` tools), **Adaptive Hardware-Symbiotic Engine (`M21`, `OPT-001`..`OPT-016`: `[engine]` config, `check_adaptive_engine`, negative-only probabilistic filters, `HardwareProfile`, `SlotPoolRing`, Aho-Corasick `Redactor`, Cedar equivalence-class bitsets, SQ8/Binary/CSR-HNSW, Block-Max WAND, `SnapshotSymbolTable` MPHF, Bloom semi-join, `ColumnarSoaTable`, and SQLite `IdempotencyStore` shield)**, **LMAX Disruptor Mechanical Sympathy**, **0–3 hot-toggle runtime transport modes**, **offline PQC LAN pairing**, **`embed-minimal` / `embed-ipc` Rust embedding**, **System-1 `Query.gap.decide` v2**, batched DataLoader joins, Cedar authorization, and pure-Rust post-quantum security.
+Use this skill when building, deploying, or connecting applications and AI agents to **Graph Agent Protocol (`GAP`)** — a Rust-built, typed GraphQL-profile gateway and zero-trust execution plane (`spec/00`–`spec/23`, `ADR-001`..`ADR-064`, **`43/43` `#![forbid(unsafe_code)]`** workspace crates including `gap-s1` after `M20` retired `UNS-001`..`005`) unifying **`18` backend protocols** (`16` NGC adapters + MCP + A2A) behind constant-token progressive discovery (`651` tokens vs `203,421` Direct-MCP at `N=1,000` tools), **Vectorless Knowledge & Media Pipelines (`M22` / `v2.1.0`, `ADR-060`..`ADR-064`)**, **Adaptive Hardware-Symbiotic Engine (`M21`, `OPT-001`..`OPT-016`)**, **LMAX Disruptor Mechanical Sympathy**, **0–3 hot-toggle runtime transport modes**, **offline PQC LAN pairing**, **`embed-minimal` / `embed-ipc` Rust embedding**, **System-1 `Query.gap.decide` v2**, batched DataLoader joins, Cedar authorization, and pure-Rust post-quantum security.
 
 ## 1. Quick Decision: CLI Hub, Multi-Mode Gateway, or Embedded Rust SDK
 
@@ -19,9 +19,9 @@ Use this skill when building, deploying, or connecting applications and AI agent
 |---|---|---|
 | Stand up a local IPC hub, offline PQC LAN mesh, or HTTP/3 gateway | Install `gap` CLI (`22` subcommands incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`) | [assets/gap.starter.toml](assets/gap.starter.toml), [assets/policy.starter.cedar](assets/policy.starter.cedar) |
 | Embed GAP in-process (`embed-minimal`) or with local IPC (`embed-ipc`) in Rust | Add Git crate dependencies in `Cargo.toml` | [assets/Cargo.snippet.toml](assets/Cargo.snippet.toml), [references/rust-crates-and-sdk.md](references/rust-crates-and-sdk.md) |
-| Configure `[transport_modes]`, `[branches.peer]` (`grpc`/`http`/`unix`/`stdio`/`ssh`), `[gateway.response_cache]`, `[limits.cluster_quota]`, 15 backends, `[embeddings]`, `[ingest.enricher]`, `[router]` | Write `gap.toml` sections validated by `EndpointUri` & `GapConfig::validate` | [references/config-12-protocols.md](references/config-12-protocols.md) |
+| Configure 18 backends (incl. `lsp`, `docs`, `media`), `[a2a]` dual-tier profiles, `[engine]`, `[transport_modes]`, caches, quotas, `[embeddings]`, `[router]` | Write `gap.toml` sections validated by `EndpointUri` & `GapConfig::validate` | [references/config-12-protocols.md](references/config-12-protocols.md) |
 | Connect Claude, Cursor, Antigravity, A2A peers, or AG-UI SSE frontends | Enable `/mcp`, `gap hub start`, `--stdio`, `/ag-ui`, and A2A `AgentCard` | [references/mcp-a2a-agui-integration.md](references/mcp-a2a-agui-integration.md) |
-| Enforce PQC (`X25519MLKEM768`, `ML-DSA-65`), peercred, TOFU SAS/QR, scoped LAN `EgressGuard`, Cedar | Configure `pqc_tls_mode`, `lan_allow_cidrs`, `TransportOrigin` Cedar rules | [references/security-pqc-and-cedar.md](references/security-pqc-and-cedar.md) |
+| Enforce PQC (`X25519MLKEM768`, `ML-DSA-65`), peercred, TOFU SAS/QR, scoped LAN `EgressGuard`, Cedar, symlink/zip-bomb/cost-cap guards | Configure `pqc_tls_mode`, `lan_allow_cidrs`, `TransportOrigin`, `denied_globs`/`denied_tags`, `max_cost_micros` | [references/security-pqc-and-cedar.md](references/security-pqc-and-cedar.md) |
 
 ## 2. Step-by-Step Integration Workflow
 
@@ -38,19 +38,20 @@ For Rust hosts embedding `gap-transport` and `gap-server`:
 - `default-features = false, features = ["embed-minimal", "embed-ipc"]` (`OPS-055`) adds hardened local IPC (`unix://`, `npipe://`, `stdio://`) without compiling TCP `http_server`, `http3` QUIC, or external WAN adapters.
 - Copy crate declarations from [assets/Cargo.snippet.toml](assets/Cargo.snippet.toml) (`rust-version = "1.98.1"`, `edition = "2024"`).
 
-### Step 2 — Configure `gap.toml` (Multi-Mode Transports, Caches, Quotas & PQC)
+### Step 2 — Configure `gap.toml` (18 Protocols, `[a2a]` Profiles, Transports, Caches & PQC)
 
 Start from [assets/gap.starter.toml](assets/gap.starter.toml) and [assets/policy.starter.cedar](assets/policy.starter.cedar):
 
 1. **Profile & PQC TLS:** Set `profile = "prod"` in production (fail-closed TLS secrets, `0600` secret file permissions, `pqc_tls_mode = "hybrid_preferred"` or `"strict_pqc_only"` with `X25519MLKEM768` `0x11EC`).
-2. **0–3 Hot-Toggle Transport Modes (`[transport_modes]`, `OPS-050`, `ADR-048`):** Combine `0`, `1`, `2`, or `3` concurrent doors over one `AppState` and identical GAP-QL/Cedar semantics (`OPS-051`):
-   - `[transport_modes.local_ipc]`: `unix_socket` (`0700` dir / `0600` socket + `SO_PEERCRED`/`LOCAL_PEERCRED`), `named_pipe` (owner-only DACL), `stdio_enabled`, `allowed_peer_uids`, `stdio_idle_ttl_ms`.
-   - `[transport_modes.offline_lan]`: `listen = "127.0.0.1:9444"`, hybrid `ML-DSA-65 + Ed25519` over `X25519MLKEM768` (`lan+pqc://`), `default_peer_trust = "T2"`, `lan_allow_cidrs`, `require_sas_pairing = true`.
-   - `[transport_modes.http_server]`: `enabled = true` default (`false` valid for local-only/IPC or `0`-mode embedded use), `listen_override`. Listener `(ip, port)` collisions across modes fail closed at `GapConfig::validate()`.
-3. **Caches, LMAX Runtime & Scale (`ADR-048`, `ADR-050`..`ADR-053`):**
-   - `SnapshotCache` (`OPS-054`) + `[gateway.fast_path]` (`operation_cache_enabled = true`, `pre_parse_response_cache = true`) + opt-in `[gateway.response_cache]` (`RUN-097`..`099`, `8.8 us` p50 pre-parse hits).
-   - `[server.runtime]` (`topology = "work_stealing" | "thread_per_core"`, `wait_strategy = "adaptive"`, `tcp_nodelay = true`, `listen_backlog = 1024`), opt-in `[exec.micro_batch]`, and `[limits.cluster_quota]` (`cluster_replicas >= 1`).
-4. **15 Backend Protocols, Declarative Local Peer Subgraphs, `[embeddings]` & `[router]` System-1 v2 (`ADR-054`):** Add `[[branches]]` (`openapi`, `mcp`, `a2a`, `vector`, `peer`, `graphql`, `sql`, `grpc`, `cli`, `code`, `ndc`, `olap`, `surreal`, `browser`, `computer`). For a single-server Supergraph mounting local subgraphs purely via `gap.toml`, `[branches.peer]` / `[[federation.peers]]` accept `transport = "grpc" | "http" | "unix" | "stdio" | "ssh"` (`FED-020`..`022`, `FED-025`, `FED-027`; mandatory 64-hex `sha256` pin for `stdio`, optional `args`, `idle_ttl_ms`, `ssh_identity_file`, `ssh_known_hosts_file`). Add optional `[embeddings]`, optional `[router]` (`gemini_decisions` / `gemini-decision-2`, `jev_lts` / `jev-1.16.0` LTSafe, or `laya_serve` / Laya `0.6.0` `Vega-U` + legacy `gemini_decision_1` / `jev` / `receptron_laya` compat; optional 2-key `NOUL` criteria, `min_confidence` / `max_len`, `tls_ca_secret`, `use_system_ca_bundle = true`, `pqc_tls_mode`, fail-closed `INV-17` fallback & `gap doctor` checks), and `SecretRef` (`env://...`, `file://...`). Validate with:
+2. **0–3 Hot-Toggle Transport Modes (`[transport_modes]`, `OPS-050`, `ADR-048`):** Combine `0`, `1`, `2`, or `3` concurrent doors over one `AppState` and identical GAP-QL/Cedar semantics (`OPS-051`): `[transport_modes.local_ipc]`, `[transport_modes.offline_lan]`, and `[transport_modes.http_server]`. Listener `(ip, port)` collisions fail closed at `GapConfig::validate()`.
+3. **Caches, LMAX Runtime, Adaptive Engine & Scale (`ADR-048`..`053`, `ADR-057`..`059`):** `SnapshotCache` (`OPS-054`), `[gateway.fast_path]` (`operation_cache_enabled`, `pre_parse_response_cache`), opt-in `[gateway.response_cache]`, `[server.runtime]`, opt-in `[exec.micro_batch]`, `[limits.cluster_quota]`, and `[engine]` (`AdaptiveEngineConfig`: negative-only Bloom/Fuse8 filters, Aho-Corasick `Redactor`, Cedar bitsets, SQ8/Binary/CSR-HNSW, Block-Max WAND, `SlotPoolRing`).
+4. **18 Backend Protocols & `v2.1.0` (`M22`) Capabilities (`ADR-060`..`ADR-064`):** Add `[[branches]]` (`openapi`, `mcp`, `a2a`, `vector`, `peer`, `graphql`, `sql`, `grpc`, `cli`, `code`, `ndc`, `olap`, `surreal`, `browser`, `computer`, `lsp`, `docs`, `media`):
+   - **A2A Dual-Tier Profiles (`[a2a]`, `spec/21-agent-profiles.md`, `ADR-060`):** Defaults to `runtime_profile = "lite"` (zero fleet disclosure). Opt-in `runtime_profile = "enterprise"` + `fleet_introspection.enabled = true` enforces `require_mtls_or_ipc = true` (required in `prod`), `max_trust_tier <= T1`, Cedar `AdminSchema`, tenant scoping, shared `Arc<Redactor>`, `<gap:untrusted>` spotlighting, and `INV-20` hop guards.
+   - **Code AST + Vectorless Index (`gap-ngc-code`, `spec/22`, `ADR-061`):** Tree-sitter `0.27.1` grammars (`lang-core` default, `lang-extended` opt-in), `BLAKE3` content + symbol-level delta (`try_patch_same_topology` for body-only edits), default `retrieval_mode = "vectorless"` (`HierarchicalTreeIndex` L0/L1/L2 progressive disclosure with verifiable citations), and sha256-pinned external grammar plugins.
+   - **Sandboxed LSP Bridge (`gap-ngc-lsp`, `spec/22`, `ADR-062`):** Lazy per-language spawn with idle TTL reaping, absolute pinned binaries (fixed argv, scrubbed env), root-confined `file://` URIs, bounded JSON-RPC frames, read-only default (`allow_writes = false`), and `gap-approval-v2` + replay-guarded symbolic refactors.
+   - **Universal Vectorless Docs (`gap-ngc-docs`, `spec/22`, `ADR-063`):** Unifies `obsidian` vaults (frontmatter, tags, `[[wikilinks]]`, `![[embeds]]`, `.canvas` graph), `docs`, 2-tier pure-Rust `pdf` (`lopdf`, explicit `needs_ocr`), and 2-tier `office` (`DOCX`/`XLSX`/`PPTX` via `zip`/`quick-xml`/`calamine`/`rust_xlsxwriter`, opt-in sandboxed LibreOffice, `allow_office_write = false`). Enforces `max_file_bytes`, `max_zip_ratio`, zip-slip/XXE rejection, symlink-safe canonical root confinement, and pre-index `denied_globs`/`denied_tags` redaction.
+   - **Media Artifacts & Cost-Cap (`gap-ngc-media`, `spec/23`, `ADR-064`):** Typed `ArtifactRef` envelopes (rejects `data:`/`javascript:`/`about:`/userinfo/traversal, enforces tenant-scoped TTL + `BLAKE3` integrity), staged resumable `MediaProgressCheckpoint` (`cost_spent_micros` tracked server-side), `CostBudgetCap` (`max_cost_micros`, `require_approval_above_micros`), and fixed-argv scrubbed `ffmpeg`/`ffprobe`/`remotion` rendering into tenant-isolated `renders/{t-hash}/{project}/{job}/` paths.
+   - **Local Peers, `[embeddings]` & `[router]` System-1 v2:** `[branches.peer]` accepts `grpc|http|unix|stdio|ssh` (64-hex `sha256` pin for `stdio`). Optional `[embeddings]` (`ADR-045`) and `[router]` (`gemini_decisions`, `jev_lts`, `laya_serve` + legacy compat, native `gap-net` HTTPS TLS, fail-closed `INV-17`). Validate with:
 
 ```bash
 gap config check gap.toml
@@ -60,40 +61,35 @@ gap serve --config gap.toml
 
 ### Step 3 — Local Hub CLI, Offline PQC LAN Pairing & Progressive Discovery (`651` Tokens)
 
-Use ergonomic single-shot CLI wrappers (`OPS-053`, auto-connecting to `~/.gap/run/hub.sock` or targeting `unix://`, `lan+pqc://`, `https://`, or `--no-daemon` over `SnapshotCache`):
+Use single-shot CLI wrappers (`OPS-053`, auto-connecting to `~/.gap/run/hub.sock` or targeting `unix://`, `lan+pqc://`, `https://`, or `--no-daemon` over `SnapshotCache`):
 
 ```bash
-# Start auto-hibernating local IPC hub (optionally add --lan and/or --http)
 gap hub start --config gap.toml --idle-timeout 300
 gap hub status --json
-
-# Pair offline LAN peer via RFC 10073 BLAKE3 SAS / signed QR (defaults to T2 quarantine)
 gap hub pair --peer-id edge-node --endpoint lan+pqc://10.20.0.15:9444 --peer-public-key <b64url> --confirm 482-913 --nonce <hex>
-gap hub pair --qr-uri "gap-pair://v1/..."
-gap hub unpair edge-node   # immediate revocation + cache purge
+gap hub unpair edge-node
 
-# Progressive discovery & execution from shell/agents (--json emits deterministic redacted JSON)
 gap ls --operations --json
 gap search "customer orders" --first 5 --json
 gap schema --type-name shop_CustomersResult --json
 gap decide --question "Approve small refund?" --candidate approve --candidate deny --kind choice --json
-gap exec '{ customer(id: 1) { id name } orders(customer_id: 1) { id total_cents } }' --framing auto --json   # auto | json | binary (GAPB)
+gap exec '{ customer(id: 1) { id name } orders(customer_id: 1) { id total_cents } }' --framing auto --json
 ```
 
 At runtime over MCP, agents use the 5 fixed meta-tools (`651` tokens total: `gap_search`, `gap_describe`, `gap_query`, `gap_mutate`, `gap_task`) rather than loading full schemas into prompts.
 
 ### Step 4 — Verify Security Invariants Before Shipping
 
-- **9 Canonical `EndpointUri` Schemes (`OPS-052`):** Only `exec://`, `stdio://`, `unix://`, `npipe://`, `ssh://`, `lan+pqc://`, `https://`, `h3://`, `grpc://` are valid; shell metacharacters, `..` / `%2e` traversal, `user:pass@`, and leading `-` option injection fail closed.
-- **`TransportOrigin` Provenance (`OPS-056`) & `T2` Quarantine (`FED-025`):** Server stamps `transport_origin`, `transport_uid`, and `transport_fingerprint` onto `Principal.attrs` (discarding client spoofing). New `lan+pqc://`, `ssh://`, and `stdio://` peers default strictly to `T2` (read-only, `<gap:untrusted>`, no cross-trust `@join`).
-- **Scoped LAN `EgressGuard` (`FED-026`):** `offline_lan` permits private IPs ONLY when both inside `lan_allow_cidrs` AND matching a paired peer; cloud metadata (`169.254.169.254`, `169.254.170.2`, `100.100.100.200`, `fd00:ec2::254`) and HTTP redirects remain unconditionally blocked.
-- **Zero-`unsafe` Production Workspace, `v2.0.1` (`M20 r7–r12`) Hardening & `v2.0.0` (`M21`) Adaptive Engine:** All `40/40` workspace crates enforce `#![forbid(unsafe_code)]` with `0` new external crates (`M21`, `v2.0.1`). `v2.0.1` adds the six M20 `r7–r12` security-hardening rounds (`m20_security_hardening` `14/14`: undefined/cyclic fragment bombs, `@skip`/`@include` polymorphic authz, `submitTask` & depth-4 explain-variable & `foreach` persisted-operation bounds, amplification/shadowing/false-positive fixes) and propagates `LimitsConfig` to MCP (`McpFacade`), AG-UI (`AgUiFacade`), and A2A (`ServerA2aTaskBackend`). `[engine]` (`AdaptiveEngineConfig`) configures `bloom_semi_join`, `idempotency_shield`, `quantized_vector_mode` (`auto`), `redactor_automaton`, `cedar_bitset_eval`, `slot_pool_ring`, `semi_join_selectivity_threshold` (`0.20`), `bloom_fpr` (`0.01`), and `max_bloom_bytes` (`262144`, max `4 MiB`). Run `gap doctor` to execute `check_adaptive_engine` (`engine.adaptive`, reporting `HardwareProfile` and verifying the negative-only `SplitBlockBloomFilter` self-test — `OPT-001`, `OPT-016`). Probabilistic filters MUST remain strictly negative-only (`0%` FN, never granting `Allow` or bypassing Cedar `INV-04`). Destructive approvals use `gap-approval-v2` (tenant, branch, and TTL bound); `gap-ngc-computer` emits multi-row SDL/wire records for `computerListWindows` and `computerFindNodes` with camelCase `AxNode` keys and Ed25519 `ApprovalProof`; `gap-ngc-browser` emits full typed SDL, terminal `Chunk::Complete`, WebMCP `Permissions-Policy` enforcement, and blocks `file://` secret reads.
-- **Zero RSA-2048, Zero Unpinned Egress, Zero Hot-Path ML (`ARC-002`):** RSA `< 4096` bits rejected; outbound HTTP/gRPC/S1 HTTPS traverses `gap-net` (`use_system_ca_bundle` / `tls_ca_secret` / `pqc_tls_mode`); `gap-s1` stays non-generative (`INV-17` fail-closed fallback, `RTE-067` calibration invalidation).
+- **9 Canonical `EndpointUri` Schemes (`OPS-052`) & `ArtifactRef` URI Hygiene (`MED-002`):** Only `exec://`, `stdio://`, `unix://`, `npipe://`, `ssh://`, `lan+pqc://`, `https://`, `h3://`, `grpc://` are valid for endpoints; `ArtifactRef` permits only `artifact://`, `file:///`, and `https://` while rejecting `data:`, `javascript:`, `about:`, `@`, `?`, `#`, `%2e`, `%00`, `%5c`, and `..` escapes.
+- **`TransportOrigin` Provenance (`OPS-056`) & `T2` Quarantine (`FED-025`):** Server stamps `transport_origin`, `transport_uid`, and `transport_fingerprint` onto `Principal.attrs`. New `lan+pqc://`, `ssh://`, and `stdio://` peers default strictly to `T2`.
+- **Scoped LAN `EgressGuard` (`FED-026`):** Permits private IPs ONLY inside `lan_allow_cidrs` matching a paired peer; IMDS and redirects stay unconditionally blocked.
+- **Zero-`unsafe` Production Workspace (`43/43` Crates), `M22` Confinement & `M21` Engine:** All **`43/43`** workspace crates enforce `#![forbid(unsafe_code)]`. `gap-ngc-docs` rejects symlinks across every ancestor under `root_dir`, filters `.canvas` graphs through the same `denied_globs`/`denied_tags` check, and denies all 6 mutating ops on `Connector::query` (`ADR-015`). `gap-ngc-lsp` binds approvals with length-prefixed `gap-approval-v2` + bounded replay guard. `gap-ngc-media` binds `ArtifactRef` registration, TTL, and `cost_spent_micros` server-side per tenant. Probabilistic filters (`[engine]`, `OPT-001`) stay strictly negative-only (`0%` FN, never granting `Allow`). Run `gap doctor` to inspect `engine.adaptive`, `cua.branches`, `router`, and `M22` (`lsp`/`docs`/`media`/`a2a`) checks.
+- **Zero RSA-2048, Zero Unpinned Egress, Zero Hot-Path ML (`ARC-002`):** RSA `< 4096` bits rejected; outbound HTTP/gRPC/S1 HTTPS traverses `gap-net`; `gap-s1` stays non-generative (`INV-17` fail-closed fallback, `RTE-067` calibration invalidation).
 
 ## 3. References and Validation
 
-- **Detailed crate/SDK guide (`embed-minimal`, `embed-ipc`, `SnapshotCache`, `DistributedStore`):** [references/rust-crates-and-sdk.md](references/rust-crates-and-sdk.md)
-- **All 15 protocols, `[branches.browser]`, `[branches.computer]`, `[transport_modes]`, `[gateway.response_cache]`, `[limits.cluster_quota]`, `[embeddings]`, `[ingest.enricher]`, `[router]`:** [references/config-12-protocols.md](references/config-12-protocols.md)
-- **PQC cryptography, `EndpointUri`, RFC 10073 TOFU pairing & Cedar hardening:** [references/security-pqc-and-cedar.md](references/security-pqc-and-cedar.md)
-- **MCP / A2A / AG-UI, Uniform GAP-QL & CLI Hub integration:** [references/mcp-a2a-agui-integration.md](references/mcp-a2a-agui-integration.md)
+- **Detailed crate/SDK guide (`43` crates, `embed-minimal`, `embed-ipc`, `SnapshotCache`, `DistributedStore`):** [references/rust-crates-and-sdk.md](references/rust-crates-and-sdk.md)
+- **All 18 protocols (incl. `lsp`, `docs`, `media`), `[a2a]` profiles, `[engine]`, `[transport_modes]`, caches, quotas, `[embeddings]`, `[router]`:** [references/config-12-protocols.md](references/config-12-protocols.md)
+- **PQC cryptography, `EndpointUri`, RFC 10073 TOFU, `M22` sandbox/zip-bomb/cost-cap & Cedar hardening:** [references/security-pqc-and-cedar.md](references/security-pqc-and-cedar.md)
+- **MCP / A2A Dual-Tier / AG-UI, Uniform GAP-QL & CLI Hub integration:** [references/mcp-a2a-agui-integration.md](references/mcp-a2a-agui-integration.md)
 - **Validate this skill bundle locally:** `python3 skills/gap-protocol/scripts/validate-gap-skill.py`

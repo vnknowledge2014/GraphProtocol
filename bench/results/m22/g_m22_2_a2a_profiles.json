@@ -1,0 +1,22 @@
+{
+  "schema_version": "gapbench-m22/v1",
+  "public_cards_clean": true,
+  "adversarial_cases_tested": 59,
+  "adversarial_cases_rejected": 59,
+  "adversarial_rejection_pct": 100.0,
+  "denial_scenarios_total": 4,
+  "denial_scenarios_denied": 4,
+  "denial_rate_pct": 100.0,
+  "permitted_t1_ok": true,
+  "t2_leaked_count": 0,
+  "cross_tenant_leaked_count": 0,
+  "secret_leaked_count": 0,
+  "access_control_latency": {
+    "samples": 100,
+    "p50_ms": 0.015131,
+    "p95_ms": 0.037037,
+    "p99_ms": 0.05438,
+    "max_ms": 0.05438
+  },
+  "passed": true
+}

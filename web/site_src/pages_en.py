@@ -49,7 +49,7 @@ def build_en_part1() -> dict[str, dict]:
         ],
         "home_hero_html": f"""<header class="home-hero">
   <div class="home-hero-top">
-    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.0.1 · Adaptive Hardware-Symbiotic AI Gateway</span>
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.1.0 · 18 Protocols, Vectorless AST/Docs &amp; Media</span>
     __COPY_MD_SLOT__
   </div>
   <h1 id="article-title" tabindex="-1">One typed supergraph for every AI tool.</h1>
@@ -61,17 +61,17 @@ def build_en_part1() -> dict[str, dict]:
   </div>
   <div class="home-kpi-bar" aria-label="Measured GAP benchmarks">
     <div class="home-kpi-cell"><span class="stat-num">651</span><span class="stat-label">tokens vs 203,421</span></div>
-    <div class="home-kpi-cell"><span class="stat-num">61.51x</span><span class="stat-label">Cedar bitsets (20 pol.)</span></div>
-    <div class="home-kpi-cell"><span class="stat-num">58.11x</span><span class="stat-label">Block-Max WAND BM25</span></div>
-    <div class="home-kpi-cell"><span class="stat-num">40/40</span><span class="stat-label">forbid(unsafe_code)</span></div>
+    <div class="home-kpi-cell"><span class="stat-num">91.27%</span><span class="stat-label">vectorless AST token savings</span></div>
+    <div class="home-kpi-cell"><span class="stat-num">99.92%</span><span class="stat-label">ArtifactRef vs base64</span></div>
+    <div class="home-kpi-cell"><span class="stat-num">43/43</span><span class="stat-label">forbid(unsafe_code)</span></div>
   </div>
   <div class="hero-console" aria-label="Quick CLI verification preview">
     <div class="hero-console-bar">
       <div class="hero-console-left">
         <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>gap-cli v2.0.1</span>
+        <span>gap-cli v2.1.0</span>
       </div>
-      <span>M21 Adaptive · LMAX · GAPB v1</span>
+      <span>M22 Vectorless · 18 Protocols</span>
     </div>
     <pre><code><span class="t-prompt">$</span> <span class="t-cmd">gap init my-shop-gw &amp;&amp; cd my-shop-gw</span>
 <span class="t-prompt">$</span> <span class="t-cmd">gap doctor --config gap.toml</span>
@@ -79,11 +79,11 @@ def build_en_part1() -> dict[str, dict]:
 <span class="t-ok">[ok]</span> cedar.policy     default-deny rules compiled (0-ML)
 <span class="t-ok">[ok]</span> egress.guard     SSRF rules active · IMDS blocked
 <span class="t-ok">[ok]</span> transport.modes  <span class="t-val">local_ipc</span> · <span class="t-val">offline_lan (PQC)</span> · <span class="t-val">http_server</span>
-<span class="t-ok">[ok]</span> engine.adaptive  simd=Avx2 · bloom=ok · 0 unsafe (40/40)
-<span class="t-ok">[ok]</span> mesh.ready       15 protocols · <span class="t-val">651 tokens</span> fixed</code></pre>
+<span class="t-ok">[ok]</span> engine.adaptive  simd=Avx2 · bloom=ok · 0 unsafe (43/43)
+<span class="t-ok">[ok]</span> mesh.ready       18 protocols · <span class="t-val">651 tokens</span> fixed</code></pre>
     <div class="hero-console-foot">
       <span><strong>651</strong> schema tokens</span>
-      <span><strong>11</strong> NGC adapters</span>
+      <span><strong>16</strong> NGC adapters</span>
       <span><strong>99.2%</strong> ResponseCache DB offload</span>
       <span><strong>0</strong> SSRF leaks</span>
     </div>
@@ -111,7 +111,7 @@ def build_en_part1() -> dict[str, dict]:
     <p>Master GAP-QL with an interactive 1:1 Query Builder and 4 guided ShopOps courses.</p>
   </a>
   <a class="track-card bento-card track-card--expert" href="{esc(u('install-and-rust-sdk'))}">
-    <div class="bento-card-head"><span class="track-badge track-badge--expert">v2.0.1 · Dev &amp; Ops</span>{chevron_svg}</div>
+    <div class="bento-card-head"><span class="track-badge track-badge--expert">v2.1.0 · Dev &amp; Ops</span>{chevron_svg}</div>
     <h3>CLI Hub, Embed SDK &amp; Multi-Mode</h3>
     <p>Configure <code>embed-ipc</code>, local UDS or PQC LAN hubs, caches, and Cedar policies.</p>
   </a>
@@ -349,18 +349,18 @@ def build_en_part1() -> dict[str, dict]:
   </a>
   <a class="pillar-card" href="{esc(u('releases-and-benchmarks'))}">
     <h3>Releases &amp; Benchmarks</h3>
-    <p>v1.1–v2.0.1 changelog, M21 Adaptive Engine &amp; M20 r7–r12 security patch.</p>
+    <p>v1.1–v2.1.0 changelog, M22 Vectorless AST/LSP/Docs/Media &amp; M21 Adaptive Engine.</p>
   </a>
 </div>""",
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Latest Release: GAP v2.0.1 (M21 Adaptive Engine + M20 r7–r12 Security Patch)",
+                "h2": "Latest Release: GAP v2.1.0 (M22 A2A Profiles, Vectorless AST/LSP/Docs & Media)",
                 "subheadings": [],
                 "html": f"""<ul>
-  <li><strong>Security Patch <code>v2.0.1</code> (<code>M20 r7–r12</code>, <code>2026-12-22</code>, <code>m20_security_hardening</code> <code>14/14</code>):</strong> Built directly on top of immutable <code>v2.0.0</code> (<code>9dde231</code>) with <strong>0 new external crates</strong> and <strong>40/40</strong> <code>#![forbid(unsafe_code)]</code> crates. Rejects undefined/cyclic fragment bombs across GraphQL, AG-UI, and MCP facades; closes <code>@skip</code>/<code>@include</code> polymorphic authz bypasses; bounds <code>submitTask</code>, depth-4 explain variables, and <code>foreach</code> persisted-op limits; fixes amplification/shadowing/FP regressions; and propagates <code>LimitsConfig</code> across MCP, AG-UI, and A2A.</li>
-  <li><strong>Adaptive Hardware-Symbiotic Engine (<code>M21</code>, <code>spec/20-adaptive-engine.md</code>, <code>ADR-057</code>..<code>059</code>, <code>OPT-001</code>..<code>016</code>):</strong> Ships negative-only zero-trust probabilistic filters (<code>SplitBlockBloomFilter</code>, <code>BinaryFuse8Filter</code>, <code>CountMinSketch</code>, <code>HyperLogLog</code>, <code>RotatingNegativeShield</code>), startup <code>HardwareProfile</code> &amp; deterministic zero-ML <code>AdaptiveSelector</code>, zero-alloc <code>SlotPoolRing</code> (<strong>4.8 M ops/s</strong>, <strong>100.00%</strong> pointer stability), validated <code>[engine]</code> config + <code>gap doctor</code> <code>engine.adaptive</code> (<code>check_adaptive_engine</code>), <strong>40/40</strong> <code>#![forbid(unsafe_code)]</code> crates, and <strong>0 new external dependencies</strong>.</li>
-  <li><strong>Measured M21 Release Speedups (<code>bench/results/m21/m21-results.json</code>, <code>6/6 PASS</code>):</strong> Aho-Corasick <code>Redactor</code> <strong>8.19x</strong> (<strong>108.65 MiB/s</strong>); <code>sq8_int8</code> <strong>28.13%</strong> &amp; <code>binary_1bit</code> <strong>3.13%</strong> f32 + CSR-HNSW <strong>90.4 us</strong> (<strong>10,912.5 QPS</strong>, <code>R@10 1.0000</code>); Block-Max WAND BM25 <strong>58.11x</strong> (<code>0</code> mismatches); Cedar eq-class bitsets <strong>61.51x</strong> (<strong>54.9 ns/res</strong> on 20-policy bundle; <code>13.25x</code> / <code>53.3 ns/res</code> on 3-policy fixture); Bloom semi-join <strong>-94.24%</strong> wire &amp; <code>ColumnarSoaTable</code> <strong>-70.49%</strong> RAM; SQLite <code>IdempotencyStore</code> shield <strong>100.00%</strong> fresh DB bypass (<strong>163.0 ns</strong> p50, <code>0</code> FN).</li>
+  <li><strong>GAP <code>v2.1.0</code> (<code>M22</code>, <code>2026-12-28</code>, <code>18</code> protocols, <code>43/43</code> <code>#![forbid(unsafe_code)]</code>, <code>64</code> ADRs, <code>190/190</code> WPs):</strong> Adds <strong>A2A Dual-Tier Profiles &amp; opt-in <code>T0/T1</code> Fleet Introspection</strong> (<code>ADR-060</code>, <code>PROF-001</code>..<code>008</code>), <strong>Tree-sitter <code>0.27.1</code> AST + <code>BLAKE3</code> delta + Vectorless <code>HierarchicalTreeIndex</code></strong> (<code>ADR-061</code>, <code>KGR-001</code>..<code>012</code>), <strong><code>gap-ngc-lsp</code></strong> lazy sandboxed LSP bridge with <code>gap-approval-v2</code> replay guard (<code>ADR-062</code>), <strong><code>gap-ngc-docs</code></strong> Obsidian / 2-tier pure-Rust PDF &amp; Office adapter (<code>ADR-063</code>), and <strong><code>ArtifactRef</code> + <code>gap-ngc-media</code></strong> resumable cost-capped timelines (<code>ADR-064</code>).</li>
+  <li><strong>Measured M22 Release Benchmarks (<code>bench/results/m22/</code>, <code>4/4 PASS</code>):</strong> <code>G-M22-1</code> <strong>91.27%</strong> token reduction (<code>48</code> files, <code>57,718 &rarr; 5,037</code> tokens, <code>max_dirty = 0</code>, <code>p50 = 9.79 ms</code>, <code>p99 = 10.75 ms &lt; 15.0 ms</code>); <code>G-M22-2</code> <strong>59/59</strong> adversarial rejected &amp; <strong>4/4 (100.0%)</strong> fleet denials (<code>0</code> leaks, <code>p50 = 0.015 ms</code>, <code>p99 = 0.054 ms</code>); <code>G-M22-3</code> <strong>0</strong> Obsidian/<code>.canvas</code> leaks (<code>full_index = 5.60 ms</code>, <code>p50 = 2.20 ms</code>, <code>p99 = 2.72 ms</code>); <code>G-M22-4</code> <strong>99.92%</strong> byte reduction vs base64 (<code>349,592 &rarr; 284 B</code>, <strong>6/6</strong> cost/approval matrix exact).</li>
+  <li><strong>Security Patch <code>v2.0.1</code> (<code>M20 r7–r12</code>) &amp; Adaptive Engine <code>v2.0.0</code> (<code>M21</code>, <code>ADR-057</code>..<code>059</code>, <code>OPT-001</code>..<code>016</code>):</strong> Zero-<code>unsafe</code> workspace, fragment/<code>submitTask</code>/<code>@skip</code> hardening (<code>m20_security_hardening</code> <code>14/14</code>), Aho-Corasick <code>Redactor</code> <strong>8.19x</strong>, Cedar eq-class bitsets <strong>61.51x</strong> (20 pol.), Block-Max WAND BM25 <strong>58.11x</strong>, CSR-HNSW <strong>90.4 us</strong> (<code>R@10 1.0000</code>), Bloom semi-join <strong>-94.24%</strong> wire, SoA <strong>-70.49%</strong> RAM, SQLite shield <strong>100.00%</strong> bypass, and <code>SlotPoolRing</code> <strong>4.8 M ops/s</strong>.</li>
   <li><strong>Hardening, Computer Use &amp; System-1 v2 (<code>M20</code> <code>v1.5.1</code> / <code>M19</code> <code>v1.5.0</code> / <code>M18</code> <code>v1.4.1</code>, <code>ADR-054</code>..<code>056</code>):</strong> Zero <code>unsafe</code> across 100% of production crates, <code>gap-approval-v2</code>, <code>gap-ngc-browser</code> &amp; <code>gap-ngc-computer</code> (<code>15</code> protocols, W3C WebMCP, <code>typeSecret</code>, <code>KillSwitch</code>), plus <code>gemini_decisions</code> (<code>gemini-decision-2</code>), TypeSafe <code>Jev 1.16.0 LTSafe</code>, and <code>laya_serve</code> (Laya <code>0.6.0</code> / <code>Vega-U</code>) over native <code>gap-net</code> <code>https://</code> TLS.</li>
   <li><strong>Safe-Rust LMAX Disruptor, <code>GAPB</code> v1 IPC &amp; <code>ThreadPerCore</code> (<code>M17</code>, <code>ADR-051</code>..<code>053</code>):</strong> <code>SpmcBroadcastRing</code> hits <strong>7,610,179.0 ops/s</strong>; <code>NonBlockingAuditSequencer</code> hits <strong>748,157.2 ops/s</strong> enqueue / <strong>125.0x</strong> SQLite WAL <code>fsync</code> batching; pre-parse <code>ResponseCache</code> reaches <strong>8.8 us</strong> p50 / <strong>102,921.4 ops/s</strong>; pipelined <code>"GAPB"</code> v1 hits <strong>47,147.3 ops/s</strong>; <code>MicroBatchCoalescer</code> collapses <code>128 &rarr; 8</code> (<strong>93.75%</strong>).</li>
 </ul>
@@ -382,37 +382,37 @@ def build_en_part1() -> dict[str, dict]:
             },
             {
                 "id": "launch-videos",
-                "h2": "GAP v2.0.1 Product Launch Overview (1080p)",
+                "h2": "Product Launch Overview Videos (1080p)",
                 "subheadings": [],
-                "html": f"""<p>Watch the 1080p launch overview showcasing the <strong>M21 Adaptive Hardware-Symbiotic Engine</strong>, <strong>15 unified protocols</strong>, and <strong>40/40 zero-unsafe Rust crates</strong> (zero new external dependencies).</p>
+                "html": f"""<p>Watch the 1080p launch overview videos (recorded for <code>v2.0</code>; see <a href="{esc(u('releases-and-benchmarks'))}">Releases &amp; Benchmarks</a> for the latest <strong>GAP v2.1.0 / M22</strong> 18-protocol, 43/43 zero-unsafe metrics):</p>
 <div class="lab-grid videos-grid heavy-section-deferred">
   <div class="subcard">
-    <h3 class="video-heading">GAP v2.0.1 Product Launch Overview (English · 1080p)</h3>
+    <h3 class="video-heading">GAP v2.0 Product Launch Overview (English · 1080p)</h3>
     <video class="promo-video" controls preload="none" playsinline width="1920" height="1080">
       <source src="{esc(a('media/gap-promo-en.mp4'))}" type="video/mp4" />
       Your browser does not support MP4 playback (<a href="{esc(a('media/gap-promo-en.mp4'))}">download English MP4</a>).
     </video>
-    <p class="diagram-caption">Adaptive Hardware-Symbiotic Engine (<code>M21</code>) · 15 Protocols · 40/40 zero-unsafe Rust.</p>
+    <p class="diagram-caption">Adaptive Hardware-Symbiotic Engine (<code>M21</code>) · Zero-Unsafe Rust.</p>
   </div>
   <div class="subcard">
-    <h3 class="video-heading">GAP v2.0.1 Product Launch Overview (Vietnamese · 1080p)</h3>
+    <h3 class="video-heading">GAP v2.0 Product Launch Overview (Vietnamese · 1080p)</h3>
     <video class="promo-video" controls preload="none" playsinline width="1920" height="1080">
       <source src="{esc(a('media/gap-promo-vi.mp4'))}" type="video/mp4" />
       Your browser does not support MP4 playback (<a href="{esc(a('media/gap-promo-vi.mp4'))}">download Vietnamese MP4</a>).
     </video>
-    <p class="diagram-caption">Động cơ Thích ứng Phần cứng (<code>M21</code>) · 15 Giao thức · 40/40 crate Rust không <code>unsafe</code>.</p>
+    <p class="diagram-caption">Động cơ Thích ứng Phần cứng (<code>M21</code>) · Rust không <code>unsafe</code>.</p>
   </div>
 </div>""",
             },
         ],
         "markdown": """# GAP Documentation Hub
 
-Graph Agent Protocol (GAP v2.0.1) gives AI agents one safe, typed GraphQL-profile gateway featuring the M21 Adaptive Hardware-Symbiotic Engine (OPT-001..016, 6/6 measured release suites passing, 0 new external crates), 40/40 zero-unsafe Rust crates, semantic-first Computer Use & Browser UI Graph (M19), System-1 Decision v2 over native PQC HTTPS, LMAX Disruptor rings, GAPB v1 binary IPC/LAN, ThreadPerCore SO_REUSEPORT, 15 backend protocols, and 0-3 hot-toggle transport modes without flooding context windows.
+Graph Agent Protocol (GAP v2.1.0 / M22) gives AI agents one safe, typed GraphQL-profile gateway unifying 18 backend protocols across 43/43 zero-unsafe Rust crates (64 ADRs, 190/190 WPs): A2A dual-tier profiles & opt-in T0/T1 fleet introspection, Tree-sitter 0.27.1 vectorless AST (91.27% token savings, p99 10.75 ms), gap-ngc-lsp, gap-ngc-docs (Obsidian/PDF/Office, 0 leaks), ArtifactRef + gap-ngc-media (99.92% byte reduction, 6/6 cost matrix), M21 Adaptive Engine, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, and 0-3 hot-toggle transport modes.
 
 - **Visual Primers:** See all 5 interactive flows in `getting-started/visual-primers.html`.
 - **Tour of GAP:** Run ShopOps queries in `getting-started/tour-of-gap.html`.
 - **CLI, Embed SDK & Config:** Read `getting-started/install-and-rust-sdk.html` and `getting-started/production-config.html`.
-- **Releases & Benchmarks:** Full M8–M21 changelog and tables in `reference/releases-and-benchmarks.html`.
+- **Releases & Benchmarks:** Full M8–M22 changelog and tables in `reference/releases-and-benchmarks.html`.
 """,
     }
 
@@ -536,7 +536,7 @@ Graph Agent Protocol (GAP v2.0.1) gives AI agents one safe, typed GraphQL-profil
                 ),
             },
         ],
-        "markdown": """# Install, Embed Mesh & SDKs (GAP v2.0.1)
+        "markdown": """# Install, Embed Mesh & SDKs (GAP v2.1.0)
 
 1. **CLI Install (`22` subcommands):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
 2. **Rust Embed Mesh (`embed-minimal` / `embed-ipc`):** Embed `EmbeddedGatewayBuilder` with `routes_explicit()`, direct `execute()` / `decide()`, hot `register_branch()`, hot-toggle `enable_local_ipc()` / `set_transport_modes()`, and warm `SnapshotCache`.
@@ -604,7 +604,7 @@ Graph Agent Protocol (GAP v2.0.1) gives AI agents one safe, typed GraphQL-profil
                     [
                         [glossary_term("supergraph", "supergraph", "en", "wig-sg"), "Unified typed menu sitting in front of every backend.", "Compiled by <code>gap-ingest</code>"],
                         [glossary_term("branch", "branch", "en", "wig-br"), "One upstream backend source (REST API, DB, CLI, codebase, or MCP).", "Declared via <code>[[branches]]</code> in <code>gap.toml</code>"],
-                        [glossary_term("connector", "connector (NGC)", "en", "wig-ngc"), "Built-in translator projecting any protocol into typed GraphQL fields.", "13 shipped adapters covering 15 protocols under <code>adapters/</code>"],
+                        [glossary_term("connector", "connector (NGC)", "en", "wig-ngc"), "Built-in translator projecting any protocol into typed GraphQL fields.", "16 shipped NGC adapters (+ MCP &amp; A2A = 18 protocols) under <code>adapters/</code>"],
                         [glossary_term("snapshot", "snapshot", "en", "wig-snap"), "Immutable compiled bundle of schemas, indexes, and Cedar rules pinned per request.", "<code>gap-snapshot</code> (<code>ArcSwap</code>)"],
                         [glossary_term("cedar", "Cedar principal policy", "en", "wig-cedar"), "Authenticated human, agent, or service caller checked by default-deny rules.", "<code>gap-sec</code> + <code>policies/default.cedar</code>"],
                     ],
@@ -794,7 +794,7 @@ Query `customer`, `orders` (OpenAPI) and `customer_notes` (MCP) in one HTTP call
                 "h2": "Strict Plane Separation",
                 "subheadings": [],
                 "html": svg_three_planes("en")
-                + """<p>Notice the hard compiler boundary enforced by <code>tools/check_layers.py</code> across all <strong>40 crates</strong>: execution-plane crates (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>, <code>gap-ngc-ndc</code>, <code>gap-ngc-olap</code>, <code>gap-ngc-surreal</code>) fail CI immediately if any ML crate ever enters their dependency tree. Outbound network calls route exclusively through L2 <code>gap-net</code> (<code>ADR-033</code>, verified across <code>464</code> production Rust files by <code>tools/check_egress.py</code>), and transport framing across all <code>0</code>–<code>3</code> active modes stays strictly isolated at Layer <code>L4</code> (<code>OPS-051</code>).</p>""",
+                + """<p>Notice the hard compiler boundary enforced by <code>tools/check_layers.py</code> across all <strong>43 crates</strong>: execution-plane crates (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>, <code>gap-ngc-ndc</code>, <code>gap-ngc-olap</code>, <code>gap-ngc-surreal</code>, <code>gap-ngc-browser</code>, <code>gap-ngc-computer</code>, <code>gap-ngc-lsp</code>, <code>gap-ngc-docs</code>, <code>gap-ngc-media</code>) fail CI immediately if any ML crate ever enters their dependency tree. Outbound network calls route exclusively through L2 <code>gap-net</code> (<code>ADR-033</code>, verified by <code>tools/check_egress.py</code>), and transport framing across all <code>0</code>–<code>3</code> active modes stays strictly isolated at Layer <code>L4</code> (<code>OPS-051</code>).</p>""",
             },
             {
                 "id": "interactive-inspector",
@@ -1059,10 +1059,10 @@ GAP-QL is a strict GraphQL profile parsed by `apollo-compiler` and differentiall
             },
             {
                 "id": "six-connectors",
-                "h2": "All 11 Shipped NGC Adapters (15 Unified Protocols)",
+                "h2": "All 16 Shipped NGC Adapters (18 Unified Protocols)",
                 "subheadings": [],
                 "html": data_table(
-                    "Capabilities of the 13 reference Native Graph Connectors (15 protocols with MCP & A2A)",
+                    "Capabilities of the 16 reference Native Graph Connectors (18 protocols with MCP & A2A)",
                     ["Adapter Crate", "Backend Source", "Batching & Safety Mechanism"],
                     [
                         ["<code>gap-ngc-openapi</code>", "OpenAPI 3.0 / REST JSON", "Supports <code>x-gap-in-param</code> key batching + <code>gap-net</code> DNS/IP pinning."],
@@ -1076,6 +1076,11 @@ GAP-QL is a strict GraphQL profile parsed by `apollo-compiler` and differentiall
                         ["<strong><code>gap-ngc-ndc</code></strong>", "Hasura NDC v0.2 / OpenDD", "1-RT <code>variables[]</code> <code>foreach</code> (<strong>183.0k ops/s</strong>), alias-collision guard, nested/array tenant injection &amp; raw-row <code>verify_rows_tenant</code>."],
                         ["<strong><code>gap-ngc-olap</code></strong>", "ClickHouse HTTP / Analytical SQL", "Defaults strictly to <code>read_only = true</code> + opt-in partition-keyed append-only <code>INSERT</code> (no OLTP mutations/updates/deletes) to protect merge-tree parts."],
                         ["<strong><code>gap-ngc-surreal</code></strong>", "SurrealDB 3.x &amp; 4.x HTTP/SQL", "Zero BSL crates; v3 <code>/sql</code> &amp; v4 <code>path_scoped_v4</code> (<code>/ns/{ns}/db/{db}/sql</code>), <code>read_only_strict</code> + staleness cap <code>&lt;= 60s</code>, <code>INSIDE $ids</code> <code>foreach</code> (<strong>161.0k ops/s</strong>), BLAKE3 cursors &amp; row tenant verify."],
+                        ["<strong><code>gap-ngc-browser</code></strong>", "Browser CDP AXTree &amp; WebMCP", "Zero-ML pinned CDP WS, WebMCP <code>Permissions-Policy</code>, <code>typeSecret</code> &amp; <code>KillSwitch</code> (<code>ADR-055</code>)."],
+                        ["<strong><code>gap-ngc-computer</code></strong>", "Desktop Accessibility (AX)", "Fixed-argv non-shell OS drivers, app allowlist &amp; <code>gap-approval-v2</code> (<code>ADR-056</code>)."],
+                        ["<strong><code>gap-ngc-lsp</code></strong>", "Lazy sandboxed LSP bridge", "On-demand spawn, <code>sha256</code>-pinned binary, root-confined <code>file://</code>, <code>gap-approval-v2</code> refactor + replay guard (<code>ADR-062</code>)."],
+                        ["<strong><code>gap-ngc-docs</code></strong>", "Obsidian, Docs, PDF &amp; Office", "Vectorless default; pure-Rust <code>lopdf</code> &amp; OOXML; filtered <code>.canvas</code> &amp; case-insensitive <code>denied_globs</code>/<code>denied_tags</code>; zip-bomb/XXE/symlink guards (<code>ADR-063</code>)."],
+                        ["<strong><code>gap-ngc-media</code></strong>", "Media timelines &amp; <code>ArtifactRef</code>", "Zero inline base64, resumable checkpoints, Cedar cost-cap &amp; tenant-isolated <code>ffmpeg</code>/<code>remotion</code> (<code>ADR-064</code>)."],
                     ],
                 )
                 + """<p>All outbound HTTP/gRPC adapters dial exclusively through Layer L2 <code>gap-net</code> (<code>ADR-033</code>, enforced by <code>tools/check_egress.py</code>) and stream bounded <code>SlotRows</code> through shared <code>ForeachCollector</code> validation (<code>ADR-035</code>).</p>""",

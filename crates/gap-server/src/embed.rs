@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use axum::{Extension, Router};
-use gap_a2a::inbound::A2aTaskBackend;
+use gap_a2a::inbound::{A2aTaskBackend, FleetRuntimeProvider};
 use gap_core::config::{
     BranchAuthSpec, BranchProtocol, BranchSpec, ConfigError, GapConfig, McpBranchSpec,
     McpTransportKind,
@@ -136,6 +136,9 @@ fn embedded_branch_spec(id: BranchId, trust: TrustTier) -> BranchSpec {
         surreal: None,
         browser: None,
         computer: None,
+        lsp: None,
+        docs: None,
+        media: None,
     }
 }
 
@@ -160,6 +163,7 @@ pub struct EmbeddedGatewayBuilder {
     a2a_backend: Option<Arc<dyn A2aTaskBackend>>,
     a2a_text_agent: Option<Arc<dyn A2aTextAgentHandler>>,
     a2a_base_url: Option<String>,
+    a2a_fleet_provider: Option<Arc<dyn FleetRuntimeProvider>>,
     decision_service: Option<Arc<dyn DecisionEvaluationService>>,
     s1_mode: Option<S1BackendMode>,
     policy_sources: Vec<String>,
@@ -199,6 +203,7 @@ impl EmbeddedGatewayBuilder {
             a2a_backend: None,
             a2a_text_agent: None,
             a2a_base_url: None,
+            a2a_fleet_provider: None,
             decision_service: None,
             s1_mode: None,
             policy_sources: Vec::new(),
@@ -221,6 +226,7 @@ impl EmbeddedGatewayBuilder {
             a2a_backend: None,
             a2a_text_agent: None,
             a2a_base_url: None,
+            a2a_fleet_provider: None,
             decision_service: None,
             s1_mode: None,
             policy_sources: Vec::new(),
@@ -323,6 +329,14 @@ impl EmbeddedGatewayBuilder {
     #[must_use]
     pub fn with_a2a_base_url(mut self, url: impl Into<String>) -> Self {
         self.a2a_base_url = Some(url.into());
+        self
+    }
+
+    /// Overrides the [`FleetRuntimeProvider`] supplying `/a2a/v1/fleet/runtime` descriptors when
+    /// `[a2a]` enables enterprise fleet introspection (`PROF-005`..`PROF-007`).
+    #[must_use]
+    pub fn with_a2a_fleet_provider(mut self, provider: Arc<dyn FleetRuntimeProvider>) -> Self {
+        self.a2a_fleet_provider = Some(provider);
         self
     }
 
@@ -474,6 +488,7 @@ impl EmbeddedGatewayBuilder {
                 a2a_backend_override: self.a2a_backend,
                 a2a_text_agent: self.a2a_text_agent,
                 a2a_base_url: self.a2a_base_url,
+                a2a_fleet_provider_override: self.a2a_fleet_provider,
                 s1_mode_override: self.s1_mode,
                 decision_service_override: self.decision_service,
                 policy_store_override: self.policy_store,

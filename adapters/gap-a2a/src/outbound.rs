@@ -33,10 +33,12 @@ use gap_sec::egress::{DnsResolver, EgressGuard, EgressPolicy};
 use gap_sec::json::JsonValue;
 
 use crate::card::{AgentCard, AgentProtocolBinding};
+use crate::inbound::FleetRuntimeDescriptor;
 use crate::wire::{
     A2A_CONTENT_TYPE, A2A_EXTENSIONS_HEADER, A2A_PROTOCOL_VERSION, A2A_VERSION_HEADER, A2aArtifact,
     A2aMessage, A2aPart, A2aRole, A2aStreamEvent, A2aTask, A2aTaskState, DEFAULT_A2A_MAX_HOPS,
-    GAP_TRACE_EXT_URI, TraceExtension,
+    GAP_FLEET_INTROSPECTION_EXT_URI, GAP_TRACE_EXT_URI, TraceExtension, artifact_ref_to_json_value,
+    media_stage_as_wire_str, validate_a2a_artifact_ref,
 };
 
 /// Metadata key carrying outbound hop count from `CallScope::metadata` (non-secret internal signal).
@@ -108,10 +110,22 @@ pub trait A2aPeerTransport: Send + Sync + std::fmt::Debug {
             "streaming WatchTask is not provided by this A2A transport; use GetTask polling",
         ))))
     }
+
+    /// Optional opt-in Tier-2 `GET /a2a/v1/fleet/runtime` query (`PROF-005`..`PROF-008`).
+    fn fetch_fleet_runtime<'a>(
+        &'a self,
+        _target_url: &'a str,
+        _headers: &'a BTreeMap<String, String>,
+    ) -> BoxFuture<'a, NgcResult<Vec<FleetRuntimeDescriptor>>> {
+        Box::pin(std::future::ready(Err(NgcErrorInfo::new(
+            NgcErrorCode::Unimplemented,
+            "fleet runtime introspection is not supported by this peer transport",
+        ))))
+    }
 }
 
 /// Configuration for [`A2aPeerConnector`] (`CMP-022`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct A2aPeerConfig {
     /// Logical GAP branch/connector identifier.
     pub connector_id: String,
@@ -501,6 +515,67 @@ where
             .map_err(gap_error_to_ngc)
     }
 
+    /// Fetches opt-in `T0/T1` fleet runtime descriptors from a peer advertising
+    /// [`GAP_FLEET_INTROSPECTION_EXT_URI`] (`PROF-005`..`PROF-008`, `INV-15`, `INV-20`).
+    ///
+    /// Enforces `EgressGuard`, strips client bearer tokens, stamps `INV-20` hop/trace headers,
+    /// drops `T2` entries, redacts secrets, spotlights `T1` descriptions, and bounds entries.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] if the peer does not advertise fleet introspection, egress is
+    /// denied, `INV-20` hop/loop guard triggers, or transport fails.
+    pub async fn inspect_fleet_runtime(
+        &self,
+        scope: &CallScope,
+        call_ctx: Option<&gap_proto::ngc::v1::CallContext>,
+        max_trust_tier: gap_core::snapshot::TrustTier,
+        max_entries: usize,
+    ) -> NgcResult<Vec<FleetRuntimeDescriptor>> {
+        if max_trust_tier == gap_core::snapshot::TrustTier::T2 {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::PermissionDenied,
+                "fleet introspection max_trust_tier must never be T2 (PROF-006)",
+            ));
+        }
+        let advertises_fleet = self
+            .config
+            .card
+            .capabilities
+            .extensions
+            .iter()
+            .any(|e| e.uri == GAP_FLEET_INTROSPECTION_EXT_URI);
+        if !advertises_fleet {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::Unimplemented,
+                "peer AgentCard does not advertise opt-in fleet introspection",
+            ));
+        }
+        let _permit = try_acquire_in_flight(&self.in_flight, DEFAULT_A2A_MAX_IN_FLIGHT)?;
+        let trace = self.advance_scope_trace(scope, call_ctx)?;
+        let (target_url, _, _) = self.select_interface()?;
+        let mut headers = Self::sanitized_headers(scope);
+        headers.insert(SCOPE_HOP_HEADER.to_owned(), trace.hop.to_string());
+        if !trace.path.is_empty() {
+            headers.insert(SCOPE_TRACE_PATH_HEADER.to_owned(), trace.path.join(","));
+        }
+        let raw = run_scoped(
+            scope,
+            self.transport.fetch_fleet_runtime(&target_url, &headers),
+        )
+        .await?;
+        let mut out: Vec<FleetRuntimeDescriptor> = raw
+            .into_iter()
+            .filter(|d| {
+                d.trust_tier != gap_core::snapshot::TrustTier::T2 && d.trust_tier <= max_trust_tier
+            })
+            .map(|d| d.sanitized())
+            .collect();
+        out.sort_by(|a, b| a.node_id.cmp(&b.node_id));
+        out.truncate(max_entries);
+        Ok(out)
+    }
+
     /// Converts a list of [`A2aStreamEvent`]s into NGC [`ProtoTaskStatus`] updates (`CMP-022`).
     ///
     /// # Errors
@@ -545,6 +620,61 @@ where
                         state: A2aTaskState::Working.to_proto() as i32,
                         message: String::new(),
                         artifacts: vec![a2a_artifact_to_proto(artifact)?],
+                        input_request: String::new(),
+                        updated_at: None,
+                        seq,
+                        error: None,
+                    });
+                }
+                A2aStreamEvent::ProgressUpdate {
+                    task_id,
+                    stage,
+                    percent,
+                    eta_secs,
+                    preview_artifact,
+                    checkpoint_token,
+                    ..
+                } => {
+                    ev.validate().map_err(gap_error_to_ngc)?;
+                    let state = match stage {
+                        gap_core::artifact::MediaStage::Completed => A2aTaskState::Completed,
+                        gap_core::artifact::MediaStage::Failed => A2aTaskState::Failed,
+                        gap_core::artifact::MediaStage::Cancelled => A2aTaskState::Canceled,
+                        _ => A2aTaskState::Working,
+                    };
+                    let mut msg = format!(
+                        "stage={} percent={percent:.1}",
+                        media_stage_as_wire_str(*stage)
+                    );
+                    if let Some(eta) = eta_secs {
+                        msg.push_str(&format!(" eta_secs={eta}"));
+                    }
+                    if let Some(tok) = checkpoint_token {
+                        msg.push_str(&format!(" checkpoint={tok}"));
+                    }
+                    let artifacts = match preview_artifact {
+                        Some(preview) => {
+                            let art = A2aArtifact {
+                                artifact_id: preview.artifact_id.clone(),
+                                name: Some("preview".to_owned()),
+                                description: None,
+                                parts: vec![A2aPart::ArtifactRef {
+                                    artifact_ref: preview.clone(),
+                                    media_type: preview.mime_type.clone(),
+                                    metadata: BTreeMap::new(),
+                                }],
+                                metadata: BTreeMap::new(),
+                                extensions: Vec::new(),
+                            };
+                            vec![a2a_artifact_to_proto(&art)?]
+                        }
+                        None => Vec::new(),
+                    };
+                    out.push(ProtoTaskStatus {
+                        task_id: task_id.clone(),
+                        state: state.to_proto() as i32,
+                        message: msg,
+                        artifacts,
                         input_request: String::new(),
                         updated_at: None,
                         seq,
@@ -826,6 +956,11 @@ fn a2a_task_to_proto_status(task: &A2aTask, seq: u64) -> NgcResult<ProtoTaskStat
 }
 
 fn a2a_artifact_to_proto(artifact: &A2aArtifact) -> NgcResult<ProtoArtifact> {
+    for part in &artifact.parts {
+        if let A2aPart::ArtifactRef { artifact_ref, .. } = part {
+            validate_a2a_artifact_ref(artifact_ref).map_err(gap_error_to_ngc)?;
+        }
+    }
     let mut obj = BTreeMap::new();
     obj.insert(
         "id".to_owned(),
@@ -838,7 +973,9 @@ fn a2a_artifact_to_proto(artifact: &A2aArtifact) -> NgcResult<ProtoArtifact> {
         .parts
         .iter()
         .find_map(|p| match p {
-            A2aPart::Data { media_type, .. } => Some(media_type.clone()),
+            A2aPart::Data { media_type, .. } | A2aPart::ArtifactRef { media_type, .. } => {
+                Some(media_type.clone())
+            }
             A2aPart::Text { .. } => None,
         })
         .unwrap_or_else(|| "application/json".to_owned());
@@ -849,6 +986,14 @@ fn a2a_artifact_to_proto(artifact: &A2aArtifact) -> NgcResult<ProtoArtifact> {
             A2aPart::Text { text, .. } => {
                 let mut m = BTreeMap::new();
                 m.insert("text".to_owned(), JsonValue::String(text.clone()));
+                JsonValue::Object(m)
+            }
+            A2aPart::ArtifactRef { artifact_ref, .. } => {
+                let mut m = BTreeMap::new();
+                m.insert(
+                    "artifactRef".to_owned(),
+                    artifact_ref_to_json_value(artifact_ref),
+                );
                 JsonValue::Object(m)
             }
         };
@@ -887,6 +1032,9 @@ fn extract_text_or_json(parts: &[A2aPart]) -> Option<String> {
         .map(|part| match part {
             A2aPart::Text { text, .. } => text.clone(),
             A2aPart::Data { data, .. } => data.to_jcs_string(),
+            A2aPart::ArtifactRef { artifact_ref, .. } => {
+                artifact_ref_to_json_value(artifact_ref).to_jcs_string()
+            }
         })
         .collect();
     Some(joined.join("\n"))

@@ -1,0 +1,21 @@
+{
+  "schema_version": "gapbench-m22/v1",
+  "repo_files": 48,
+  "full_scan_bytes": 230870,
+  "full_scan_tokens": 57718,
+  "outline_bytes": 15316,
+  "search_bytes": 3948,
+  "slice_bytes": 883,
+  "vectorless_total_bytes": 20147,
+  "vectorless_total_tokens": 5037,
+  "token_reduction_pct": 91.27308638552964,
+  "max_dirty_dependents_recomputed": 0,
+  "incremental_delta_latency": {
+    "samples": 21,
+    "p50_ms": 9.786051,
+    "p95_ms": 10.518547,
+    "p99_ms": 10.753381,
+    "max_ms": 10.753381
+  },
+  "passed": true
+}

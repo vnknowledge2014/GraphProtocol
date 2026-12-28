@@ -31,17 +31,20 @@ pub use crate::transport_mode::{
     ResponseCacheConfig, TransportModesConfig,
 };
 pub use branches::{
-    A2aBranchSpec, ApiKeySpec, BranchAuthKind, BranchAuthSpec, BranchProtocol, BranchSpec,
-    BrowserBranchSpec, CUA_FORBIDDEN_SCHEMES, CliBranchSpec, CliOpKind, CliOperationBranchSpec,
-    CliSideEffectKind, CodeBranchSpec, ComputerBranchSpec, ComputerDriverKind, CuaIsolationMode,
-    DEFAULT_CUA_DENIED_APPS, DEFAULT_CUA_MAX_ACTIONS_PER_SESSION, DEFAULT_CUA_MAX_SCREENSHOT_BYTES,
-    DEFAULT_CUA_SESSION_TIMEOUT_MS, GraphqlAuthBranchKind, GraphqlAuthBranchSpec, GraphqlBatchKind,
-    GraphqlBranchSpec, GrpcBranchSpec, HasuraJwtAlgSpec, MAX_CUA_MAX_ACTIONS_PER_SESSION,
-    MAX_CUA_MAX_SCREENSHOT_BYTES, MAX_CUA_SESSION_TIMEOUT_MS, MIN_CUA_SESSION_TIMEOUT_MS,
-    McpBranchSpec, McpTransportKind, NdcBranchSpec, OlapAuthBranchKind, OlapAuthBranchSpec,
-    OlapBranchSpec, OlapColumnBranchSpec, OlapEngineKind, OlapScalarBranchKind,
-    OlapTableBranchSpec, OpenApiBranchSpec, PeerBranchSpec, PeerTransportKind, SqlBranchSpec,
-    SqlColumnSpec, SqlColumnTypeKind, SqlDialectKind, SqlOpKind, SqlOperationSpec,
+    A2aBranchSpec, A2aRuntimeProfile, A2aSectionConfig, ApiKeySpec, BranchAuthKind, BranchAuthSpec,
+    BranchProtocol, BranchSpec, BrowserBranchSpec, CUA_FORBIDDEN_SCHEMES, CliBranchSpec, CliOpKind,
+    CliOperationBranchSpec, CliSideEffectKind, CodeBranchSpec, ComputerBranchSpec,
+    ComputerDriverKind, CuaIsolationMode, DEFAULT_CUA_DENIED_APPS,
+    DEFAULT_CUA_MAX_ACTIONS_PER_SESSION, DEFAULT_CUA_MAX_SCREENSHOT_BYTES,
+    DEFAULT_CUA_SESSION_TIMEOUT_MS, DocsBranchKind, DocsBranchSpec, ExternalGrammarPluginSpec,
+    FleetIntrospectionConfig, GraphqlAuthBranchKind, GraphqlAuthBranchSpec, GraphqlBatchKind,
+    GraphqlBranchSpec, GrpcBranchSpec, HasuraJwtAlgSpec, LspBranchSpec, LspServerSpec,
+    MAX_CUA_MAX_ACTIONS_PER_SESSION, MAX_CUA_MAX_SCREENSHOT_BYTES, MAX_CUA_SESSION_TIMEOUT_MS,
+    MAX_DOCS_FILE_BYTES, MAX_DOCS_ZIP_RATIO, MAX_LSP_FRAME_BYTES, MIN_CUA_SESSION_TIMEOUT_MS,
+    McpBranchSpec, McpTransportKind, MediaBranchSpec, NdcBranchSpec, OlapAuthBranchKind,
+    OlapAuthBranchSpec, OlapBranchSpec, OlapColumnBranchSpec, OlapEngineKind, OlapScalarBranchKind,
+    OlapTableBranchSpec, OpenApiBranchSpec, PeerBranchSpec, PeerTransportKind, RetrievalMode,
+    SqlBranchSpec, SqlColumnSpec, SqlColumnTypeKind, SqlDialectKind, SqlOpKind, SqlOperationSpec,
     SurrealAuthBranchKind, SurrealAuthBranchSpec, SurrealBranchSpec, SurrealSqlEndpointModeConfig,
     VectorBackendKind, VectorBranchSpec, has_forbidden_cua_scheme, validate_branches_and_keys,
 };
@@ -1087,6 +1090,9 @@ pub struct GapConfig {
     /// Adaptive-engine, probabilistic-filter, and runtime-acceleration settings (`[engine]`, `OPT-007`).
     #[serde(default)]
     pub engine: AdaptiveEngineConfig,
+    /// Dual-tier A2A runtime profiles and opt-in `T0/T1` fleet introspection (`[a2a]`, `PROF-001`..`PROF-008`).
+    #[serde(default)]
+    pub a2a: A2aSectionConfig,
     /// Branch inventory the gateway is assembled from (`[[branches]]`).
     pub branches: Vec<BranchSpec>,
     /// API keys the gateway accepts, as `blake3` digests (`[[api_keys]]`, `SEC-001`).
@@ -1134,6 +1140,11 @@ fn is_bool_leaf(path: &[String]) -> bool {
                     Some("operation_cache_enabled" | "pre_parse_response_cache")
                 )
                 | (Some("exec"), Some("micro_batch"), Some("enabled"))
+                | (
+                    Some("a2a"),
+                    Some("fleet_introspection"),
+                    Some("enabled" | "require_mtls_or_ipc")
+                )
         );
     }
     matches!(
@@ -1223,6 +1234,10 @@ fn is_int_leaf(path: &[String]) -> bool {
                 Some("exec"),
                 Some("micro_batch"),
                 Some("window_us" | "max_batch" | "ring_capacity")
+            ) | (
+                Some("a2a"),
+                Some("fleet_introspection"),
+                Some("max_entries")
             )
         );
     }
@@ -1589,6 +1604,15 @@ impl GapConfig {
                         .to_owned(),
                 });
             }
+            if self.a2a.fleet_introspection.enabled
+                && !self.a2a.fleet_introspection.require_mtls_or_ipc
+            {
+                return Err(ConfigError::Validation {
+                    field: "a2a.fleet_introspection.require_mtls_or_ipc",
+                    reason: "`a2a.fleet_introspection.require_mtls_or_ipc = false` is forbidden when `fleet_introspection.enabled = true` and profile = \"prod\" (PROF-005)"
+                        .to_owned(),
+                });
+            }
         }
 
         validate_branches_and_keys(&self.branches, &self.api_keys)?;
@@ -1611,6 +1635,25 @@ impl GapConfig {
                         reason:
                             "local_desktop isolation is forbidden when profile = \"prod\" (CUA-008)"
                                 .to_owned(),
+                    });
+                }
+                if let Some(lsp) = &branch.lsp
+                    && lsp.allow_unpinned_dev
+                {
+                    return Err(ConfigError::InvalidEntry {
+                        path: format!("branches[{i}].lsp.allow_unpinned_dev"),
+                        reason: "allow_unpinned_dev is forbidden when profile = \"prod\" (LSP-003)"
+                            .to_owned(),
+                    });
+                }
+                if let Some(docs) = &branch.docs
+                    && docs.libreoffice_bin.is_some()
+                    && !docs.libreoffice_sandbox
+                {
+                    return Err(ConfigError::InvalidEntry {
+                        path: format!("branches[{i}].docs.libreoffice_sandbox"),
+                        reason: "libreoffice_sandbox = false is forbidden when profile = \"prod\" and libreoffice_bin is set (DOC-005)"
+                            .to_owned(),
                     });
                 }
             }
@@ -1893,6 +1936,7 @@ impl GapConfig {
         self.limits.cluster_quota.validate()?;
         self.exec.micro_batch.validate()?;
         self.engine.validate()?;
+        self.a2a.validate()?;
         Ok(())
     }
 
@@ -2542,6 +2586,20 @@ max_cost_units = 10000
             assert!(
                 committed.contains(peer_tok),
                 "docs/config.schema.json missing local/SSH peer schema token {peer_tok}"
+            );
+        }
+        for m22_tok in [
+            "\"lsp\"",
+            "\"docs\"",
+            "\"media\"",
+            "\"fleet_introspection\"",
+            "\"retrieval_mode\"",
+            "\"external_grammar_plugins\"",
+            "\"max_cost_micros\"",
+        ] {
+            assert!(
+                committed.contains(m22_tok),
+                "docs/config.schema.json missing M22 schema token {m22_tok}"
             );
         }
     }
@@ -3544,5 +3602,33 @@ endpoint = "https://peer.internal:8443"
         .expect_err("embedded ssh password must fail")
         .to_string();
         assert!(!err.contains(canary), "error leaked canary: {err}");
+    }
+
+    // spec: PROF-005
+    #[test]
+    fn prod_rejects_fleet_introspection_without_mtls_or_ipc() {
+        let err = GapConfig::from_toml_str(
+            r#"
+profile = "prod"
+
+[a2a]
+runtime_profile = "enterprise"
+
+[a2a.fleet_introspection]
+enabled = true
+require_mtls_or_ipc = false
+"#,
+        )
+        .expect_err("prod must reject require_mtls_or_ipc = false when enabled = true");
+        assert!(
+            matches!(
+                err,
+                ConfigError::Validation {
+                    field: "a2a.fleet_introspection.require_mtls_or_ipc",
+                    ..
+                }
+            ),
+            "unexpected error: {err:?}"
+        );
     }
 }

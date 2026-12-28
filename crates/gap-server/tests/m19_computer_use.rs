@@ -57,7 +57,8 @@ allowed_apps = ["Notes"]
 "#,
     )
     .expect("valid M19 config");
-    let sf = ServerFile::from_config_in_dir(cfg, ".".into()).expect("server file");
+    let dir = TempDir::new().expect("tempdir");
+    let sf = ServerFile::from_config_in_dir(cfg, dir.path().to_path_buf()).expect("server file");
     let factory = DefaultBranchFactory;
 
     let web_spec = &sf.config().branches[0];

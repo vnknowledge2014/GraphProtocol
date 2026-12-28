@@ -508,7 +508,7 @@ pub struct CliBranchSpec {
 
 // ---------- Code ----------
 
-/// `[branches.code]`: native repository source/documentation graph branch (`ING-060`).
+/// `[branches.code]`: native repository source/documentation graph branch (`ING-060`, `KGR-001`..`KGR-010`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CodeBranchSpec {
@@ -525,6 +525,15 @@ pub struct CodeBranchSpec {
     /// Run initial index scan on server startup (default `true`).
     #[serde(default = "default_true")]
     pub index_on_startup: bool,
+    /// Indexing and retrieval strategy (`vectorless` default, `KGR-002`).
+    #[serde(default)]
+    pub retrieval_mode: super::RetrievalMode,
+    /// Optional language allow-list filtering enabled AST grammars (empty = all compiled grammars, `KGR-001`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub enabled_languages: Vec<String>,
+    /// Optional sha256-pinned external grammar plugin executables (`KGR-010`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub external_grammar_plugins: Vec<super::ExternalGrammarPluginSpec>,
 }
 
 // ---------- NDC v0.2 ----------
@@ -1204,6 +1213,15 @@ pub(super) fn check_code(path: &str, spec: &CodeBranchSpec) -> Result<(), Config
     for (idx, scip) in spec.scip_paths.iter().enumerate() {
         check_rel_path(&format!("{path}.scip_paths[{idx}]"), scip)?;
     }
+    for (idx, lang) in spec.enabled_languages.iter().enumerate() {
+        if lang.trim().is_empty() || lang.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            return Err(invalid(
+                format!("{path}.enabled_languages[{idx}]"),
+                "language slug must be non-empty without whitespace or control chars (KGR-001)",
+            ));
+        }
+    }
+    super::check_external_grammar_plugins(path, &spec.external_grammar_plugins)?;
     check_opt_u64_min(&format!("{path}.debounce_ms"), spec.debounce_ms, 1)
 }
 

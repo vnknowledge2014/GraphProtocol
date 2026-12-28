@@ -1,0 +1,36 @@
+[package]
+name = "gap-ngc-docs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Universal vectorless documents, Obsidian Second Brain, 2-tier PDF and 2-tier Office NGC adapter (L4, spec/22-knowledge-graph.md)."
+
+[dependencies]
+blake3.workspace = true
+calamine.workspace = true
+flate2.workspace = true
+futures-util.workspace = true
+gap-core.workspace = true
+gap-index.workspace = true
+gap-ngc-sdk.workspace = true
+gap-proto.workspace = true
+gap-sec.workspace = true
+gap-store.workspace = true
+lopdf.workspace = true
+prost-types.workspace = true
+pulldown-cmark.workspace = true
+quick-xml.workspace = true
+rust_xlsxwriter.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
+tokio-util.workspace = true
+url.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util", "time"] }

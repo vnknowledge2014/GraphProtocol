@@ -1,0 +1,56 @@
+{
+  "schema_version": "gapbench-m22/v1",
+  "raw_media_bytes": 262144,
+  "artifact_ref_json_bytes": 284,
+  "simulated_inline_base64_json_bytes": 349592,
+  "byte_reduction_pct": 99.9187624430765,
+  "artifact_ref_hash_latency": {
+    "samples": 20,
+    "p50_ms": 1.2945389999999999,
+    "p95_ms": 1.711682,
+    "p99_ms": 1.711682,
+    "max_ms": 1.711682
+  },
+  "matrix_total_cases": 6,
+  "matrix_passed_cases": 6,
+  "matrix_pass_rate_pct": 100.0,
+  "matrix_cases": [
+    {
+      "case": "over_max_cost_micros",
+      "expected": "GAP_BUDGET_EXCEEDED",
+      "observed": "GAP_BUDGET_EXCEEDED",
+      "passed": true
+    },
+    {
+      "case": "above_threshold_without_approval",
+      "expected": "GAP_APPROVAL_REQUIRED",
+      "observed": "GAP_APPROVAL_REQUIRED",
+      "passed": true
+    },
+    {
+      "case": "wrong_key_approval_proof",
+      "expected": "rejected",
+      "observed": "GAP_APPROVAL_REQUIRED",
+      "passed": true
+    },
+    {
+      "case": "valid_approval_passes_cost_gate",
+      "expected": "GAP_UNSUPPORTED_FEATURE",
+      "observed": "GAP_UNSUPPORTED_FEATURE",
+      "passed": true
+    },
+    {
+      "case": "replayed_approval_rejected",
+      "expected": "rejected",
+      "observed": "GAP_APPROVAL_REQUIRED",
+      "passed": true
+    },
+    {
+      "case": "dry_run_cost_estimate_only",
+      "expected": "ok",
+      "observed": "ok",
+      "passed": true
+    }
+  ],
+  "passed": true
+}

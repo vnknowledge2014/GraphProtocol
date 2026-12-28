@@ -17,6 +17,8 @@ use crate::transport_mode::{EndpointScheme, EndpointUri};
 
 #[path = "branches_cua.rs"]
 mod branches_cua;
+#[path = "branches_m22.rs"]
+mod branches_m22;
 #[path = "branches_v12.rs"]
 mod branches_v12;
 pub(super) use branches_cua::is_remote_cleartext_cua_url;
@@ -28,6 +30,12 @@ pub use branches_cua::{
     MIN_CUA_SESSION_TIMEOUT_MS, has_forbidden_cua_scheme,
 };
 use branches_cua::{check_browser, check_computer};
+pub use branches_m22::{
+    A2aRuntimeProfile, A2aSectionConfig, DocsBranchKind, DocsBranchSpec, ExternalGrammarPluginSpec,
+    FleetIntrospectionConfig, LspBranchSpec, LspServerSpec, MAX_DOCS_FILE_BYTES,
+    MAX_DOCS_ZIP_RATIO, MAX_LSP_FRAME_BYTES, MediaBranchSpec, RetrievalMode,
+};
+use branches_m22::{check_docs, check_external_grammar_plugins, check_lsp, check_media};
 pub use branches_v12::{
     CliBranchSpec, CliOpKind, CliOperationBranchSpec, CliSideEffectKind, CodeBranchSpec,
     GraphqlAuthBranchKind, GraphqlAuthBranchSpec, GraphqlBatchKind, GraphqlBranchSpec,
@@ -42,7 +50,7 @@ use branches_v12::{
     check_surreal,
 };
 
-/// Wire protocol of a configured branch (`DATA-012`, `CMP-024`, `CUA-001`: 15 runtime protocols).
+/// Wire protocol of a configured branch (`DATA-012`, `CMP-024`, `CUA-001`, `LSP-001`, `DOC-001`, `MED-006`: 18 runtime protocols).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum BranchProtocol {
@@ -76,6 +84,12 @@ pub enum BranchProtocol {
     Browser,
     /// A sandboxed desktop accessibility adapter (`gap-ngc-computer`, `CUA-001`..`CUA-016`).
     Computer,
+    /// A lazy sandboxed LSP bridge (`gap-ngc-lsp`, `LSP-001`..`LSP-008`).
+    Lsp,
+    /// A universal vectorless docs, Obsidian, PDF & Office adapter (`gap-ngc-docs`, `DOC-001`..`DOC-012`).
+    Docs,
+    /// An `ArtifactRef` & cost-capped timeline media adapter (`gap-ngc-media`, `MED-001`..`MED-008`).
+    Media,
 }
 
 impl BranchProtocol {
@@ -98,6 +112,9 @@ impl BranchProtocol {
             Self::Surreal => "surreal",
             Self::Browser => "browser",
             Self::Computer => "computer",
+            Self::Lsp => "lsp",
+            Self::Docs => "docs",
+            Self::Media => "media",
         }
     }
 
@@ -121,6 +138,9 @@ impl BranchProtocol {
             Self::Surreal => (Protocol::Custom, Some("surreal")),
             Self::Browser => (Protocol::Custom, Some("browser")),
             Self::Computer => (Protocol::Custom, Some("computer")),
+            Self::Lsp => (Protocol::Custom, Some("lsp")),
+            Self::Docs => (Protocol::Custom, Some("docs")),
+            Self::Media => (Protocol::Custom, Some("media")),
         }
     }
 }
@@ -434,6 +454,15 @@ pub struct BranchSpec {
     /// Sandboxed desktop accessibility settings (`protocol = "computer"`, `CUA-001`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub computer: Option<ComputerBranchSpec>,
+    /// Lazy sandboxed LSP bridge settings (`protocol = "lsp"`, `LSP-001`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lsp: Option<LspBranchSpec>,
+    /// Universal vectorless docs, Obsidian, PDF & Office settings (`protocol = "docs"`, `DOC-001`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub docs: Option<DocsBranchSpec>,
+    /// `ArtifactRef` & cost-capped media pipeline settings (`protocol = "media"`, `MED-006`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<MediaBranchSpec>,
 }
 
 impl BranchSpec {
@@ -455,11 +484,14 @@ impl BranchSpec {
             | BranchProtocol::Code
             | BranchProtocol::Ndc
             | BranchProtocol::Olap
-            | BranchProtocol::Surreal => TrustTier::T1,
+            | BranchProtocol::Surreal
+            | BranchProtocol::Lsp
+            | BranchProtocol::Docs
+            | BranchProtocol::Media => TrustTier::T1,
         })
     }
 
-    fn present_tables(&self) -> [(&'static str, bool); 15] {
+    fn present_tables(&self) -> [(&'static str, bool); 18] {
         [
             ("openapi", self.openapi.is_some()),
             ("mcp", self.mcp.is_some()),
@@ -476,6 +508,9 @@ impl BranchSpec {
             ("surreal", self.surreal.is_some()),
             ("browser", self.browser.is_some()),
             ("computer", self.computer.is_some()),
+            ("lsp", self.lsp.is_some()),
+            ("docs", self.docs.is_some()),
+            ("media", self.media.is_some()),
         ]
     }
 }
@@ -1289,6 +1324,24 @@ pub fn validate_branches_and_keys(
                         .computer
                         .as_ref()
                         .ok_or_else(|| missing("computer"))?,
+                )?;
+            }
+            BranchProtocol::Lsp => {
+                check_lsp(
+                    &format!("{path}.lsp"),
+                    branch.lsp.as_ref().ok_or_else(|| missing("lsp"))?,
+                )?;
+            }
+            BranchProtocol::Docs => {
+                check_docs(
+                    &format!("{path}.docs"),
+                    branch.docs.as_ref().ok_or_else(|| missing("docs"))?,
+                )?;
+            }
+            BranchProtocol::Media => {
+                check_media(
+                    &format!("{path}.media"),
+                    branch.media.as_ref().ok_or_else(|| missing("media"))?,
                 )?;
             }
         }
@@ -2360,5 +2413,119 @@ endpoint = "ssh://ops@peer.internal/usr/local/bin/gap-ngc"
                 .to_string();
             assert!(!err.contains(canary), "error leaked canary: {err}");
         }
+    }
+
+    // spec: PROF-001, PROF-002, PROF-005, PROF-006, KGR-001, KGR-002, KGR-010, LSP-001, LSP-003, DOC-001, DOC-002, DOC-005, DOC-007, MED-005, MED-006
+    #[test]
+    fn m22_lsp_docs_media_and_a2a_profile_validate_strictly() {
+        let valid_toml = format!(
+            r#"
+profile = "prod"
+
+[a2a]
+runtime_profile = "enterprise"
+[a2a.fleet_introspection]
+enabled = true
+require_mtls_or_ipc = true
+max_trust_tier = "T1"
+max_entries = 128
+
+[[branches]]
+id = "repo-code"
+protocol = "code"
+[branches.code]
+repo_id = "gap"
+root_dir = "."
+retrieval_mode = "vectorless"
+enabled_languages = ["rust", "typescript"]
+[[branches.code.external_grammar_plugins]]
+language = "zig"
+command = "/usr/local/bin/gap-zig-grammar"
+sha256 = "{HASH}"
+
+[[branches]]
+id = "lsp-main"
+protocol = "lsp"
+[branches.lsp]
+root_dir = "src"
+[[branches.lsp.servers]]
+language = "rust"
+command = "/usr/local/bin/rust-analyzer"
+sha256 = "{HASH}"
+
+[[branches]]
+id = "docs-brain"
+protocol = "docs"
+[branches.docs]
+kind = "obsidian"
+root_dir = "vault"
+denied_globs = ["private/**"]
+denied_tags = ["secret"]
+max_file_bytes = 1048576
+max_zip_ratio = 50
+
+[[branches]]
+id = "media-studio"
+protocol = "media"
+[branches.media]
+workspace_dir = "media"
+ffmpeg_bin = "/usr/local/bin/ffmpeg"
+ffprobe_bin = "/usr/local/bin/ffprobe"
+max_cost_micros = 1000000
+require_approval_above_micros = 250000
+"#
+        );
+        let cfg = parse(&valid_toml).expect("valid M22 config must parse");
+        assert!(cfg.a2a.effective_fleet_introspection_enabled());
+        assert_eq!(
+            cfg.branches[0].code.as_ref().unwrap().retrieval_mode,
+            RetrievalMode::Vectorless
+        );
+        assert_eq!(
+            cfg.branches[1].protocol.snapshot_protocol(),
+            (Protocol::Custom, Some("lsp"))
+        );
+        assert_eq!(
+            cfg.branches[2].protocol.snapshot_protocol(),
+            (Protocol::Custom, Some("docs"))
+        );
+        assert_eq!(
+            cfg.branches[3].protocol.snapshot_protocol(),
+            (Protocol::Custom, Some("media"))
+        );
+        assert_eq!(cfg.branches[1].trust_tier(), TrustTier::T1);
+        assert_eq!(cfg.branches[2].trust_tier(), TrustTier::T1);
+        assert_eq!(cfg.branches[3].trust_tier(), TrustTier::T1);
+        let serialized = toml::to_string(&cfg).expect("serializes");
+        assert_eq!(parse(&serialized).expect("re-parses"), cfg);
+
+        // Lite profile keeps fleet introspection disabled even if flag is true (PROF-001).
+        let lite =
+            parse("[a2a]\nruntime_profile = \"lite\"\n[a2a.fleet_introspection]\nenabled = true\n")
+                .expect("lite config parses");
+        assert!(!lite.a2a.effective_fleet_introspection_enabled());
+
+        // T2 ceiling rejected (PROF-006).
+        assert!(parse("[a2a.fleet_introspection]\nmax_trust_tier = \"T2\"\n").is_err());
+
+        // Prod rejects allow_unpinned_dev and unsandboxed LibreOffice (LSP-003, DOC-005).
+        assert_eq!(
+            path_of(parse(
+                "profile = \"prod\"\n[[branches]]\nid = \"ll\"\nprotocol = \"lsp\"\n[branches.lsp]\nroot_dir = \".\"\nallow_unpinned_dev = true\n"
+            )),
+            "branches[0].lsp.allow_unpinned_dev"
+        );
+        assert_eq!(
+            path_of(parse(
+                "profile = \"prod\"\n[[branches]]\nid = \"dd\"\nprotocol = \"docs\"\n[branches.docs]\nroot_dir = \".\"\nlibreoffice_bin = \"/usr/bin/soffice\"\nlibreoffice_sandbox = false\n"
+            )),
+            "branches[0].docs.libreoffice_sandbox"
+        );
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"mm\"\nprotocol = \"media\"\n[branches.media]\nworkspace_dir = \"m\"\nmax_cost_micros = 100\nrequire_approval_above_micros = 200\n"
+            )),
+            "branches[0].media.require_approval_above_micros"
+        );
     }
 }

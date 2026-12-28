@@ -41,6 +41,7 @@ Purpose: any MCP host (Claude Code, Antigravity, Cursor, …) gets GAP's progres
 - **CMP-029 (Dual-Mode A2A Text-Agent Hook & Isomorphic Client SDK Parity — `ADR-047`, `GQL-025`, `INV-20`).**
   - `A2aTaskBackend` MUST expose an optional `handle_text_message(ctx, intent, req) -> Option<A2aTask>` hook (`EmbeddedGatewayBuilder::with_a2a_text_agent`) so embedded child applications can delegate natural-language `{text}` A2A requests to an in-app AI agent driving the local gateway while `{gapql}` requests continue executing deterministically through `TaskEngine`. Returning `None` MUST preserve the default `CMP-021` `gap.resolve` flow; returning `Some(task)` MUST stamp `INV-20` `TraceExtension` metadata and persist the task via `record_task`.
   - Official client SDKs (`sdks/typescript` without `node:*` imports via pure-JS/WebCrypto SHA-256, and `sdks/python`) MUST expose `Query.gap.decide` (`decide`) and A2A v1.0 task/message client methods (`agentCard`, `sendA2aMessage`, `getA2aTask`, `listA2aTasks`, `cancelA2aTask`).
+- M22 dual-tier A2A runtime profiles (`lite` default / `enterprise`) and opt-in `T0/T1` fleet introspection (`PROF-001`..`PROF-008`, `ADR-060`) are specified in `spec/21-agent-profiles.md`.
 
 ### 3.5 Inbound AG-UI v1.0 (`ag-ui-protocol/ag-ui`) facade (`gap-agui` -> `/ag-ui`)
 - **CMP-025 (`POST /ag-ui` & `/ag-ui/capabilities`).** `gap-agui` mounts as an `HttpModule` at `/ag-ui`. `POST /ag-ui` MUST accept a bounded JSON `RunAgentInput` (`threadId`, `runId`, optional `parentRunId`, `state`, `messages`, `tools`, `context`, `forwardedProps`, `resume[]`) under the same authentication, tenant scoping (`INV-09`), snapshot pinning (`INV-01`), and Cedar policy evaluation (`INV-04`) as `/graphql` and `/mcp`, and stream `200 text/event-stream; charset=utf-8` events. `GET /ag-ui/capabilities` MUST return `200 application/json` advertising AG-UI `1.0` capabilities.
@@ -73,6 +74,9 @@ Implements ING §8 as a native-traverse connector (`capabilities.native_traverse
 Implements `gap_ngc_sdk::Connector` at Layer `L4` (zero ML dependencies, `ARC-002`) for external vector databases (Qdrant, PostgreSQL `pgvector`, Chroma) with mandatory `tenant_id` and Cedar `EmbeddingSpace` pre-filter pushdown before ANN ranking, finite `f32` validation, `foreach` batching, and `<gap:untrusted>` provenance (`spec/11-vector.md`, `VEC-001`..`VEC-012`, `ADR-030`).
 ### 5.8 Peer GAP nodes (`gap-ngc-peer`)
 Implements outbound hierarchical supergraph federation (`NGC-042`) at Layer `L4` over mTLS + RFC 8693 Token Exchange with dual Cedar evaluation, `<peer_id>_<peer_branch>_*` namespace ingestion, tenant-salted `Sketch` cross-node `@join` verification, batched `QueryRequest.foreach`, and `INV-20` loop/hop guards (`spec/13-federation.md`, `FED-001`..`FED-014`, `ADR-032`, `ADR-046`, `ADR-047`).
+### 5.9 M22 Knowledge, LSP, Docs & Media adapters
+- `gap-ngc-lsp` (`Protocol::Custom`, `"lsp"`, `LSP-001`..`LSP-008`, `ADR-062`) and `gap-ngc-docs` (`Protocol::Custom`, `"docs"`, `DOC-001`..`DOC-012`, `ADR-063`) are specified in `spec/22-knowledge-graph.md`.
+- `gap-ngc-media` (`Protocol::Custom`, `"media"`, `MED-001`..`MED-008`, `ADR-064`) is specified in `spec/23-media-artifacts.md`.
 
 ## 6. Conformance fixtures
 - `conformance/mcp/*.json`: JSON-RPC transcripts `{name, class:["Facade-MCP"], spec:[…], steps:[{send, expect}]}` including statelessness (two interleaved requests, no session), tools/list size, error mapping, spotlighting, budget truncation, auth challenge.

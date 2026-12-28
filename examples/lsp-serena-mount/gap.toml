@@ -1,0 +1,99 @@
+# GAP Example — Mounting `gap-ngc-lsp` Alongside `serena` and `cocoindex-code` (MCP stdio)
+#
+# Spec refs: ADR-061, ADR-062, LSP-001..LSP-008, KGR-001..KGR-012, SEC-061, SEC-070.
+#
+# Replace every <PINNED_64_HEX_SHA256> and absolute binary path with the real values
+# computed on your machine (`shasum -a 256 /abs/path/to/binary`).
+
+profile = "dev"
+
+[server]
+listen = "127.0.0.1:8080"
+shutdown_grace_ms = 5000
+
+[gateway]
+default_tenant = "default"
+facade_spotlight = true
+
+[auth]
+allow_anonymous = false
+
+[telemetry]
+log_level = "info"
+log_json = true
+service_name = "gap-lsp-serena-example"
+
+# 1. Exact compiler-backed semantic queries & guarded refactoring via `gap-ngc-lsp`.
+#    - Subprocesses spawn lazily per (tenant_id, language, canonical_root_dir).
+#    - `allow_writes` defaults to false; set true ONLY with Cedar Mutate + ApprovalProof.
+[[branches]]
+id = "lsp"
+protocol = "lsp"
+trust = "T1"
+
+[branches.lsp]
+root_dir = "."
+allow_writes = false
+allow_unpinned_dev = false
+max_frame_bytes = 16777216
+idle_ttl_ms = 300000
+request_timeout_ms = 10000
+
+[[branches.lsp.servers]]
+language = "rust"
+command = "/usr/local/bin/rust-analyzer"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+args = []
+idle_ttl_ms = 300000
+request_timeout_ms = 10000
+max_in_flight = 16
+
+[[branches.lsp.servers]]
+language = "python"
+command = "/usr/local/bin/pyright-langserver"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+args = ["--stdio"]
+
+# 2. Vectorless AST + structural code graph fallback (`gap-ngc-code`).
+#    Used automatically as the structured `fallback_hint` when an LSP binary is absent.
+[[branches]]
+id = "code"
+protocol = "code"
+trust = "T1"
+
+[branches.code]
+root_dir = "."
+retrieval_mode = "vectorless"
+enabled_languages = ["rust", "python", "typescript"]
+
+# 3. Optional Serena MCP server mounted over hash-pinned stdio (`gap-ngc-mcp`).
+#    All returned descriptions/results are spotlighted and sandboxed by `gap-sec`.
+[[branches]]
+id = "serena"
+protocol = "mcp"
+trust = "T2"
+
+[branches.mcp]
+transport = "stdio"
+command = "/usr/local/bin/serena"
+args = ["start-mcp-server", "--context", "ide-assistant", "--project", "."]
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+# 4. Optional cocoindex-code MCP server mounted over hash-pinned stdio (`gap-ngc-mcp`).
+[[branches]]
+id = "cocoindex"
+protocol = "mcp"
+trust = "T2"
+
+[branches.mcp]
+transport = "stdio"
+command = "/usr/local/bin/cocoindex-code"
+args = ["mcp"]
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[[api_keys]]
+id = "dev-agent"
+# Replace with blake3(<your-dev-key>)
+key_hash = "8a7d1134387be2f4aeb799122161c9868d94bdbec857230c917947a746ac8ba3"
+tenant = "default"
+scopes = ["read"]

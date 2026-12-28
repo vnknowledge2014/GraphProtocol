@@ -20,6 +20,71 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  changes:
+    name: Detect Changed Paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code_changed: ${{ steps.filter.outputs.code_changed }}
+      matrix_os: ${{ steps.filter.outputs.matrix_os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Classify changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          CODE_CHANGED=true
+          CHANGED_FILES=""
+          HAVE_DIFF=false
+
+          case "${EVENT_NAME}" in
+            schedule|workflow_dispatch)
+              CODE_CHANGED=true
+              ;;
+            pull_request)
+              if git rev-parse --verify -q HEAD^2 >/dev/null 2>&1 \
+                && git rev-parse --verify -q HEAD^1 >/dev/null 2>&1 \
+                && CHANGED_FILES="$(git -c core.quotepath=false diff --no-renames --name-only HEAD^1 HEAD)"; then
+                HAVE_DIFF=true
+              fi
+              ;;
+            push)
+              if [[ "${BEFORE_SHA}" =~ ^[0-9a-f]{40}$ ]] \
+                && [ "${BEFORE_SHA}" != "0000000000000000000000000000000000000000" ] \
+                && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null \
+                && CHANGED_FILES="$(git -c core.quotepath=false diff --no-renames --name-only "${BEFORE_SHA}" HEAD)"; then
+                HAVE_DIFF=true
+              fi
+              ;;
+            *)
+              CODE_CHANGED=true
+              ;;
+          esac
+
+          if [ "${HAVE_DIFF}" = "true" ]; then
+            if printf '%s\n' "${CHANGED_FILES}" | grep -Eq '^(crates/|adapters/|bench/|proto/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|rust-toolchain\.toml$|\.github/workflows/|conformance/|tests/|dist/)'; then
+              CODE_CHANGED=true
+            else
+              CODE_CHANGED=false
+            fi
+          fi
+
+          if [ "${CODE_CHANGED}" = "true" ]; then
+            MATRIX_OS='["ubuntu-latest","macos-15-intel"]'
+          else
+            MATRIX_OS='["ubuntu-latest"]'
+          fi
+
+          echo "code_changed=${CODE_CHANGED}" >> "${GITHUB_OUTPUT}"
+          echo "matrix_os=${MATRIX_OS}" >> "${GITHUB_OUTPUT}"
+          echo "event=${EVENT_NAME} have_diff=${HAVE_DIFF} code_changed=${CODE_CHANGED} matrix_os=${MATRIX_OS}"
+
   tools-test:
     name: Python Plan & Architecture Tools
     runs-on: ubuntu-latest
@@ -90,10 +155,12 @@ jobs:
 
   build-and-test:
     name: Build, Lint & Test (${{ matrix.os }})
+    needs: changes
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15-intel]
+        os: ${{ fromJSON(needs.changes.outputs.matrix_os) }}
     runs-on: ${{ matrix.os }}
     env:
       CARGO_INCREMENTAL: '0'

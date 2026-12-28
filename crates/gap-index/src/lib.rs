@@ -9,16 +9,23 @@
 )]
 
 pub mod quantize;
+pub mod tree;
 
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
+pub use gap_core::config::RetrievalMode;
 use gap_core::error::{ErrorCode, GapError, GapResult};
 pub use gap_core::hw_profile::VectorQuantMode;
 use gap_core::hw_profile::{AdaptiveSelector, HardwareProfile, VectorStrategy};
 use gap_core::ids::{BranchUid, OperationId, TenantId, TenantScope};
 use gap_core::traits::{ElementKind, ElementSearch, ElementVisibilityPredicate, SearchHit};
 pub use quantize::{BinaryVectorIndex, Sq8VectorIndex, dot_i8_16x};
+pub use tree::{
+    HierarchicalTreeIndex, MAX_TREE_DEPTH, MAX_TREE_SUMMARY_BYTES, OutlineEntry,
+    StructuralQueryHooks, StructuralSearchHit, TextSpan, TreeEdge, TreeNode,
+    truncate_summary_bytes,
+};
 
 /// Default threshold above which dense search switches from flat SIMD scan to HNSW (`RTE-001`, `RTE-006`).
 pub const DEFAULT_HNSW_THRESHOLD: usize = 20_000;

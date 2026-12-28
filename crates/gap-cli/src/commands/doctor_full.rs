@@ -10,14 +10,15 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use gap_core::config::{
-    EnricherProviderKind, GapConfig, McpTransportKind, PeerTransportKind, Profile,
-    RouterProviderConfig, SecretRef,
+    A2aRuntimeProfile, DocsBranchKind, EnricherProviderKind, GapConfig, McpTransportKind,
+    PeerTransportKind, Profile, RetrievalMode, RouterProviderConfig, SecretRef,
 };
 use gap_core::filters::SplitBlockBloomFilter;
 use gap_core::hw_profile::{HardwareProfile, SimdTier, VectorQuantMode};
 use gap_core::ring::wait::WaitStrategy;
 use gap_core::runtime_profile::RuntimeTopology;
 use gap_core::secret::SecretString;
+use gap_core::snapshot::TrustTier;
 use gap_core::transport_mode::{EndpointScheme, EndpointUri};
 use gap_ingest::enrich::endpoint_is_statically_cloud;
 use gap_models::{ModelManager, ModelManifest};
@@ -270,6 +271,7 @@ pub fn evaluate_doctor_full(opts: &DoctorOptions) -> DoctorReport {
         check_policy_dir(&mut report, &opts.config_path, cfg);
         check_runtime_and_fast_path(&mut report, cfg);
         check_adaptive_engine(&mut report, cfg);
+        check_m22_branches_and_a2a(&mut report, &opts.config_path, cfg);
     }
 
     // 5. SEC-102: Model manifest & local cache artifact hash verification.
@@ -1591,6 +1593,418 @@ fn check_adaptive_engine(report: &mut DoctorReport, cfg: &GapConfig) {
     });
 }
 
+const fn retrieval_mode_label(mode: RetrievalMode) -> &'static str {
+    match mode {
+        RetrievalMode::Vectorless => "vectorless",
+        RetrievalMode::Hybrid => "hybrid",
+        RetrievalMode::DenseOnly => "dense_only",
+    }
+}
+
+const fn docs_kind_label(kind: DocsBranchKind) -> &'static str {
+    match kind {
+        DocsBranchKind::Obsidian => "obsidian",
+        DocsBranchKind::Docs => "docs",
+        DocsBranchKind::Pdf => "pdf",
+        DocsBranchKind::Office => "office",
+    }
+}
+
+const fn a2a_profile_label(profile: A2aRuntimeProfile) -> &'static str {
+    match profile {
+        A2aRuntimeProfile::Lite => "lite",
+        A2aRuntimeProfile::Enterprise => "enterprise",
+    }
+}
+
+fn resolve_doctor_path(base_dir: &Path, raw: &str) -> PathBuf {
+    let p = Path::new(raw);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        base_dir.join(p)
+    }
+}
+
+fn check_m22_dir_readable(
+    report: &mut DoctorReport,
+    check_id: String,
+    label: &str,
+    path: &Path,
+    fix: &str,
+) -> bool {
+    match fs::read_dir(path) {
+        Ok(_) => true,
+        Err(err) => {
+            report.push(DoctorCheckEntry {
+                id: check_id,
+                status: DoctorStatus::Warn,
+                message: format!(
+                    "{label} `{}` is not readable: {}",
+                    path.display(),
+                    err.kind()
+                ),
+                fix: Some(fix.to_owned()),
+            });
+            false
+        }
+    }
+}
+
+fn check_m22_branches_and_a2a(report: &mut DoctorReport, config_path: &Path, cfg: &GapConfig) {
+    let base_dir = match config_path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let mut allowlist = ExecAllowList::new();
+
+    for branch in &cfg.branches {
+        if let Some(ref code) = branch.code {
+            let mode = retrieval_mode_label(code.retrieval_mode);
+            let mut plugin_ok = true;
+            for plugin in &code.external_grammar_plugins {
+                let p_path = Path::new(&plugin.command);
+                match allowlist
+                    .register(p_path, Some(&plugin.sha256))
+                    .and_then(|_| allowlist.verify_before_launch(p_path))
+                {
+                    Ok(verified) => report.push(DoctorCheckEntry {
+                        id: format!("branches.{}.code.plugin.{}", branch.id, plugin.language),
+                        status: DoctorStatus::Ok,
+                        message: format!(
+                            "external grammar plugin `{}` verified sha256={}...",
+                            verified.canonical_path.display(),
+                            &verified.sha256_hex[..12.min(verified.sha256_hex.len())]
+                        ),
+                        fix: None,
+                    }),
+                    Err(err) => {
+                        plugin_ok = false;
+                        report.push(DoctorCheckEntry {
+                            id: format!("branches.{}.code.plugin.{}", branch.id, plugin.language),
+                            status: DoctorStatus::Fail,
+                            message: format!(
+                                "external grammar plugin `{}` failed sha256/existence check: {err} (KGR-010)",
+                                plugin.command
+                            ),
+                            fix: Some(
+                                "verify absolute plugin path exists and matches pinned lowercase 64-hex sha256"
+                                    .to_owned(),
+                            ),
+                        });
+                    }
+                }
+            }
+            report.push(DoctorCheckEntry {
+                id: format!("branches.{}.code", branch.id),
+                status: if plugin_ok {
+                    DoctorStatus::Ok
+                } else {
+                    DoctorStatus::Warn
+                },
+                message: format!(
+                    "retrieval_mode={mode} (vectorless default=true) enabled_languages={} external_grammar_plugins={}",
+                    if code.enabled_languages.is_empty() {
+                        "all-compiled".to_owned()
+                    } else {
+                        code.enabled_languages.join(",")
+                    },
+                    code.external_grammar_plugins.len()
+                ),
+                fix: None,
+            });
+        }
+
+        if let Some(ref lsp) = branch.lsp {
+            let root = resolve_doctor_path(base_dir, &lsp.root_dir);
+            let _ = check_m22_dir_readable(
+                report,
+                format!("branches.{}.lsp.root_dir", branch.id),
+                "LSP root_dir",
+                &root,
+                "create the workspace root directory or adjust `[branches.lsp].root_dir`",
+            );
+            if cfg.profile == Profile::Prod && lsp.allow_unpinned_dev {
+                report.push(DoctorCheckEntry {
+                    id: format!("branches.{}.lsp.pinning", branch.id),
+                    status: DoctorStatus::Fail,
+                    message:
+                        "allow_unpinned_dev = true is forbidden when profile = \"prod\" (LSP-003)"
+                            .to_owned(),
+                    fix: Some(
+                        "set allow_unpinned_dev = false and pin 64-hex sha256 on every LSP server"
+                            .to_owned(),
+                    ),
+                });
+            }
+            if lsp.servers.is_empty() {
+                report.push(DoctorCheckEntry {
+                    id: format!("branches.{}.lsp", branch.id),
+                    status: DoctorStatus::Warn,
+                    message: "no LSP servers configured; falls back to `gap-ngc-code` vectorless AST index (LSP-001)"
+                        .to_owned(),
+                    fix: Some("add `[[branches.lsp.servers]]` entries to enable live LSP semantics".to_owned()),
+                });
+            }
+            for srv in &lsp.servers {
+                let srv_path = Path::new(&srv.command);
+                let check_id = format!("branches.{}.lsp.server.{}", branch.id, srv.language);
+                if !srv_path.exists() {
+                    report.push(DoctorCheckEntry {
+                        id: check_id,
+                        status: DoctorStatus::Warn,
+                        message: format!(
+                            "LSP binary `{}` not found; runtime falls back to `gap-ngc-code` (GAP_UNSUPPORTED_FEATURE, LSP-002)",
+                            srv.command
+                        ),
+                        fix: Some(format!(
+                            "install `{}` or remove this server entry to rely on `gap-ngc-code`",
+                            srv.language
+                        )),
+                    });
+                    continue;
+                }
+                match srv.sha256.as_deref() {
+                    Some(expected_sha) => match allowlist
+                        .register(srv_path, Some(expected_sha))
+                        .and_then(|_| allowlist.verify_before_launch(srv_path))
+                    {
+                        Ok(verified) => report.push(DoctorCheckEntry {
+                            id: check_id,
+                            status: DoctorStatus::Ok,
+                            message: format!(
+                                "LSP server `{}` verified sha256={}...",
+                                verified.canonical_path.display(),
+                                &verified.sha256_hex[..12.min(verified.sha256_hex.len())]
+                            ),
+                            fix: None,
+                        }),
+                        Err(err) => report.push(DoctorCheckEntry {
+                            id: check_id,
+                            status: DoctorStatus::Fail,
+                            message: format!(
+                                "LSP server `{}` pinning verification failed: {err} (LSP-003)",
+                                srv.command
+                            ),
+                            fix: Some(
+                                "update `sha256` to match the installed binary digest".to_owned(),
+                            ),
+                        }),
+                    },
+                    None if lsp.allow_unpinned_dev && cfg.profile == Profile::Dev => {
+                        report.push(DoctorCheckEntry {
+                            id: check_id,
+                            status: DoctorStatus::Warn,
+                            message: format!(
+                                "LSP server `{}` present but unpinned (`allow_unpinned_dev = true`, dev only)",
+                                srv.command
+                            ),
+                            fix: Some("pin a 64-hex `sha256` before promoting to prod".to_owned()),
+                        });
+                    }
+                    None => report.push(DoctorCheckEntry {
+                        id: check_id,
+                        status: DoctorStatus::Fail,
+                        message: format!(
+                            "LSP server `{}` missing pinned `sha256` (LSP-003)",
+                            srv.command
+                        ),
+                        fix: Some("pin a lowercase 64-hex `sha256` digest".to_owned()),
+                    }),
+                }
+            }
+        }
+
+        if let Some(ref docs) = branch.docs {
+            let root = resolve_doctor_path(base_dir, &docs.root_dir);
+            let readable = check_m22_dir_readable(
+                report,
+                format!("branches.{}.docs.root_dir", branch.id),
+                "docs root_dir",
+                &root,
+                "create the docs/vault directory or fix `[branches.docs].root_dir`",
+            );
+            let lo_status = match docs.libreoffice_bin.as_deref() {
+                None => {
+                    report.push(DoctorCheckEntry {
+                        id: format!("branches.{}.docs.libreoffice", branch.id),
+                        status: DoctorStatus::Ok,
+                        message: "libreoffice_bin unset; Tier-1 pure-Rust PDF/Office extraction active (Tier-2 returns GAP_UNSUPPORTED_FEATURE)"
+                            .to_owned(),
+                        fix: None,
+                    });
+                    "tier1-only"
+                }
+                Some(bin) if cfg.profile == Profile::Prod && !docs.libreoffice_sandbox => {
+                    report.push(DoctorCheckEntry {
+                        id: format!("branches.{}.docs.libreoffice", branch.id),
+                        status: DoctorStatus::Fail,
+                        message: format!(
+                            "libreoffice_bin `{bin}` configured with libreoffice_sandbox = false in prod (DOC-005, SEC-070)"
+                        ),
+                        fix: Some("set `libreoffice_sandbox = true` in prod profile".to_owned()),
+                    });
+                    "sandbox-violation"
+                }
+                Some(bin) if !Path::new(bin).is_file() => {
+                    report.push(DoctorCheckEntry {
+                        id: format!("branches.{}.docs.libreoffice", branch.id),
+                        status: DoctorStatus::Warn,
+                        message: format!(
+                            "libreoffice_bin `{bin}` not found; Tier-2 conversion will return GAP_UNSUPPORTED_FEATURE (DOC-005)"
+                        ),
+                        fix: Some(
+                            "install LibreOffice headless or unset `libreoffice_bin`".to_owned(),
+                        ),
+                    });
+                    "missing"
+                }
+                Some(bin) => {
+                    report.push(DoctorCheckEntry {
+                        id: format!("branches.{}.docs.libreoffice", branch.id),
+                        status: if docs.libreoffice_sandbox {
+                            DoctorStatus::Ok
+                        } else {
+                            DoctorStatus::Warn
+                        },
+                        message: format!(
+                            "libreoffice_bin `{bin}` detected (libreoffice_sandbox={})",
+                            docs.libreoffice_sandbox
+                        ),
+                        fix: if docs.libreoffice_sandbox {
+                            None
+                        } else {
+                            Some("enable `libreoffice_sandbox = true`".to_owned())
+                        },
+                    });
+                    "present"
+                }
+            };
+            if readable {
+                report.push(DoctorCheckEntry {
+                    id: format!("branches.{}.docs", branch.id),
+                    status: DoctorStatus::Ok,
+                    message: format!(
+                        "kind={} retrieval_mode={} denied_globs={} denied_tags={} allow_office_write={} libreoffice={lo_status}",
+                        docs_kind_label(docs.kind),
+                        retrieval_mode_label(docs.retrieval_mode),
+                        docs.denied_globs.len(),
+                        docs.denied_tags.len(),
+                        docs.allow_office_write
+                    ),
+                    fix: None,
+                });
+            }
+        }
+
+        if let Some(ref media) = branch.media {
+            let ws = resolve_doctor_path(base_dir, &media.workspace_dir);
+            let _ = check_m22_dir_readable(
+                report,
+                format!("branches.{}.media.workspace_dir", branch.id),
+                "media workspace_dir",
+                &ws,
+                "create the media workspace directory or adjust `[branches.media].workspace_dir`",
+            );
+            for (label, bin_opt) in [
+                ("ffmpeg_bin", media.ffmpeg_bin.as_deref()),
+                ("ffprobe_bin", media.ffprobe_bin.as_deref()),
+                ("remotion_bin", media.remotion_bin.as_deref()),
+            ] {
+                match bin_opt {
+                    None => report.push(DoctorCheckEntry {
+                        id: format!("branches.{}.media.{label}", branch.id),
+                        status: DoctorStatus::Ok,
+                        message: format!(
+                            "{label} unset (operations invoking it return GAP_UNSUPPORTED_FEATURE; MED-007)"
+                        ),
+                        fix: None,
+                    }),
+                    Some(bin) if Path::new(bin).is_file() => report.push(DoctorCheckEntry {
+                        id: format!("branches.{}.media.{label}", branch.id),
+                        status: DoctorStatus::Ok,
+                        message: format!("{label} `{bin}` present"),
+                        fix: None,
+                    }),
+                    Some(bin) => report.push(DoctorCheckEntry {
+                        id: format!("branches.{}.media.{label}", branch.id),
+                        status: DoctorStatus::Warn,
+                        message: format!(
+                            "{label} `{bin}` not found; dependent operations return GAP_UNSUPPORTED_FEATURE (MED-007)"
+                        ),
+                        fix: Some(format!("install `{label}` or unset it in `[branches.media]`")),
+                    }),
+                }
+            }
+            if media.require_approval_above_micros > media.max_cost_micros {
+                report.push(DoctorCheckEntry {
+                    id: format!("branches.{}.media.cost_cap", branch.id),
+                    status: DoctorStatus::Fail,
+                    message: format!(
+                        "require_approval_above_micros ({}) exceeds max_cost_micros ({}) (MED-005)",
+                        media.require_approval_above_micros, media.max_cost_micros
+                    ),
+                    fix: Some("set `require_approval_above_micros <= max_cost_micros`".to_owned()),
+                });
+            } else {
+                report.push(DoctorCheckEntry {
+                    id: format!("branches.{}.media.cost_cap", branch.id),
+                    status: DoctorStatus::Ok,
+                    message: format!(
+                        "max_cost_micros={} require_approval_above_micros={}",
+                        media.max_cost_micros, media.require_approval_above_micros
+                    ),
+                    fix: None,
+                });
+            }
+        }
+    }
+
+    let a2a = &cfg.a2a;
+    let effective_fleet = a2a.effective_fleet_introspection_enabled();
+    let fi = &a2a.fleet_introspection;
+    if fi.max_trust_tier == TrustTier::T2 {
+        report.push(DoctorCheckEntry {
+            id: "a2a.fleet_introspection".to_owned(),
+            status: DoctorStatus::Fail,
+            message: "max_trust_tier must be T0 or T1 (T2 is forbidden, PROF-006)".to_owned(),
+            fix: Some("set `a2a.fleet_introspection.max_trust_tier = \"T1\"`".to_owned()),
+        });
+    } else if effective_fleet && !fi.require_mtls_or_ipc {
+        report.push(DoctorCheckEntry {
+            id: "a2a.fleet_introspection".to_owned(),
+            status: DoctorStatus::Warn,
+            message: format!(
+                "runtime_profile={} enabled=true require_mtls_or_ipc=false (fleet endpoint exposed without mTLS/IPC gate; PROF-005)",
+                a2a_profile_label(a2a.runtime_profile)
+            ),
+            fix: Some("set `a2a.fleet_introspection.require_mtls_or_ipc = true`".to_owned()),
+        });
+    } else if a2a.runtime_profile == A2aRuntimeProfile::Lite && fi.enabled {
+        report.push(DoctorCheckEntry {
+            id: "a2a.fleet_introspection".to_owned(),
+            status: DoctorStatus::Warn,
+            message: "runtime_profile=lite forces fleet_introspection inactive even though enabled=true (PROF-001)"
+                .to_owned(),
+            fix: Some("set `a2a.runtime_profile = \"enterprise\"` to activate, or `enabled = false`".to_owned()),
+        });
+    } else {
+        report.push(DoctorCheckEntry {
+            id: "a2a.fleet_introspection".to_owned(),
+            status: DoctorStatus::Ok,
+            message: format!(
+                "runtime_profile={} effective_enabled={} require_mtls_or_ipc={} max_trust_tier={:?} max_entries={}",
+                a2a_profile_label(a2a.runtime_profile),
+                effective_fleet,
+                fi.require_mtls_or_ipc,
+                fi.max_trust_tier,
+                fi.max_entries
+            ),
+            fix: None,
+        });
+    }
+}
+
 /// Exhaustively enumerates every configured [`SecretRef`] in `cfg` (`SEC-040`, `INV-15`).
 pub(crate) fn collect_all_secret_refs<'a>(cfg: &'a GapConfig) -> Vec<(String, &'a SecretRef)> {
     let mut refs: Vec<(String, &'a SecretRef)> = Vec::new();
@@ -2252,6 +2666,170 @@ mod tests {
             bad_sel.checks[0]
                 .message
                 .contains("engine.semi_join_selectivity_threshold")
+        );
+    }
+
+    // spec: KGR-002, KGR-010, LSP-001, LSP-003, DOC-005, DOC-008, MED-005, MED-007, PROF-001, PROF-005, PROF-006
+    #[test]
+    fn check_m22_branches_and_a2a_reports_diagnostics_and_flags_violations() {
+        use gap_core::config::{
+            BranchProtocol, BranchSpec, CodeBranchSpec, DocsBranchSpec, ExternalGrammarPluginSpec,
+            LspBranchSpec, LspServerSpec, MediaBranchSpec,
+        };
+        use tempfile::TempDir;
+
+        let dir = TempDir::new().unwrap();
+        let code_dir = dir.path().join("repo");
+        let docs_dir = dir.path().join("vault");
+        let media_dir = dir.path().join("media");
+        std::fs::create_dir_all(&code_dir).unwrap();
+        std::fs::create_dir_all(&docs_dir).unwrap();
+        std::fs::create_dir_all(&media_dir).unwrap();
+        let cfg_path = dir.path().join("gap.toml");
+
+        let mut cfg = GapConfig {
+            profile: Profile::Prod,
+            ..GapConfig::default()
+        };
+        cfg.a2a.runtime_profile = A2aRuntimeProfile::Enterprise;
+        cfg.a2a.fleet_introspection.enabled = true;
+        cfg.a2a.fleet_introspection.require_mtls_or_ipc = false;
+
+        let mk_branch = |id: &str, protocol: BranchProtocol| BranchSpec {
+            id: gap_core::ids::BranchId::new(id).unwrap(),
+            protocol,
+            trust: None,
+            uid: None,
+            openapi: None,
+            mcp: None,
+            a2a: None,
+            vector: None,
+            peer: None,
+            graphql: None,
+            sql: None,
+            grpc: None,
+            cli: None,
+            code: None,
+            ndc: None,
+            olap: None,
+            surreal: None,
+            browser: None,
+            computer: None,
+            lsp: None,
+            docs: None,
+            media: None,
+        };
+
+        let mut b_code = mk_branch("code_m22", BranchProtocol::Code);
+        b_code.code = Some(CodeBranchSpec {
+            repo_id: "repo".to_owned(),
+            root_dir: "repo".to_owned(),
+            scip_paths: Vec::new(),
+            debounce_ms: None,
+            index_on_startup: false,
+            retrieval_mode: RetrievalMode::Vectorless,
+            enabled_languages: vec!["rust".to_owned()],
+            external_grammar_plugins: vec![ExternalGrammarPluginSpec {
+                language: "zig".to_owned(),
+                command: "/nonexistent/zig-grammar-plugin".to_owned(),
+                sha256: "0".repeat(64),
+                args: Vec::new(),
+            }],
+        });
+        let mut b_lsp = mk_branch("lsp_m22", BranchProtocol::Lsp);
+        b_lsp.lsp = Some(LspBranchSpec {
+            root_dir: "repo".to_owned(),
+            servers: vec![LspServerSpec {
+                language: "rust".to_owned(),
+                command: "/nonexistent/rust-analyzer".to_owned(),
+                sha256: Some("0".repeat(64)),
+                args: Vec::new(),
+                idle_ttl_ms: None,
+                request_timeout_ms: None,
+                max_in_flight: None,
+            }],
+            allow_writes: false,
+            allow_unpinned_dev: true,
+            max_frame_bytes: None,
+            idle_ttl_ms: None,
+            request_timeout_ms: None,
+        });
+        let mut b_docs = mk_branch("docs_m22", BranchProtocol::Docs);
+        b_docs.docs = Some(DocsBranchSpec {
+            kind: DocsBranchKind::Obsidian,
+            root_dir: "vault".to_owned(),
+            retrieval_mode: RetrievalMode::Vectorless,
+            allow_office_write: false,
+            libreoffice_bin: Some("/nonexistent/soffice".to_owned()),
+            libreoffice_sandbox: false,
+            denied_globs: vec!["Private/**".to_owned()],
+            denied_tags: vec!["secret".to_owned()],
+            max_file_bytes: None,
+            max_zip_ratio: None,
+        });
+        let mut b_media = mk_branch("media_m22", BranchProtocol::Media);
+        b_media.media = Some(MediaBranchSpec {
+            workspace_dir: "media".to_owned(),
+            ffmpeg_bin: Some("/nonexistent/ffmpeg".to_owned()),
+            ffprobe_bin: None,
+            remotion_bin: None,
+            max_cost_micros: 100,
+            require_approval_above_micros: 200,
+        });
+        cfg.branches = vec![b_code, b_lsp, b_docs, b_media];
+
+        let mut report = DoctorReport::new(&cfg_path);
+        check_m22_branches_and_a2a(&mut report, &cfg_path, &cfg);
+
+        assert!(
+            report
+                .checks
+                .iter()
+                .any(|c| c.id == "branches.code_m22.code.plugin.zig"
+                    && c.status == DoctorStatus::Fail)
+        );
+        assert!(
+            report
+                .checks
+                .iter()
+                .any(|c| c.id == "branches.lsp_m22.lsp.pinning" && c.status == DoctorStatus::Fail)
+        );
+        assert!(
+            report
+                .checks
+                .iter()
+                .any(|c| c.id == "branches.lsp_m22.lsp.server.rust"
+                    && c.status == DoctorStatus::Warn
+                    && c.message.contains("gap-ngc-code"))
+        );
+        assert!(report.checks.iter().any(
+            |c| c.id == "branches.docs_m22.docs.libreoffice" && c.status == DoctorStatus::Fail
+        ));
+        assert!(
+            report
+                .checks
+                .iter()
+                .any(|c| c.id == "branches.media_m22.media.cost_cap"
+                    && c.status == DoctorStatus::Fail)
+        );
+        assert!(report.checks.iter().any(
+            |c| c.id == "branches.media_m22.media.ffmpeg_bin" && c.status == DoctorStatus::Warn
+        ));
+        assert!(
+            report
+                .checks
+                .iter()
+                .any(|c| c.id == "a2a.fleet_introspection" && c.status == DoctorStatus::Warn)
+        );
+
+        cfg.a2a.fleet_introspection.max_trust_tier = TrustTier::T2;
+        let mut bad_a2a = DoctorReport::new(&cfg_path);
+        check_m22_branches_and_a2a(&mut bad_a2a, &cfg_path, &cfg);
+        assert!(
+            bad_a2a
+                .checks
+                .iter()
+                .any(|c| c.id == "a2a.fleet_introspection" && c.status == DoctorStatus::Fail)
         );
     }
 }

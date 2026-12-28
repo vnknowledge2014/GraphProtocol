@@ -4,6 +4,19 @@
   "description": "Root `gap.toml` configuration (`spec/00-conventions.md` §8).",
   "type": "object",
   "properties": {
+    "a2a": {
+      "description": "Dual-tier A2A runtime profiles and opt-in `T0/T1` fleet introspection (`[a2a]`, `PROF-001`..`PROF-008`).",
+      "$ref": "#/$defs/A2aSectionConfig",
+      "default": {
+        "fleet_introspection": {
+          "enabled": false,
+          "max_entries": 256,
+          "max_trust_tier": "T1",
+          "require_mtls_or_ipc": true
+        },
+        "runtime_profile": "lite"
+      }
+    },
     "api_keys": {
       "description": "API keys the gateway accepts, as `blake3` digests (`[[api_keys]]`, `SEC-001`).",
       "type": "array",
@@ -350,6 +363,43 @@
         "url"
       ]
     },
+    "A2aRuntimeProfile": {
+      "description": "Dual-tier A2A runtime profile (`PROF-001`, `ADR-060`).",
+      "oneOf": [
+        {
+          "description": "Minimal single-node profile with fleet introspection forced off (default).",
+          "type": "string",
+          "const": "lite"
+        },
+        {
+          "description": "Multi-node enterprise profile permitting explicit opt-in fleet introspection.",
+          "type": "string",
+          "const": "enterprise"
+        }
+      ]
+    },
+    "A2aSectionConfig": {
+      "description": "Optional top-level `[a2a]` runtime profile configuration (`PROF-001`..`PROF-008`, `ADR-060`).",
+      "type": "object",
+      "properties": {
+        "fleet_introspection": {
+          "description": "Opt-in `T0/T1` fleet introspection settings (always inactive under `lite`).",
+          "$ref": "#/$defs/FleetIntrospectionConfig",
+          "default": {
+            "enabled": false,
+            "max_entries": 256,
+            "max_trust_tier": "T1",
+            "require_mtls_or_ipc": true
+          }
+        },
+        "runtime_profile": {
+          "description": "Active A2A runtime profile (`lite` default or `enterprise`).",
+          "$ref": "#/$defs/A2aRuntimeProfile",
+          "default": "lite"
+        }
+      },
+      "additionalProperties": false
+    },
     "AdaptiveEngineConfig": {
       "description": "`[engine]` adaptive-engine, probabilistic-filter, and runtime-acceleration settings\n(`spec/20-adaptive-engine.md`, `ADR-057`..`ADR-059`, `OPT-007`).",
       "type": "object",
@@ -605,7 +655,7 @@
       "pattern": "^[a-z][a-z0-9_-]{1,62}$"
     },
     "BranchProtocol": {
-      "description": "Wire protocol of a configured branch (`DATA-012`, `CMP-024`, `CUA-001`: 15 runtime protocols).",
+      "description": "Wire protocol of a configured branch (`DATA-012`, `CMP-024`, `CUA-001`, `LSP-001`, `DOC-001`, `MED-006`: 18 runtime protocols).",
       "oneOf": [
         {
           "description": "An OpenAPI 3.x REST service (`gap-ngc-openapi`).",
@@ -681,6 +731,21 @@
           "description": "A sandboxed desktop accessibility adapter (`gap-ngc-computer`, `CUA-001`..`CUA-016`).",
           "type": "string",
           "const": "computer"
+        },
+        {
+          "description": "A lazy sandboxed LSP bridge (`gap-ngc-lsp`, `LSP-001`..`LSP-008`).",
+          "type": "string",
+          "const": "lsp"
+        },
+        {
+          "description": "A universal vectorless docs, Obsidian, PDF & Office adapter (`gap-ngc-docs`, `DOC-001`..`DOC-012`).",
+          "type": "string",
+          "const": "docs"
+        },
+        {
+          "description": "An `ArtifactRef` & cost-capped timeline media adapter (`gap-ngc-media`, `MED-001`..`MED-008`).",
+          "type": "string",
+          "const": "media"
         }
       ]
     },
@@ -743,6 +808,17 @@
             }
           ]
         },
+        "docs": {
+          "description": "Universal vectorless docs, Obsidian, PDF & Office settings (`protocol = \"docs\"`, `DOC-001`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocsBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "graphql": {
           "description": "Upstream GraphQL settings (`protocol = \"graphql\"`).",
           "anyOf": [
@@ -769,11 +845,33 @@
           "description": "Unique branch slug.",
           "$ref": "#/$defs/BranchId"
         },
+        "lsp": {
+          "description": "Lazy sandboxed LSP bridge settings (`protocol = \"lsp\"`, `LSP-001`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LspBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "mcp": {
           "description": "MCP settings (`protocol = \"mcp\"`).",
           "anyOf": [
             {
               "$ref": "#/$defs/McpBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "media": {
+          "description": "`ArtifactRef` & cost-capped media pipeline settings (`protocol = \"media\"`, `MED-006`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaBranchSpec"
             },
             {
               "type": "null"
@@ -1137,7 +1235,7 @@
       "additionalProperties": false
     },
     "CodeBranchSpec": {
-      "description": "`[branches.code]`: native repository source/documentation graph branch (`ING-060`).",
+      "description": "`[branches.code]`: native repository source/documentation graph branch (`ING-060`, `KGR-001`..`KGR-010`).",
       "type": "object",
       "properties": {
         "debounce_ms": {
@@ -1149,6 +1247,20 @@
           "format": "uint64",
           "minimum": 0
         },
+        "enabled_languages": {
+          "description": "Optional language allow-list filtering enabled AST grammars (empty = all compiled grammars, `KGR-001`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "external_grammar_plugins": {
+          "description": "Optional sha256-pinned external grammar plugin executables (`KGR-010`).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExternalGrammarPluginSpec"
+          }
+        },
         "index_on_startup": {
           "description": "Run initial index scan on server startup (default `true`).",
           "type": "boolean",
@@ -1157,6 +1269,11 @@
         "repo_id": {
           "description": "Stable repository slug used in node IDs.",
           "type": "string"
+        },
+        "retrieval_mode": {
+          "description": "Indexing and retrieval strategy (`vectorless` default, `KGR-002`).",
+          "$ref": "#/$defs/RetrievalMode",
+          "default": "vectorless"
         },
         "root_dir": {
           "description": "Repository directory path relative to `gap.toml` (or `\".\"`).",
@@ -1333,6 +1450,104 @@
           "type": "string",
           "const": "local_desktop"
         }
+      ]
+    },
+    "DocsBranchKind": {
+      "description": "Document source flavor handled by `[branches.docs]` (`DOC-001`).",
+      "oneOf": [
+        {
+          "description": "Obsidian Markdown Second Brain vault (`DOC-003`).",
+          "type": "string",
+          "const": "obsidian"
+        },
+        {
+          "description": "General structured documentation folder (Markdown/JSON/TOML/YAML/text).",
+          "type": "string",
+          "const": "docs"
+        },
+        {
+          "description": "Two-tier PDF archive directory (`DOC-004`).",
+          "type": "string",
+          "const": "pdf"
+        },
+        {
+          "description": "Two-tier OOXML Office directory (`DOCX`/`XLSX`/`PPTX`, `DOC-005`).",
+          "type": "string",
+          "const": "office"
+        }
+      ]
+    },
+    "DocsBranchSpec": {
+      "description": "`[branches.docs]`: universal vectorless docs, Obsidian, 2-tier PDF & Office branch (`DOC-001`..`DOC-012`).",
+      "type": "object",
+      "properties": {
+        "allow_office_write": {
+          "description": "Explicit opt-in for Office write/export mutations (default `false`, `DOC-006`).",
+          "type": "boolean",
+          "default": false
+        },
+        "denied_globs": {
+          "description": "Glob patterns excluded prior to indexing and linking (`DOC-008`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "denied_tags": {
+          "description": "Frontmatter/inline tags excluded prior to indexing and linking (`DOC-008`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "kind": {
+          "description": "Document branch kind (`obsidian`, `docs`, `pdf`, or `office`).",
+          "$ref": "#/$defs/DocsBranchKind",
+          "default": "docs"
+        },
+        "libreoffice_bin": {
+          "description": "Optional absolute path to headless LibreOffice binary for Tier-2 conversion (`None` default, `DOC-005`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "libreoffice_sandbox": {
+          "description": "Enforce OS sandbox isolation when invoking `libreoffice_bin` (default `true`, mandatory in `prod`).",
+          "type": "boolean",
+          "default": true
+        },
+        "max_file_bytes": {
+          "description": "Maximum single file size in bytes (`1..=1_073_741_824`, `DOC-007`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "max_zip_ratio": {
+          "description": "Maximum allowed ZIP/OOXML decompression ratio (`1..=1_000`, `DOC-007`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "retrieval_mode": {
+          "description": "Indexing and retrieval mode (`vectorless` default, `DOC-002`).",
+          "$ref": "#/$defs/RetrievalMode",
+          "default": "vectorless"
+        },
+        "root_dir": {
+          "description": "Root directory relative to `gap.toml` (canonicalized strictly inside boundary).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "root_dir"
       ]
     },
     "EmbeddingAuthHeaderKind": {
@@ -1826,6 +2041,37 @@
       },
       "additionalProperties": false
     },
+    "ExternalGrammarPluginSpec": {
+      "description": "Pinned opt-in external Tree-sitter/AST grammar plugin (`KGR-010`, `SEC-061`).",
+      "type": "object",
+      "properties": {
+        "args": {
+          "description": "Fixed command-line arguments passed without shell expansion.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "command": {
+          "description": "Absolute path to the plugin executable.",
+          "type": "string"
+        },
+        "language": {
+          "description": "Language slug handled by this external plugin (e.g. `\"zig\"`, `\"kotlin\"`).",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Pinned 64-hex-character `sha256` digest of the executable.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "language",
+        "command",
+        "sha256"
+      ]
+    },
     "FastPathConfig": {
       "description": "`[gateway.fast_path]` Cedar-isolated `OperationCache` and pre-parse `ResponseCache` settings\n(`RUN-107`, `RUN-108`, `OPS-059`).",
       "type": "object",
@@ -1890,6 +2136,35 @@
           "description": "RFC 8693 Token Exchange settings (`FED-008`).",
           "$ref": "#/$defs/TokenExchangeConfig",
           "default": {}
+        }
+      },
+      "additionalProperties": false
+    },
+    "FleetIntrospectionConfig": {
+      "description": "`[a2a.fleet_introspection]` opt-in `T0/T1` fleet discovery settings (`PROF-005`..`PROF-008`).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Enable fleet introspection when `a2a.runtime_profile = \"enterprise\"` (default `false`).",
+          "type": "boolean",
+          "default": false
+        },
+        "max_entries": {
+          "description": "Maximum entries returned per fleet introspection query (`1..=4_096`, default `256`).",
+          "type": "integer",
+          "format": "uint",
+          "default": 256,
+          "minimum": 0
+        },
+        "max_trust_tier": {
+          "description": "Maximum branch trust tier exposed by fleet introspection (`T0` or `T1`; default `T1`).",
+          "$ref": "#/$defs/TrustTier",
+          "default": "T1"
+        },
+        "require_mtls_or_ipc": {
+          "description": "Require verified mTLS peer cert or local Unix IPC peer credentials (default `true`).",
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false
@@ -2588,6 +2863,125 @@
       },
       "additionalProperties": false
     },
+    "LspBranchSpec": {
+      "description": "`[branches.lsp]`: lazy sandboxed Language Server Protocol bridge (`LSP-001`..`LSP-008`).",
+      "type": "object",
+      "properties": {
+        "allow_unpinned_dev": {
+          "description": "Dev-only opt-in to bypass `sha256` pinning (forbidden when `profile = \"prod\"`, `LSP-003`).",
+          "type": "boolean",
+          "default": false
+        },
+        "allow_writes": {
+          "description": "Enable guarded write-capable refactors (`rename`, `codeAction` edits; default `false`).",
+          "type": "boolean",
+          "default": false
+        },
+        "idle_ttl_ms": {
+          "description": "Default idle reap TTL in milliseconds (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "max_frame_bytes": {
+          "description": "Maximum stdio JSON-RPC `Content-Length` frame bytes (`1_024..=67_108_864`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "request_timeout_ms": {
+          "description": "Default per-request deadline in milliseconds (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "root_dir": {
+          "description": "Workspace root directory relative to `gap.toml` (canonicalized strictly inside boundary).",
+          "type": "string"
+        },
+        "servers": {
+          "description": "Configured language servers spawned lazily on demand.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LspServerSpec"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "root_dir"
+      ]
+    },
+    "LspServerSpec": {
+      "description": "Per-language server configuration inside `[branches.lsp]` (`LSP-002`, `LSP-003`).",
+      "type": "object",
+      "properties": {
+        "args": {
+          "description": "Fixed command-line arguments (never shell-expanded).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "command": {
+          "description": "Absolute path to the language server executable.",
+          "type": "string"
+        },
+        "idle_ttl_ms": {
+          "description": "Optional per-server idle reap TTL in milliseconds (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "language": {
+          "description": "Language identifier served by this subprocess (e.g. `\"rust\"`, `\"typescript\"`).",
+          "type": "string"
+        },
+        "max_in_flight": {
+          "description": "Maximum concurrent in-flight JSON-RPC requests (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "request_timeout_ms": {
+          "description": "Optional per-request timeout override in milliseconds (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "sha256": {
+          "description": "Pinned 64-hex-character `sha256` digest (required unless `allow_unpinned_dev = true`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "language",
+        "command"
+      ]
+    },
     "McpBranchSpec": {
       "description": "`[branches.mcp]`: an MCP server upstream.",
       "type": "object",
@@ -2655,6 +3049,55 @@
           "type": "string",
           "const": "stdio"
         }
+      ]
+    },
+    "MediaBranchSpec": {
+      "description": "`[branches.media]`: `ArtifactRef`, resumable media jobs, and cost-capped timeline branch (`MED-001`..`MED-008`).",
+      "type": "object",
+      "properties": {
+        "ffmpeg_bin": {
+          "description": "Optional absolute path to `ffmpeg` executable (`MED-007`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ffprobe_bin": {
+          "description": "Optional absolute path to `ffprobe` executable (`MED-007`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_cost_micros": {
+          "description": "Hard maximum job cost ceiling in micro-units (`MED-005`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 1000000,
+          "minimum": 0
+        },
+        "remotion_bin": {
+          "description": "Optional absolute path to `remotion` renderer executable (`MED-007`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "require_approval_above_micros": {
+          "description": "Cost threshold above which `ApprovalProof` is required (`<= max_cost_micros`, `MED-005`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 100000,
+          "minimum": 0
+        },
+        "workspace_dir": {
+          "description": "Workspace directory relative to `gap.toml` confining media reads/writes (`MED-002`, `MED-007`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "workspace_dir"
       ]
     },
     "MicroBatchConfig": {
@@ -3625,6 +4068,26 @@
         }
       },
       "additionalProperties": false
+    },
+    "RetrievalMode": {
+      "description": "Indexing and retrieval strategy for `code` and `docs` branches (`KGR-002`, `DOC-002`).",
+      "oneOf": [
+        {
+          "description": "Deterministic hierarchical/keyword index requiring zero embeddings or vector DB (default).",
+          "type": "string",
+          "const": "vectorless"
+        },
+        {
+          "description": "Combines vectorless hierarchical retrieval with optional dense similarity ranking.",
+          "type": "string",
+          "const": "hybrid"
+        },
+        {
+          "description": "Dense vector retrieval only (requires configured embedding/vector backend).",
+          "type": "string",
+          "const": "dense_only"
+        }
+      ]
     },
     "RouterProviderConfig": {
       "description": "Optional System-1 decision model provider configured under `[router]` (`ADR-028`, `ADR-054`, `RTE-047`..`049`).",

@@ -182,15 +182,17 @@ mod vault_and_branches;
 
 pub use a2a_wiring::{
     A2aTextAgentHandler, ConnectorDelegatedStepClient, DynA2aTaskBackend, GapNetA2aTransport,
-    InProcessTaskTransport, ServerA2aTaskBackend, TaskStepTransport, build_a2a_facade_config,
-    build_default_a2a_branch,
+    InProcessTaskTransport, ServerA2aTaskBackend, ServerFleetAuthorizer,
+    ServerFleetRuntimeProvider, TaskStepTransport, build_a2a_facade_config,
+    build_default_a2a_branch, build_runtime_profile,
 };
 pub use audit_and_policy::{
     ServerAuditSequencerHook, TracingDecisionLogger, load_auto_approve_policies, load_policy_store,
 };
 pub use branches_v12::{
     build_default_browser_branch, build_default_cli_branch, build_default_code_branch,
-    build_default_computer_branch, build_default_graphql_branch, build_default_grpc_branch,
+    build_default_computer_branch, build_default_docs_branch, build_default_graphql_branch,
+    build_default_grpc_branch, build_default_lsp_branch, build_default_media_branch,
     build_default_ndc_branch, build_default_olap_branch, build_default_sql_branch,
     build_default_surreal_branch,
 };

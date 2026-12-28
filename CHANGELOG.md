@@ -10,7 +10,31 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
-### Added
+## [2.1.0] - 2026-12-28
+
+### Added & Changed — GAP `v2.1.0` (`Milestone M22`, `WP-M22-01`..`WP-M22-10`, `ADR-060`..`ADR-064`, `spec/21`..`spec/23`)
+
+- **Foundation, Specs, ADRs & CI (`WP-M22-01`):**
+  - Added [`ADR-060`..`ADR-064`](docs/01-DECISIONS.md#adr-060-a2a-dual-tier-runtime-profiles--opt-in-t0t1-fleet-introspection), [`spec/21-agent-profiles.md`](spec/21-agent-profiles.md) (`PROF-001`..`PROF-008`), [`spec/22-knowledge-graph.md`](spec/22-knowledge-graph.md) (`KGR-001`..`KGR-012`, `LSP-001`..`LSP-008`, `DOC-001`..`DOC-012`), and [`spec/23-media-artifacts.md`](spec/23-media-artifacts.md) (`MED-001`..`MED-008`), reaching **`64` ADRs**, **`18` unified protocols**, **`43/43` `#![forbid(unsafe_code)]` workspace crates**, and **`190/190` work packages**.
+  - Updated CI (`.github/workflows/ci.yml`, `release.yml`) with `macos-15-intel` smart skip and a 3-target release matrix.
+- **A2A Dual-Tier Runtime Profiles & Opt-In `T0/T1` Fleet Introspection (`WP-M22-02`, `ADR-060`, `PROF-001`..`008`):**
+  - Added `[a2a]` (`runtime_profile = "lite" | "enterprise"`, default `"lite"`) suppressing fleet endpoints and gated `AgentCard` extensions in `lite`.
+  - Opt-in `enterprise` + `fleet_introspection.enabled = true` enforces `require_mtls_or_ipc = true` (rejecting `false` in `Profile::Prod`), `max_trust_tier <= T1`, `ServerFleetAuthorizer` Cedar `AdminSchema`, `TenantId` scoping, shared `Arc<Redactor>`, single-pass `<gap:untrusted>` spotlighting, and `INV-20` hop/loop guards.
+- **Tree-Sitter `0.27.1` Multi-Language AST, `BLAKE3` Delta & Vectorless `HierarchicalTreeIndex` (`WP-M22-03`, `ADR-061`, `KGR-001`..`012`):**
+  - Split ABI-14/15 grammars into `lang-core` and opt-in `lang-extended`, added pure-Rust JSON/TOML/Markdown/YAML extractors, and gated external grammar plugins on absolute path + 64-hex `sha256` pin with immediate kill/reap on stdout/stderr byte-cap breach.
+  - Added `HierarchicalTreeIndex` (`vectorless` default, L0/L1/L2 progressive disclosure with verifiable `BLAKE3` citations), dense `usize` centrality, and `try_patch_same_topology` incremental body-only patching (`gap-index`, `gap-ngc-code`).
+- **Protocol #16 — `gap-ngc-lsp` Lazy Sandboxed LSP Bridge (`WP-M22-04`, `ADR-062`, `LSP-001`..`008`):**
+  - Layer `L4` (`no_ml`) lazy per-language spawn with idle TTL reaping, fixed-argv scrubbed-env pinned binaries, canonical `root_dir` `file://` confinement, bounded `Content-Length` JSON-RPC framing, read-only default (`allow_writes = false`), and length-prefixed `gap-approval-v2` + bounded `(tenant_id, approval_id)` replay guard for symbolic refactoring.
+- **Protocol #17 — `gap-ngc-docs` Universal Vectorless Docs, Obsidian, 2-Tier PDF & Office (`WP-M22-05`, `ADR-063`, `DOC-001`..`012`):**
+  - Layer `L4` (`no_ml`) adapter covering `obsidian`, `docs`, pure-Rust Tier-1 `pdf` (`lopdf`, explicit `needs_ocr`), and Tier-1 `office` (`DOCX`/`XLSX`/`PPTX` via `zip`, `quick-xml`, `calamine`, `rust_xlsxwriter`; opt-in drained LibreOffice headless, `allow_office_write = false`).
+  - Hardened symlink-ancestor checks, `max_file_bytes`/`max_zip_ratio`/zip-slip/XXE rejection, case-insensitive `denied_globs`/`denied_tags` pre-index omission (incl. `.canvas` graphs via shared `filter_canvas_graph`), and `Connector::mutate` gating for all 6 mutating ops (`ADR-015`).
+- **Protocol #18 — `gap-ngc-media`, `ArtifactRef` & Cedar Cost-Cap (`WP-M22-06`, `WP-M22-07`, `ADR-064`, `MED-001`..`008`):**
+  - Added `gap_core::artifact::ArtifactRef` rejecting `data:`, `javascript:`, `about:`, `@`, `?`, `#`, `%2e`, `%00`, `%5c`, and `..` escapes, plus tenant-scoped TTL + `BLAKE3` integrity checks.
+  - Wired resumable `MediaProgressCheckpoint` (server-authoritative `cost_spent_micros`, `ct_eq` resume tokens), `CostBudgetCap`, tenant-isolated `renders/{t-blake3[..16]}/{project}/{job}/` paths, and fixed-argv scrubbed `ffmpeg`/`ffprobe`/`remotion` execution alongside `gap-store`/`gap-exec` integration.
+- **Wiring, Security Audit, Release Benchmarks & Docs (`WP-M22-08`..`WP-M22-10`):**
+  - Wired `lsp`, `docs`, `media`, `[a2a]` profiles & `doctor` checks (`gap-server`, `gap-cli`), resolved every `#404` audit finding (`0` CRITICAL/HIGH/MEDIUM remaining), synced workspace/SDK versions `2.0.1 -> 2.1.0`, raised `media_adapter.rs` cross-tenant test timeout `5 s -> 15 s`, and fixed `web/site_src/wiki_shared.py` (`40 -> 43` crates, `15 -> 18` protocols, `59 -> 64` ADRs).
+  - Measured `--release` M22 gate suite in [`bench/results/m22/`](bench/results/m22/README.md) (`Darwin 25.6.0 x86_64`, `i9-9980HK`, `rustc 1.100.1`, base `e5e0e87`, `all_m22_gates_pass = true`): `G-M22-1` **`91.27%`** token reduction (`48` files, `57,718 -> 5,037` tokens, `max_dirty = 0`, `p50 = 9.79 ms`, `p99 = 10.75 ms < 15.0 ms`); `G-M22-2` **`59/59`** adversarial rejected, **`4/4` (`100.0%`)** fleet denials, `0` leaks (`p50 = 0.015 ms`, `p99 = 0.054 ms`); `G-M22-3` **`0`** Obsidian/canvas leaks (`full_index = 5.60 ms`, `p50 = 2.20 ms`, `p99 = 2.72 ms`); `G-M22-4` **`99.92%`** byte reduction (`349,592 -> 284 B`, `6/6` cost/approval matrix exact).
+  - Regenerated [`docs/traceability.md`](docs/traceability.md) (`582` reqs, `5,836` markers, `0` uncovered `MUST`s), authored [`docs/gates/M22.md`](docs/gates/M22.md) and [`work/handoffs/M22.md`](work/handoffs/M22.md), and refreshed `skills/gap-protocol/` (`web/skills/gap-protocol.zip`), `README(.vi).md`, `book/src/introduction.md`, and the bilingual portal (`web/`).
 
 - **Declarative Local/IPC/SSH Peer Transports in `gap.toml` (`912826c`, `FED-020`..`FED-022`, `FED-025`, `FED-027`, `SEC-062`, `TM-08`):**
   - Extended `PeerTransportKind` (`Grpc` default, `Http`, `Unix`, `Stdio`, `Ssh`), `[branches.peer]`, and `[[federation.peers]]` (`docs/config.schema.json`) with optional `args`, `sha256` (mandatory 64-hex pin for `stdio`/`exec`), `idle_ttl_ms` (`1_000..=86_400_000`), `ssh_identity_file`, and `ssh_known_hosts_file`, keeping full backward compatibility with `grpc` and `http` (`0` new external crates).

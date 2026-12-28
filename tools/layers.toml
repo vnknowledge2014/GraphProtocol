@@ -33,6 +33,9 @@ gap-ngc-vector = 4
 gap-ngc-peer = 4
 gap-ngc-browser = 4
 gap-ngc-computer = 4
+gap-ngc-lsp = 4
+gap-ngc-docs = 4
+gap-ngc-media = 4
 gap-server = 5
 gap-cli = 6          # the `gap` front-end embeds gap-server (`gap serve`), so it sits one layer above it
 gap-conformance = 5
@@ -45,5 +48,5 @@ crates = ["gap-testkit"]
 
 [forbidden]
 # Execution-plane crates must not reach discovery/ML code (ARC-002).
-no_ml = ["gap-exec", "gap-plan", "gap-net", "gap-transport", "gap-snapshot", "gap-balance", "gap-ngc-vector", "gap-ngc-peer", "gap-ngc-ndc", "gap-ngc-olap", "gap-ngc-surreal", "gap-ngc-browser", "gap-ngc-computer"]
+no_ml = ["gap-exec", "gap-plan", "gap-net", "gap-transport", "gap-snapshot", "gap-balance", "gap-ngc-vector", "gap-ngc-peer", "gap-ngc-ndc", "gap-ngc-olap", "gap-ngc-surreal", "gap-ngc-browser", "gap-ngc-computer", "gap-ngc-lsp", "gap-ngc-docs", "gap-ngc-media"]
 ml_crates = ["gap-s1", "gap-route", "gap-models", "candle-core", "candle-nn", "candle-transformers", "ort", "tokenizers", "fastembed"]

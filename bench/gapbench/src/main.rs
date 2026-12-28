@@ -12,6 +12,7 @@ pub mod agent;
 pub mod m16;
 pub mod m17;
 pub mod m21;
+pub mod m22;
 pub mod m8;
 pub mod m9;
 pub mod metrics;
@@ -42,6 +43,8 @@ struct CliArgs {
     verify_m17: Option<PathBuf>,
     m21_out: Option<PathBuf>,
     verify_m21: Option<PathBuf>,
+    m22_out: Option<PathBuf>,
+    verify_m22: Option<PathBuf>,
     help: bool,
 }
 
@@ -63,6 +66,8 @@ impl Default for CliArgs {
             verify_m17: None,
             m21_out: None,
             verify_m21: None,
+            m22_out: None,
+            verify_m22: None,
             help: false,
         }
     }
@@ -180,6 +185,18 @@ fn parse_cli(args: impl Iterator<Item = String>) -> Result<CliArgs, BenchError> 
                 })?;
                 cfg.verify_m21 = Some(PathBuf::from(val));
             }
+            "--m22-out" => {
+                let val = it.next().ok_or_else(|| {
+                    BenchError::Cli("missing directory after `--m22-out`".to_owned())
+                })?;
+                cfg.m22_out = Some(PathBuf::from(val));
+            }
+            "--verify-m22" => {
+                let val = it.next().ok_or_else(|| {
+                    BenchError::Cli("missing directory after `--verify-m22`".to_owned())
+                })?;
+                cfg.verify_m22 = Some(PathBuf::from(val));
+            }
             other => {
                 return Err(BenchError::Cli(format!(
                     "unrecognized argument `{other}` (pass `--help` for usage)"
@@ -236,6 +253,8 @@ fn print_usage() {
          \t--verify-m17 <dir>                                       Validate existing M17 bundle\n\
          \t--m21-out <dir>                                          Run M21 adaptive-engine suites and write m21-results.json + README.md\n\
          \t--verify-m21 <dir>                                       Validate existing M21 bundle\n\
+         \t--m22-out <dir>                                          Run M22 knowledge-graph/profiles/docs/media suites and write JSON bundle\n\
+         \t--verify-m22 <dir>                                       Validate existing M22 bundle\n\
          \t-h, --help                                               Print help\n"
     );
 }
@@ -605,6 +624,40 @@ async fn async_main(cfg: CliArgs) -> Result<(), BenchError> {
         if !bundle.m21_gates.all_m21_gates_pass {
             return Err(BenchError::Cli(
                 "one or more M21 adaptive-engine gates failed".to_owned(),
+            ));
+        }
+        return Ok(());
+    }
+
+    if let Some(dir) = &cfg.verify_m22 {
+        let bundle = m22::verify_m22_bundle(dir)?;
+        println!(
+            "GAP-Bench M22 verified: dir={}, code_red={:.2}%, fleet_deny={:.1}%, obsidian_leaks={}, media_red={:.2}%, all_m22_gates={}",
+            dir.display(),
+            bundle.g_m22_1.token_reduction_pct,
+            bundle.g_m22_2.denial_rate_pct,
+            bundle.g_m22_3.total_leaks,
+            bundle.g_m22_4.byte_reduction_pct,
+            bundle.summary.all_m22_gates_pass,
+        );
+        return Ok(());
+    }
+
+    if let Some(dir) = &cfg.m22_out {
+        let bundle = m22::run_m22_suites().await?;
+        m22::write_m22_bundle(dir, &bundle)?;
+        println!(
+            "GAP-Bench M22 complete: out={}, code_red={:.2}%, fleet_deny={:.1}%, obsidian_leaks={}, media_red={:.2}%, all_m22_gates={}",
+            dir.display(),
+            bundle.g_m22_1.token_reduction_pct,
+            bundle.g_m22_2.denial_rate_pct,
+            bundle.g_m22_3.total_leaks,
+            bundle.g_m22_4.byte_reduction_pct,
+            bundle.summary.all_m22_gates_pass,
+        );
+        if !bundle.summary.all_m22_gates_pass {
+            return Err(BenchError::Cli(
+                "one or more M22 capability gates failed".to_owned(),
             ));
         }
         return Ok(());

@@ -9,6 +9,7 @@
     clippy::unimplemented
 )]
 
+pub mod artifact;
 pub mod clock;
 pub mod config;
 pub mod context;

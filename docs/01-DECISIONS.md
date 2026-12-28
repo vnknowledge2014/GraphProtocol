@@ -533,3 +533,52 @@ Authorization is always evaluated by the deterministic policy engine (ADR-014) a
 4. **Measured Release Gate (`ADR-021`, `OPS-044`, `OPS-061`):** Ship `gap doctor` `[engine]` diagnostics and `gapbench --m21-out` release benchmarks verifying every speedup claim empirically before finalizing the v2.0.0 gate.
 **Consequences:** Redaction, authorization pre-filtering, hybrid retrieval, and symbol lookup scale predictably with bounded memory and zero compromise to deterministic security invariants (`INV-01`, `INV-02`, `INV-04`, `INV-09`).
 **Verification:** `gap-sec`, `gap-index`, `gap-snapshot`, `gap-server`, and `gap-cli` test suites, `tools/check_layers.py`, `tools/check_refs.py`, and measured `bench/results/m21/` + `docs/gates/M21.md` artifacts (`ADR-021`).
+
+## ADR-060 — A2A Dual-Tier Runtime Profiles & Opt-In `T0/T1` Fleet Introspection
+**Status:** Accepted (`WP-M22-01`, `WP-M22-02`, `WP-M22-08`; normative spec: `spec/21-agent-profiles.md` `PROF-001`..`PROF-008`)
+**Context:** Single-node embedded deployments need a minimal A2A surface with zero cross-node disclosure, whereas multi-node enterprise gateways occasionally need authenticated fleet introspection across trusted `T0/T1` peers without weakening default deny-by-default isolation (`INV-04`, `INV-09`, `FED-008`).
+**Decision:**
+1. **Dual-Tier Profile (`PROF-001`..`PROF-004`):** Add optional `[a2a]` config (`runtime_profile: lite | enterprise`, default `lite`) pinned per immutable snapshot generation (`INV-01`). `lite` suppresses all fleet endpoints and profile-gated `AgentCard` extensions.
+2. **Opt-In `T0/T1` Fleet Introspection (`PROF-005`..`PROF-008`):** Require both `runtime_profile = "enterprise"` and `fleet_introspection.enabled = true`, enforce mTLS or local IPC (`require_mtls_or_ipc = true` default), cap `max_trust_tier` at `T1` (rejecting `T2` ceiling), scope strictly by `TenantId` + Cedar (`INV-04`, `INV-09`), redact secrets (`INV-15`), spotlight peer descriptions (`SEC-083`), and apply `INV-20` hop/loop guards.
+**Consequences:** Embedded deployments retain zero fleet attack surface, while enterprise operators gain bounded, auditable fleet discovery without breaking `v2.0.x` configs.
+**Verification:** `PROF-001`..`PROF-008` unit/integration tests across `gap-core`, `gap-a2a`, `gap-server`, and `gap-cli`.
+
+## ADR-061 — Tree-Sitter 0.27 Multi-Language AST, `BLAKE3` Symbol Delta & Vectorless Hierarchical Index
+**Status:** Accepted (`WP-M22-01`, `WP-M22-03`, `WP-M22-07`; normative spec: `spec/22-knowledge-graph.md` §1 `KGR-001`..`KGR-012`)
+**Context:** Code graph indexing in `gap-ngc-code` needs broad multi-language AST extraction, fast incremental symbol-level updates, and zero-ML deterministic retrieval that does not force deployments to provision embedding models or external vector databases (`ARC-002`, `ING-060`..`ING-063`).
+**Decision:**
+1. **Feature-Gated Tree-Sitter 0.27 Grammars (`KGR-001`, `KGR-010`, `ADR-002`):** Split SPDX-compliant ABI-14/15 grammars into `lang-core` and opt-in `lang-extended` behind `tree-sitter 0.27.1`, reuse vendored `serde_json`/`toml`/`pulldown-cmark` plus pure-Rust YAML/frontmatter for config/docs, and gate unsupported languages behind explicit sha256-pinned external grammar plugins (`SEC-061`).
+2. **Vectorless Hierarchical Default (`KGR-002`, `KGR-004`, `KGR-007`):** Default `RetrievalMode` to `Vectorless` (`vectorless | hybrid | dense_only`), organizing `Repo -> Directory -> File -> Module/Section -> Symbol` trees with L0/L1/L2 progressive-disclosure budgets and exact vs heuristic edge provenance (`KGR-005`).
+3. **`BLAKE3` Symbol Delta & Safety (`KGR-003`, `KGR-006`, `KGR-008`, `KGR-009`, `KGR-011`, `KGR-012`):** Hash both file contents and individual symbols with `BLAKE3` for idempotent delta indexing, isolate per-file parse failures, confine symlink walks to `root_dir`, tombstone deletions per tenant, attach verifiable citation spans, and forbid `unsafe`.
+**Consequences:** Repositories index deterministically across core and extended languages with zero embedding cost and strict security confinement.
+**Verification:** `KGR-001`..`KGR-012` tests in `gap-ngc-code`, `gap-store`, and `docs/evidence/crate-versions.md` ABI verification.
+
+## ADR-062 — `gap-ngc-lsp` Lazy Sandboxed LSP Bridge & Guarded Symbolic Refactoring
+**Status:** Accepted (`WP-M22-01`, `WP-M22-04`, `WP-M22-08`; normative spec: `spec/22-knowledge-graph.md` §2 `LSP-001`..`LSP-008`)
+**Context:** Tree-sitter AST call edges remain `HEURISTIC` (`ING-060`). Agents need exact compiler-backed go-to-definition, references, diagnostics, and guarded symbolic refactors without spawning untrusted shells, keeping idle language servers resident forever, or leaking gateway secrets (`SEC-061`, `SEC-070`, `INV-15`).
+**Decision:**
+1. **L4 No-ML Adapter & Lazy Lifecycle (`LSP-001`, `LSP-002`):** Add `adapters/gap-ngc-lsp` at Layer `L4` (`[forbidden].no_ml`), mapped to `(Protocol::Custom, Some("lsp"))`. Spawn subprocesses lazily per language on first request and reap via idle TTL + RAII drop guards (`INV-12`).
+2. **Pinned Non-Shell Sandbox & Confinement (`LSP-003`..`LSP-005`, `LSP-008`):** Require absolute pinned binaries (fixed argv, zero shell, scrubbed env), canonicalize every `file://` URI inside `root_dir`, bound stdio `Content-Length` frames/deadlines/concurrency, and forbid `unsafe`/panics.
+3. **Read-Only Default & Guarded Refactors (`LSP-006`, `LSP-007`):** Treat all hover/diagnostic text as untrusted (`SEC-083`). Keep `allow_writes = false` by default; enable symbolic refactors only with dry-run unified-diff preview, root confinement, Cedar `Mutate`, and `ApprovalProof` (`NGC-032`).
+**Consequences:** Exact semantic queries and safe refactors complement `gap-ngc-code` while preserving strict sandbox isolation.
+**Verification:** `LSP-001`..`LSP-008` unit/integration tests in `gap-ngc-lsp` and `gap-server`/`gap-cli` wiring tests.
+
+## ADR-063 — `gap-ngc-docs` Universal Vectorless Document, Obsidian Second Brain, 2-Tier PDF & 2-Tier Office Adapter
+**Status:** Accepted (`WP-M22-01`, `WP-M22-05`, `WP-M22-08`; normative spec: `spec/22-knowledge-graph.md` §3 `DOC-001`..`DOC-012`)
+**Context:** Knowledge workflows span Markdown/Obsidian vaults, PDFs, and OOXML Office files (`DOCX`, `XLSX`, `PPTX`). Pulling heavy C/C++ OCR stacks or uncontrolled headless Office binaries into default builds bloats binaries, violates license/safety constraints, and exposes zip-bomb/XXE/privacy risks (`ADR-002`, `INV-09`, `SEC-083`).
+**Decision:**
+1. **Unified Vectorless Adapter (`DOC-001`..`DOC-003`, `DOC-011`):** Add `adapters/gap-ngc-docs` at Layer `L4` (`[forbidden].no_ml`), mapped to `(Protocol::Custom, Some("docs"))`, defaulting to `RetrievalMode::Vectorless` across `obsidian`, `docs`, `pdf`, and `office` kinds with `BLAKE3` incremental indexing and Obsidian frontmatter/tag/wikilink/embed graph extraction.
+2. **Two-Tier PDF & Office (`DOC-004`..`DOC-006`):** Tier-1 uses pure-Rust SPDX-compliant parsing (`zip`, `quick-xml`, `calamine`, `rust_xlsxwriter`, `lopdf`, `flate2`) with zero native OCR/shell calls; Tier-2 OCR reports explicit `needs_ocr`/`tier2_unavailable`, Tier-2 LibreOffice headless (`libreoffice_bin`) is strictly opt-in + sandboxed (`SEC-070`), and `allow_office_write` defaults to `false` (`ADR-015`).
+3. **Hardened Parsing & Privacy (`DOC-007`..`DOC-010`, `DOC-012`):** Enforce `max_file_bytes`, `max_zip_ratio`, zip-slip and XXE rejection, `denied_globs`/`denied_tags` pre-index omission, canonical `root_dir` confinement, `<gap:untrusted>` spotlighting, and `#![forbid(unsafe_code)]`.
+**Consequences:** Second-brain vaults, PDFs, and Office documents integrate safely and deterministically with zero embedding or native OCR runtime requirement.
+**Verification:** `DOC-001`..`DOC-012` unit, adversarial zip-bomb/XXE, symlink, and `denied_tags` tests in `gap-ngc-docs`.
+
+## ADR-064 — `ArtifactRef`, Resumable Async Media Task Streaming, Cedar Cost-Cap & `gap-ngc-media` Timeline Graph
+**Status:** Accepted (`WP-M22-01`, `WP-M22-06`, `WP-M22-07`, `WP-M22-08`; normative spec: `spec/23-media-artifacts.md` `MED-001`..`MED-008`)
+**Context:** Passing inline base64 audio/video payloads through GraphQL/JSON-RPC blows up memory and context budgets, while long-running transcode/render jobs need resumable progress checkpoints, deterministic cost caps before spawning external binaries, and strict workspace/argv sandboxing (`INV-09`, `INV-12`, `INV-15`, `SEC-070`).
+**Decision:**
+1. **`ArtifactRef` Contract (`MED-001`..`MED-003`):** Define `gap_core::artifact::ArtifactRef` carrying URI, MIME, `byte_size`, 64-hex `blake3_digest`, optional media dimensions/duration/fps, `ttl_secs`, and `trust_tier`. Reject `data:`/`javascript:`/`about:` URIs and embedded userinfo; enforce tenant-scoped TTL and digest verification.
+2. **Resumable Progress & Cost-Cap (`MED-004`, `MED-005`):** Standardize `MediaStage`, `MediaProgressCheckpoint`, and `CostBudgetCap` (`max_cost_micros`, `require_approval_above_micros <= max_cost_micros`) so expensive media steps fail closed or require Cedar `Mutate` + `ApprovalProof` (`NGC-032`).
+3. **L4 No-ML `gap-ngc-media` (`MED-006`..`MED-008`):** Add `adapters/gap-ngc-media` at Layer `L4` (`[forbidden].no_ml`), mapped to `(Protocol::Custom, Some("media"))`, running optional `ffmpeg_bin`/`ffprobe_bin`/`remotion_bin` solely via fixed-argv scrubbed-env execution confined to `workspace_dir`, representing compositions as deterministic timeline DAGs with spotlighted metadata.
+**Consequences:** Media pipelines stay memory-bounded, resumable, cost-capped, and safe against command/URI injection across local and federated gateways.
+**Verification:** `MED-001`..`MED-008` validation tests in `gap-core`, checkpoint/cost-cap/timeline tests in `gap-ngc-media`, and `gap-store`/`gap-exec`/`gap-server` integration tests.

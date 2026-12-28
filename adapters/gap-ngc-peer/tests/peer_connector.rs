@@ -145,6 +145,9 @@ async fn peer_config_defaults_to_t2_and_validates_bounds() -> Result<(), TestErr
         surreal: None,
         browser: None,
         computer: None,
+        lsp: None,
+        docs: None,
+        media: None,
     };
     let fed = FederationConfig::default();
     let cfg = PeerConfig::from_branch_spec(&branch_id, &spec, &fed, branch.trust_tier())?;

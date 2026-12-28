@@ -1197,6 +1197,33 @@ fn load_snapshot_from_path(path: &Path) -> Result<Snapshot, (i32, String)> {
                 "computer".to_owned(),
                 [0u8; 32],
             ),
+            BranchProtocol::Lsp => (
+                Protocol::Custom,
+                branch
+                    .lsp
+                    .as_ref()
+                    .map_or_else(String::new, |l| l.root_dir.clone()),
+                "lsp".to_owned(),
+                [0u8; 32],
+            ),
+            BranchProtocol::Docs => (
+                Protocol::Custom,
+                branch
+                    .docs
+                    .as_ref()
+                    .map_or_else(String::new, |d| d.root_dir.clone()),
+                "docs".to_owned(),
+                [0u8; 32],
+            ),
+            BranchProtocol::Media => (
+                Protocol::Custom,
+                branch
+                    .media
+                    .as_ref()
+                    .map_or_else(String::new, |m| m.workspace_dir.clone()),
+                "media".to_owned(),
+                [0u8; 32],
+            ),
         };
 
         let desc = Arc::new(BranchDescriptor {

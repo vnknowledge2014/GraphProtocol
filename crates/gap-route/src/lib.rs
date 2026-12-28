@@ -13,6 +13,7 @@ pub mod calibration_job;
 pub mod debias;
 pub mod feedback;
 pub mod groups;
+pub mod profile_routing;
 pub mod s1_adapter;
 pub mod sanitize;
 
@@ -52,6 +53,11 @@ pub use crate::groups::{
     build_group_options, build_sanitized_option_text, cmp_f32_desc, effective_side_effect,
     execution_tier_priority, is_operation_visible, op_kind_as_str, root_type_for_op_kind,
     side_effect_allows, side_effect_as_str, side_effect_rank, trust_as_str,
+};
+pub use crate::profile_routing::{
+    ChunkBudgetAdvice, LocalityCandidate, LocalityRequirement, RoutingLocality, filter_by_locality,
+    filter_locality_candidates, is_locality_allowed, recommend_chunk_tokens,
+    select_by_locality_and_budget,
 };
 pub use crate::s1_adapter::{
     BaselineRouter, DEFAULT_BASELINE_SINK_LOGIT, DEFAULT_BASELINE_TAU, DecisionBackend,

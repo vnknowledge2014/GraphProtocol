@@ -134,3 +134,5 @@ Per `ADR-021`, all metrics are Targets/Gates until benchmarked (`VER-030`):
 4. **Partial Error, Deadline, Cancellation & Saga (`RUN-024`, `RUN-030`, `RUN-031`, `RUN-074`, `VER-051`):** Downstream skip on upstream failure, cancellation `< 50 ms`, and reverse-order `@compensate` on saga failure; `GAP-Bench` multi-hop vs multi-turn evaluation (`VER-042`).
 
 **Explicit non-goals (`ADR-019`):** Embedded scripting engines (`Rhai`, Lua, JS), conditional runtime branching (`if`/`else`/`while`/`for`), recursive sub-pipelines, `TOURNAMENT` S1 voting (`ADR-016`/`019`/`025`, distinct from `spec/13-federation.md`), and distributed 2PC/ACID atomicity.
+
+**M22 Cross-Reference (`ADR-064`):** Pipeline and async task steps producing or consuming binary media payloads exchange `ArtifactRef` envelopes (`MED-001`..`MED-003`), resumable `MediaProgressCheckpoint` updates (`MED-004`), and `CostBudgetCap` checks (`MED-005`) as specified in `spec/23-media-artifacts.md`.

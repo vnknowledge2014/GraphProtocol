@@ -31,7 +31,7 @@ SIZE_DAYS = {"S": 0.5, "M": 2.0, "L": 5.0}  # agent-days; XL is forbidden (split
 ROLES = {"coder", "tester", "reviewer", "analyzer"}
 STATES = {"todo", "doing", "done", "blocked"}
 ID_RE = re.compile(r"^WP-(M\d+|R1)-\d{2}$")
-SPEC_ID_RE = re.compile(r"\b(ARC|GQL|GQLX|NGC|NDC|DATA|RTE|ING|RUN|SEC|OPS|CMP|INV|ADR|TM|REC|VEC|FLOW|FED)-(\d{2,3})\b")
+SPEC_ID_RE = re.compile(r"\b(ARC|GQL|GQLX|NGC|NDC|DATA|RTE|ING|RUN|SEC|OPS|CMP|INV|ADR|TM|REC|VEC|FLOW|FED|PROF|KGR|LSP|DOC|MED)-(\d{2,3})\b")
 REQUIRED = ["id", "title", "milestone", "role", "size", "depends_on", "owns", "spec_refs", "deliverables", "acceptance"]
 
 

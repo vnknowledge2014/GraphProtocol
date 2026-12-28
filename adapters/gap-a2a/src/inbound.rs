@@ -5,22 +5,27 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gap_core::clock::{Clock, SystemClock};
-use gap_core::context::RequestContext;
+use gap_core::config::A2aSectionConfig;
+use gap_core::context::{AttrValue, RequestContext};
 use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::ids::TenantId;
+use gap_core::snapshot::TrustTier;
 use gap_core::traits::{
     BoxFuture, DiscoveryRequest, DiscoveryResolution, DiscoveryService, HttpExchangeRequest,
     HttpExchangeResponse, HttpModule,
 };
+use gap_core::transport_mode::{ATTR_TRANSPORT_FINGERPRINT, TransportOrigin};
 use gap_sec::crypto::Ed25519SigningKey;
 use gap_sec::json::JsonValue;
+use gap_sec::vault::Redactor;
 
-use crate::card::{AgentCardConfig, build_agent_card_with_filter};
+use crate::card::{AgentCardConfig, RuntimeProfile, build_agent_card_with_profile_and_redactor};
 use crate::wire::{
     A2A_CONTENT_TYPE, A2A_EXTENSIONS_HEADER, A2A_PROTOCOL_VERSION, A2A_VERSION_HEADER, A2aArtifact,
     A2aMessage, A2aPart, A2aRole, A2aStreamEvent, A2aTask, A2aTaskState, A2aTaskStatus,
-    DEFAULT_A2A_MAX_HOPS, GAP_TRACE_EXT_URI, TraceExtension, encode_http_sse_stream,
-    encode_jsonrpc_sse_stream, opt_string, parse_optional_map,
+    DEFAULT_A2A_MAX_HOPS, FLEET_INSPECT_ACTION, FLEET_RUNTIME_PATH, GAP_TRACE_EXT_URI,
+    TraceExtension, as_f64, encode_http_sse_stream, encode_jsonrpc_sse_stream, opt_string,
+    parse_optional_map, parse_optional_string_list, req_string,
 };
 
 const PREFIXES: &[&str] = &[
@@ -127,6 +132,663 @@ const DEFAULT_TASK_TTL_MS: i64 = 24 * 60 * 60 * 1_000;
 /// Optional caller-supplied branch visibility predicate filtering advertised `AgentCard` skills (`INV-05`).
 pub type BranchVisibilityPredicate =
     dyn Fn(&RequestContext, &gap_core::snapshot::BranchDescriptor) -> bool + Send + Sync;
+
+/// Coarse hardware load snapshot exposed via opt-in `T0/T1` fleet introspection (`PROF-005`..`PROF-007`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FleetHardwareLoad {
+    /// Available accelerator VRAM in megabytes.
+    pub vram_free_mb: u64,
+    /// Number of active inference/execution slots.
+    pub active_slots: u32,
+    /// Warm model identifiers (unconditionally redacted of secrets/tokens).
+    pub warm_models: Vec<String>,
+}
+
+impl FleetHardwareLoad {
+    /// Encodes a redacted JSON DOM representation.
+    #[must_use]
+    pub fn to_redacted_json_value(&self) -> JsonValue {
+        self.to_redacted_json_value_with_redactor(&Redactor::new())
+    }
+
+    /// Encodes a redacted JSON DOM representation using `redactor`.
+    #[must_use]
+    pub fn to_redacted_json_value_with_redactor(&self, redactor: &Redactor) -> JsonValue {
+        let mut obj = BTreeMap::new();
+        obj.insert(
+            "vram_free_mb".to_owned(),
+            JsonValue::Int(i64::try_from(self.vram_free_mb).unwrap_or(i64::MAX)),
+        );
+        obj.insert(
+            "active_slots".to_owned(),
+            JsonValue::Int(i64::from(self.active_slots)),
+        );
+        let warm = self
+            .warm_models
+            .iter()
+            .map(|m| JsonValue::String(redact_fleet_field(m, redactor)))
+            .collect();
+        obj.insert("warm_models".to_owned(), JsonValue::Array(warm));
+        JsonValue::Object(obj)
+    }
+
+    fn to_json_value_presanitized(&self) -> JsonValue {
+        let mut obj = BTreeMap::new();
+        obj.insert(
+            "vram_free_mb".to_owned(),
+            JsonValue::Int(i64::try_from(self.vram_free_mb).unwrap_or(i64::MAX)),
+        );
+        obj.insert(
+            "active_slots".to_owned(),
+            JsonValue::Int(i64::from(self.active_slots)),
+        );
+        let warm = self
+            .warm_models
+            .iter()
+            .map(|m| JsonValue::String(m.clone()))
+            .collect();
+        obj.insert("warm_models".to_owned(), JsonValue::Array(warm));
+        JsonValue::Object(obj)
+    }
+
+    /// Parses [`FleetHardwareLoad`] from JSON DOM.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::ValidationError`] on invalid types.
+    pub fn from_json_value(val: &JsonValue) -> GapResult<Self> {
+        let map = val.as_object().ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "hardware_load must be a JSON object",
+            )
+        })?;
+        let vram_free_mb = map
+            .get("vram_free_mb")
+            .and_then(JsonValue::as_i64)
+            .and_then(|v| u64::try_from(v).ok())
+            .ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "hardware_load.vram_free_mb must be a non-negative integer",
+                )
+            })?;
+        let active_slots = map
+            .get("active_slots")
+            .and_then(JsonValue::as_i64)
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "hardware_load.active_slots must be a non-negative integer",
+                )
+            })?;
+        let warm_models = parse_optional_string_list(map.get("warm_models"))?;
+        Ok(Self {
+            vram_free_mb,
+            active_slots,
+            warm_models,
+        })
+    }
+}
+
+/// Allowed sampling bounds returned inside Tier-2 opt-in [`FleetRuntimeDescriptor`] (`PROF-005`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SamplingBounds {
+    /// Minimum permitted sampling temperature.
+    pub min_temperature: f64,
+    /// Maximum permitted sampling temperature.
+    pub max_temperature: f64,
+    /// Hard maximum generated output tokens.
+    pub max_output_tokens: u32,
+    /// Whether deterministic seeding is supported.
+    pub supports_seed: bool,
+}
+
+impl SamplingBounds {
+    /// Encodes to JSON DOM.
+    #[must_use]
+    pub fn to_json_value(&self) -> JsonValue {
+        let mut obj = BTreeMap::new();
+        obj.insert(
+            "min_temperature".to_owned(),
+            JsonValue::Float(if self.min_temperature.is_finite() {
+                self.min_temperature
+            } else {
+                0.0
+            }),
+        );
+        obj.insert(
+            "max_temperature".to_owned(),
+            JsonValue::Float(if self.max_temperature.is_finite() {
+                self.max_temperature
+            } else {
+                0.0
+            }),
+        );
+        obj.insert(
+            "max_output_tokens".to_owned(),
+            JsonValue::Int(i64::from(self.max_output_tokens)),
+        );
+        obj.insert(
+            "supports_seed".to_owned(),
+            JsonValue::Bool(self.supports_seed),
+        );
+        JsonValue::Object(obj)
+    }
+
+    /// Parses [`SamplingBounds`] from JSON DOM.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::ValidationError`] on invalid bounds or types.
+    pub fn from_json_value(val: &JsonValue) -> GapResult<Self> {
+        let map = val.as_object().ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "sampling_bounds must be a JSON object",
+            )
+        })?;
+        let min_temperature = map.get("min_temperature").and_then(as_f64).ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "sampling_bounds.min_temperature must be a finite number",
+            )
+        })?;
+        let max_temperature = map.get("max_temperature").and_then(as_f64).ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "sampling_bounds.max_temperature must be a finite number",
+            )
+        })?;
+        if max_temperature < min_temperature {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                "sampling_bounds.max_temperature must be >= min_temperature",
+            ));
+        }
+        let max_output_tokens = map
+            .get("max_output_tokens")
+            .and_then(JsonValue::as_i64)
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "sampling_bounds.max_output_tokens must be a non-negative integer",
+                )
+            })?;
+        let supports_seed = map
+            .get("supports_seed")
+            .and_then(JsonValue::as_bool)
+            .unwrap_or(false);
+        Ok(Self {
+            min_temperature,
+            max_temperature,
+            max_output_tokens,
+            supports_seed,
+        })
+    }
+}
+
+/// Tier-2 opt-in `T0/T1` fleet runtime descriptor returned by `/a2a/v1/fleet/runtime`
+/// (`PROF-005`..`PROF-007`, `INV-09`, `INV-15`, `SEC-083`).
+///
+/// Only allowlisted runtime metadata fields are serialized; secrets, bearer tokens, API keys,
+/// DSNs, raw env vars, and system prompts are unconditionally redacted or dropped.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FleetRuntimeDescriptor {
+    /// Logical peer node identifier.
+    pub node_id: String,
+    /// Owning tenant identifier (`INV-09`; cross-tenant entries are never disclosed).
+    pub tenant_id: TenantId,
+    /// Effective trust tier (`T0` or `T1`; `T2` entries are strictly excluded, `PROF-006`).
+    pub trust_tier: TrustTier,
+    /// Runtime backend/provider label (redacted of credentials/URLs).
+    pub provider: String,
+    /// Coarse model family label (redacted of secrets/tokens).
+    pub model_family: String,
+    /// Coarse parameter class label (for example `"small"`, `"medium"`, `"large"`).
+    pub parameter_class: String,
+    /// Optional quantization format label (for example `"q4_k_m"`).
+    pub quantization: Option<String>,
+    /// Context window capacity in tokens.
+    pub context_window: u32,
+    /// Optional allowed sampling bounds.
+    pub sampling_bounds: Option<SamplingBounds>,
+    /// Current hardware load snapshot.
+    pub hardware_load: FleetHardwareLoad,
+    /// Optional free-form peer description (unconditionally redacted, and spotlighted for `T1`).
+    pub description: Option<String>,
+}
+
+impl FleetRuntimeDescriptor {
+    /// Produces a sanitized copy with all secrets/tokens redacted and `T1` descriptions
+    /// spotlighted inside `<gap:untrusted>` (`PROF-007`, `INV-15`, `SEC-083`).
+    #[must_use]
+    pub fn sanitized(&self) -> Self {
+        self.sanitized_with_redactor(&Redactor::new())
+    }
+
+    /// Produces a sanitized copy using `redactor`, idempotently wrapping `T1` descriptions
+    /// at most once in `<gap:untrusted>` (`PROF-007`, `INV-15`, `SEC-083`).
+    #[must_use]
+    pub fn sanitized_with_redactor(&self, redactor: &Redactor) -> Self {
+        let node_id = redact_fleet_field(&self.node_id, redactor);
+        let description = self.description.as_deref().map(|raw| {
+            if self.trust_tier == TrustTier::T1 {
+                let candidate = unwrap_clean_spotlight(&node_id, TrustTier::T1, raw).unwrap_or(raw);
+                let cleaned = redact_fleet_field(candidate, redactor);
+                spotlight_peer_text(&node_id, TrustTier::T1, &cleaned)
+            } else {
+                redact_fleet_field(raw, redactor)
+            }
+        });
+        Self {
+            node_id,
+            tenant_id: self.tenant_id.clone(),
+            trust_tier: self.trust_tier,
+            provider: redact_fleet_field(&self.provider, redactor),
+            model_family: redact_fleet_field(&self.model_family, redactor),
+            parameter_class: redact_fleet_field(&self.parameter_class, redactor),
+            quantization: self
+                .quantization
+                .as_deref()
+                .map(|q| redact_fleet_field(q, redactor)),
+            context_window: self.context_window,
+            sampling_bounds: self.sampling_bounds.clone(),
+            hardware_load: FleetHardwareLoad {
+                vram_free_mb: self.hardware_load.vram_free_mb,
+                active_slots: self.hardware_load.active_slots,
+                warm_models: self
+                    .hardware_load
+                    .warm_models
+                    .iter()
+                    .map(|m| redact_fleet_field(m, redactor))
+                    .collect(),
+            },
+            description,
+        }
+    }
+
+    /// Encodes strictly allowlisted, redacted fields into JSON DOM (`PROF-007`).
+    #[must_use]
+    pub fn to_redacted_json_value(&self) -> JsonValue {
+        self.to_redacted_json_value_with_redactor(&Redactor::new())
+    }
+
+    /// Encodes strictly allowlisted, redacted fields into JSON DOM using `redactor` (`PROF-007`).
+    #[must_use]
+    pub fn to_redacted_json_value_with_redactor(&self, redactor: &Redactor) -> JsonValue {
+        self.sanitized_with_redactor(redactor)
+            .to_json_value_presanitized()
+    }
+
+    fn to_json_value_presanitized(&self) -> JsonValue {
+        let mut obj = BTreeMap::new();
+        obj.insert(
+            "node_id".to_owned(),
+            JsonValue::String(self.node_id.clone()),
+        );
+        obj.insert(
+            "trust_tier".to_owned(),
+            JsonValue::String(trust_tier_str(self.trust_tier).to_owned()),
+        );
+        obj.insert(
+            "provider".to_owned(),
+            JsonValue::String(self.provider.clone()),
+        );
+        obj.insert(
+            "model_family".to_owned(),
+            JsonValue::String(self.model_family.clone()),
+        );
+        obj.insert(
+            "parameter_class".to_owned(),
+            JsonValue::String(self.parameter_class.clone()),
+        );
+        if let Some(ref q) = self.quantization {
+            obj.insert("quantization".to_owned(), JsonValue::String(q.clone()));
+        }
+        obj.insert(
+            "context_window".to_owned(),
+            JsonValue::Int(i64::from(self.context_window)),
+        );
+        if let Some(ref bounds) = self.sampling_bounds {
+            obj.insert("sampling_bounds".to_owned(), bounds.to_json_value());
+        }
+        obj.insert(
+            "hardware_load".to_owned(),
+            self.hardware_load.to_json_value_presanitized(),
+        );
+        if let Some(ref desc) = self.description {
+            obj.insert("description".to_owned(), JsonValue::String(desc.clone()));
+        }
+        JsonValue::Object(obj)
+    }
+
+    /// Parses a [`FleetRuntimeDescriptor`] scoped to `tenant_id`, ignoring any extra secret keys
+    /// and unconditionally redacting values (`PROF-007`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::ValidationError`] if required allowlisted fields are missing or malformed.
+    pub fn from_json_value(val: &JsonValue, tenant_id: TenantId) -> GapResult<Self> {
+        let map = val.as_object().ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "FleetRuntimeDescriptor must be a JSON object",
+            )
+        })?;
+        let trust_tier = match req_string(map, "trust_tier")?.as_str() {
+            "T0" => TrustTier::T0,
+            "T1" => TrustTier::T1,
+            "T2" => TrustTier::T2,
+            other => {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("invalid FleetRuntimeDescriptor.trust_tier `{other}`"),
+                ));
+            }
+        };
+        let context_window = map
+            .get("context_window")
+            .and_then(JsonValue::as_i64)
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "FleetRuntimeDescriptor.context_window must be a non-negative integer",
+                )
+            })?;
+        let sampling_bounds = match map.get("sampling_bounds") {
+            None | Some(JsonValue::Null) => None,
+            Some(sb) => Some(SamplingBounds::from_json_value(sb)?),
+        };
+        let hardware_load = match map.get("hardware_load") {
+            Some(hl) => FleetHardwareLoad::from_json_value(hl)?,
+            None => FleetHardwareLoad::default(),
+        };
+        let desc = Self {
+            node_id: req_string(map, "node_id")?,
+            tenant_id,
+            trust_tier,
+            provider: req_string(map, "provider")?,
+            model_family: req_string(map, "model_family")?,
+            parameter_class: req_string(map, "parameter_class")?,
+            quantization: opt_string(map.get("quantization"))?,
+            context_window,
+            sampling_bounds,
+            hardware_load,
+            description: opt_string(map.get("description"))?,
+        };
+        Ok(desc.sanitized())
+    }
+}
+
+/// Deterministic Cedar authorization hook for `/a2a/v1/fleet/runtime` (`PROF-006`, `INV-04`).
+pub trait FleetAuthorizer: Send + Sync + std::fmt::Debug {
+    /// Returns `Ok(true)` iff `ctx.principal` is authorized to execute `action`
+    /// (`inspect_fleet_runtime`) on `target_tenant`.
+    fn authorize_inspect_fleet_runtime(
+        &self,
+        ctx: &RequestContext,
+        target_tenant: &TenantId,
+        action: &str,
+    ) -> GapResult<bool>;
+}
+
+/// Data provider returning tenant-scoped [`FleetRuntimeDescriptor`] entries (`PROF-006`, `INV-09`).
+pub trait FleetRuntimeProvider: Send + Sync + std::fmt::Debug {
+    /// Collects runtime descriptors visible to `ctx.tenant_scope()`.
+    fn collect_fleet_runtimes<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+    ) -> BoxFuture<'a, GapResult<Vec<FleetRuntimeDescriptor>>>;
+}
+
+/// Opt-in policy bundle governing `/a2a/v1/fleet/runtime` (`PROF-001`, `PROF-005`..`PROF-008`).
+#[derive(Debug, Clone)]
+pub struct FleetIntrospectionPolicy {
+    /// `[a2a]` section config (disabled by default: `lite` + `enabled = false`).
+    pub config: A2aSectionConfig,
+    /// Mandatory Cedar authorizer callback (`None` fails closed with `403 GAP_FORBIDDEN`).
+    pub authorizer: Option<Arc<dyn FleetAuthorizer>>,
+    /// Tenant-scoped fleet descriptor provider (`None` returns an empty list once authorized).
+    pub provider: Option<Arc<dyn FleetRuntimeProvider>>,
+    /// Optional shared secret redactor (`None` falls back to [`A2aFacade`]'s shared redactor).
+    pub redactor: Option<Arc<Redactor>>,
+}
+
+impl Default for FleetIntrospectionPolicy {
+    fn default() -> Self {
+        Self::disabled()
+    }
+}
+
+impl FleetIntrospectionPolicy {
+    /// Fail-closed default policy with fleet introspection disabled (`PROF-002`, `PROF-005`).
+    #[must_use]
+    pub fn disabled() -> Self {
+        Self {
+            config: A2aSectionConfig::default(),
+            authorizer: None,
+            provider: None,
+            redactor: None,
+        }
+    }
+
+    /// Constructs an opt-in fleet introspection policy backed by `authorizer` and `provider`.
+    #[must_use]
+    pub fn new(
+        config: A2aSectionConfig,
+        authorizer: Arc<dyn FleetAuthorizer>,
+        provider: Arc<dyn FleetRuntimeProvider>,
+    ) -> Self {
+        Self {
+            config,
+            authorizer: Some(authorizer),
+            provider: Some(provider),
+            redactor: None,
+        }
+    }
+
+    /// Attaches a shared secret [`Redactor`] used when sanitizing fleet descriptors (`PROF-007`, `INV-15`).
+    #[must_use]
+    pub fn with_redactor(mut self, redactor: Arc<Redactor>) -> Self {
+        self.redactor = Some(redactor);
+        self
+    }
+
+    /// Returns `true` iff both `runtime_profile == Enterprise` and `fleet_introspection.enabled` (`PROF-001`, `PROF-005`).
+    #[must_use]
+    pub const fn is_enabled(&self) -> bool {
+        self.config.effective_fleet_introspection_enabled()
+    }
+}
+
+fn spotlight_delimiters(source_node: &str, trust: TrustTier) -> (String, &'static str) {
+    let safe_source: String = source_node
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        .take(64)
+        .collect();
+    let source = if safe_source.is_empty() {
+        "peer"
+    } else {
+        safe_source.as_str()
+    };
+    let open = format!(
+        "<gap:untrusted source=\"{source}\" trust=\"{}\">\n",
+        trust_tier_str(trust)
+    );
+    (open, "\n</gap:untrusted>")
+}
+
+fn unwrap_clean_spotlight<'a>(
+    source_node: &str,
+    trust: TrustTier,
+    text: &'a str,
+) -> Option<&'a str> {
+    let (open, close) = spotlight_delimiters(source_node, trust);
+    let inner = text.strip_prefix(&open)?.strip_suffix(close)?;
+    let lower = inner.to_ascii_lowercase();
+    if lower.contains("<gap:untrusted") || lower.contains("</gap:untrusted") {
+        return None;
+    }
+    Some(inner)
+}
+
+/// Neutralizes spoofed `<gap:untrusted>` / `</gap:untrusted>` tags (case-insensitive) and wraps
+/// `text` with `<gap:untrusted source="..." trust="...">` (`PROF-007`, `SEC-083`).
+#[must_use]
+pub fn spotlight_peer_text(source_node: &str, trust: TrustTier, text: &str) -> String {
+    let (open, close) = spotlight_delimiters(source_node, trust);
+    let neutralized = neutralize_untrusted_tags(text);
+    format!("{open}{neutralized}{close}")
+}
+
+fn neutralize_untrusted_tags(input: &str) -> String {
+    let lower = input.to_ascii_lowercase();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    let open = "<gap:untrusted";
+    let close = "</gap:untrusted";
+    while i < input.len() {
+        let rest_lower = &lower[i..];
+        if rest_lower.starts_with(open) {
+            out.push_str("[gap:untrusted");
+            i += open.len();
+        } else if rest_lower.starts_with(close) {
+            out.push_str("[/gap:untrusted");
+            i += close.len();
+        } else if let Some(ch) = input[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+pub(crate) fn redact_fleet_field(raw: &str, redactor: &Redactor) -> String {
+    let mut cleaned = redactor.redact_text(raw);
+    let lower = cleaned.to_ascii_lowercase();
+    if lower.contains("system prompt")
+        || lower.contains("system_prompt")
+        || lower.contains("developer prompt")
+    {
+        return "***".to_owned();
+    }
+    if cleaned.contains('\0') {
+        cleaned.retain(|c| c != '\0');
+    }
+    neutralize_untrusted_tags(&cleaned)
+}
+
+const fn trust_tier_str(tier: TrustTier) -> &'static str {
+    match tier {
+        TrustTier::T0 => "T0",
+        TrustTier::T1 => "T1",
+        TrustTier::T2 => "T2",
+    }
+}
+
+fn parse_trust_tier_attr(raw: &str) -> Option<TrustTier> {
+    match raw.trim() {
+        "T0" | "t0" => Some(TrustTier::T0),
+        "T1" | "t1" => Some(TrustTier::T1),
+        "T2" | "t2" => Some(TrustTier::T2),
+        _ => None,
+    }
+}
+
+/// Checks server-stamped transport provenance on `ctx.principal` (`PROF-005`, `FED-008`, `OPS-056`).
+///
+/// Raw client HTTP headers (for example `x-mtls-verified`) are NEVER trusted.
+#[must_use]
+pub fn is_authenticated_mtls_or_ipc(ctx: &RequestContext) -> bool {
+    let Some(origin) = ctx.principal.transport_origin() else {
+        return false;
+    };
+    if origin.is_local_ipc() {
+        return true;
+    }
+    if matches!(
+        origin,
+        TransportOrigin::OfflineLanPqc | TransportOrigin::HttpServer | TransportOrigin::GrpcServer
+    ) {
+        return matches!(
+            ctx.principal.attrs.get(ATTR_TRANSPORT_FINGERPRINT),
+            Some(AttrValue::Text(fp)) if !fp.trim().is_empty()
+        );
+    }
+    false
+}
+
+/// Validates a caller's optional `trust_tier` / `caller_trust_tier` principal attribute (`PROF-006`).
+fn check_caller_trust_tier(ctx: &RequestContext, max_tier: TrustTier) -> GapResult<()> {
+    for key in ["trust_tier", "caller_trust_tier"] {
+        if let Some(attr) = ctx.principal.attrs.get(key) {
+            let parsed = match attr {
+                AttrValue::Text(s) => parse_trust_tier_attr(s),
+                _ => None,
+            };
+            let Some(tier) = parsed else {
+                return Err(GapError::new(
+                    ErrorCode::Forbidden,
+                    format!("invalid caller `{key}` attribute; denying fleet introspection"),
+                ));
+            };
+            if tier == TrustTier::T2 || tier > max_tier {
+                return Err(GapError::new(
+                    ErrorCode::Forbidden,
+                    format!(
+                        "caller trust tier {} exceeds fleet introspection ceiling {} (PROF-006)",
+                        trust_tier_str(tier),
+                        trust_tier_str(max_tier)
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn parse_trace_from_headers(headers: &[(String, String)]) -> GapResult<Option<TraceExtension>> {
+    let hop = headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("x-gap-hop"))
+        .map(|(_, v)| v.trim());
+    let path = headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("x-gap-trace-path"))
+        .map(|(_, v)| v.trim());
+    if hop.is_none() && path.is_none() {
+        return Ok(None);
+    }
+    let parsed_hop = match hop {
+        Some(raw) => raw.parse::<u8>().map_err(|_| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "x-gap-hop header must be an integer in 0..=255",
+            )
+        })?,
+        None => 0,
+    };
+    let parsed_path = path
+        .map(|raw| {
+            raw.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(Some(TraceExtension {
+        hop: parsed_hop,
+        path: parsed_path,
+    }))
+}
 
 #[derive(Debug, Clone)]
 struct StoredTask {
@@ -596,7 +1258,7 @@ impl Default for A2aFacadeConfig {
     }
 }
 
-/// Inbound `A2A v1.0` [`HttpModule`] facade (`CMP-020`, `CMP-021`, `INV-20`).
+/// Inbound `A2A v1.0` [`HttpModule`] facade (`CMP-020`, `CMP-021`, `INV-20`, `PROF-001`..`PROF-008`).
 pub struct A2aFacade<B, D> {
     config: A2aFacadeConfig,
     backend: Arc<B>,
@@ -604,6 +1266,9 @@ pub struct A2aFacade<B, D> {
     clock: Arc<dyn Clock>,
     resolve_seq: AtomicU64,
     branch_visibility: Option<Arc<BranchVisibilityPredicate>>,
+    runtime_profile: Option<RuntimeProfile>,
+    fleet_policy: FleetIntrospectionPolicy,
+    redactor: Arc<Redactor>,
 }
 
 impl<B: std::fmt::Debug, D: std::fmt::Debug> std::fmt::Debug for A2aFacade<B, D> {
@@ -613,6 +1278,11 @@ impl<B: std::fmt::Debug, D: std::fmt::Debug> std::fmt::Debug for A2aFacade<B, D>
             .field("backend", &self.backend)
             .field("discovery", &self.discovery)
             .field("has_branch_visibility", &self.branch_visibility.is_some())
+            .field("has_runtime_profile", &self.runtime_profile.is_some())
+            .field(
+                "fleet_introspection_enabled",
+                &self.fleet_policy.is_enabled(),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -637,6 +1307,9 @@ where
             clock,
             resolve_seq: AtomicU64::new(1),
             branch_visibility: None,
+            runtime_profile: None,
+            fleet_policy: FleetIntrospectionPolicy::disabled(),
+            redactor: Arc::new(Redactor::new()),
         }
     }
 
@@ -647,21 +1320,155 @@ where
         self
     }
 
+    /// Attaches a public, fingerprint-free [`RuntimeProfile`] pinned to this facade snapshot (`PROF-002`..`PROF-004`).
+    #[must_use]
+    pub fn with_runtime_profile(mut self, profile: RuntimeProfile) -> Self {
+        self.runtime_profile = Some(profile);
+        self
+    }
+
+    /// Attaches an opt-in Tier-2 [`FleetIntrospectionPolicy`] gating `/a2a/v1/fleet/runtime` (`PROF-005`..`PROF-008`).
+    #[must_use]
+    pub fn with_fleet_introspection(mut self, policy: FleetIntrospectionPolicy) -> Self {
+        self.fleet_policy = policy;
+        self
+    }
+
+    /// Attaches a shared secret [`Redactor`] used for `AgentCard` sanitization and fleet runtime
+    /// introspection (`PROF-002`, `PROF-007`, `INV-15`).
+    #[must_use]
+    pub fn with_redactor(mut self, redactor: Arc<Redactor>) -> Self {
+        self.redactor = redactor;
+        self
+    }
+
     async fn serve_agent_card(&self, ctx: &RequestContext) -> GapResult<HttpExchangeResponse> {
         let signing = self
             .config
             .card_signing
             .as_ref()
             .map(|(kid, sk)| (kid.as_str(), sk));
-        let card = build_agent_card_with_filter(&ctx.snapshot, &self.config.card, signing, |b| {
-            self.branch_visibility
-                .as_ref()
-                .is_none_or(|pred| pred(ctx, b))
-        })?;
+        let card = build_agent_card_with_profile_and_redactor(
+            &ctx.snapshot,
+            &self.config.card,
+            self.runtime_profile.as_ref(),
+            &self.fleet_policy.config,
+            signing,
+            None,
+            &self.redactor,
+            |b| {
+                self.branch_visibility
+                    .as_ref()
+                    .is_none_or(|pred| pred(ctx, b))
+            },
+        )?;
         Ok(json_response(
             200,
             A2A_CONTENT_TYPE,
             card.to_json_string().into_bytes(),
+        ))
+    }
+
+    async fn handle_fleet_runtime(
+        &self,
+        ctx: &RequestContext,
+        req: &HttpExchangeRequest,
+    ) -> GapResult<HttpExchangeResponse> {
+        if !self.fleet_policy.is_enabled() {
+            return Ok(fleet_disabled_response());
+        }
+        Self::validate_a2a_headers(req)?;
+        if !req.method.eq_ignore_ascii_case("GET") {
+            return Ok(method_not_allowed(&["GET"]));
+        }
+        if let Err(err) = self.fleet_policy.config.validate() {
+            return Ok(a2a_http_error_response(&GapError::new(
+                ErrorCode::Forbidden,
+                format!("fleet introspection policy rejected: {err}"),
+            )));
+        }
+        let max_tier = self.fleet_policy.config.fleet_introspection.max_trust_tier;
+        if max_tier == TrustTier::T2 {
+            return Ok(a2a_http_error_response(&GapError::new(
+                ErrorCode::Forbidden,
+                "fleet introspection max_trust_tier must never be T2 (PROF-006)",
+            )));
+        }
+        let hdr_trace = parse_trace_from_headers(&req.headers)?;
+        let trace = self.advance_trace(ctx, hdr_trace)?;
+        if self
+            .fleet_policy
+            .config
+            .fleet_introspection
+            .require_mtls_or_ipc
+            && !is_authenticated_mtls_or_ipc(ctx)
+        {
+            return Ok(a2a_http_error_response(&GapError::new(
+                ErrorCode::Forbidden,
+                "fleet introspection requires verified mTLS or local IPC transport (PROF-005)",
+            )));
+        }
+        if let Err(err) = check_caller_trust_tier(ctx, max_tier) {
+            return Ok(a2a_http_error_response(&err));
+        }
+        let Some(ref authorizer) = self.fleet_policy.authorizer else {
+            return Ok(a2a_http_error_response(&GapError::new(
+                ErrorCode::Forbidden,
+                "fleet introspection authorizer is not configured (fail-closed, INV-04)",
+            )));
+        };
+        let tenant_scope = ctx.tenant_scope();
+        let target_tenant = tenant_scope.tenant();
+        let allowed =
+            authorizer.authorize_inspect_fleet_runtime(ctx, target_tenant, FLEET_INSPECT_ACTION)?;
+        if !allowed {
+            return Ok(a2a_http_error_response(&GapError::new(
+                ErrorCode::Forbidden,
+                "caller is denied inspect_fleet_runtime (PROF-006, INV-04)",
+            )));
+        }
+        let raw_entries = match self.fleet_policy.provider {
+            Some(ref provider) => provider.collect_fleet_runtimes(ctx).await?,
+            None => Vec::new(),
+        };
+        let redactor = self
+            .fleet_policy
+            .redactor
+            .as_deref()
+            .unwrap_or(&self.redactor);
+        let max_entries = self.fleet_policy.config.fleet_introspection.max_entries;
+        let mut visible: Vec<FleetRuntimeDescriptor> = raw_entries
+            .into_iter()
+            .filter(|entry| &entry.tenant_id == target_tenant)
+            .filter(|entry| entry.trust_tier != TrustTier::T2 && entry.trust_tier <= max_tier)
+            .map(|entry| entry.sanitized_with_redactor(redactor))
+            .collect();
+        visible.sort_by(|a, b| a.node_id.cmp(&b.node_id));
+        visible.truncate(max_entries);
+
+        let mut body = BTreeMap::new();
+        body.insert(
+            "maxTrustTier".to_owned(),
+            JsonValue::String(trust_tier_str(max_tier).to_owned()),
+        );
+        body.insert("hopCount".to_owned(), JsonValue::Int(i64::from(trace.hop)));
+        body.insert(
+            "tracePath".to_owned(),
+            JsonValue::Array(trace.path.into_iter().map(JsonValue::String).collect()),
+        );
+        body.insert(
+            "runtimes".to_owned(),
+            JsonValue::Array(
+                visible
+                    .iter()
+                    .map(FleetRuntimeDescriptor::to_json_value_presanitized)
+                    .collect(),
+            ),
+        );
+        Ok(json_response(
+            200,
+            A2A_CONTENT_TYPE,
+            JsonValue::Object(body).to_jcs_string().into_bytes(),
         ))
     }
 
@@ -882,6 +1689,9 @@ where
 
         if method == "GET" && path == "/.well-known/agent-card.json" {
             return self.serve_agent_card(ctx).await;
+        }
+        if path == FLEET_RUNTIME_PATH {
+            return self.handle_fleet_runtime(ctx, &req).await;
         }
         Self::validate_a2a_headers(&req)?;
         if req.body.len() > self.config.max_request_bytes {
@@ -1379,6 +2189,44 @@ fn method_not_allowed(allowed: &[&str]) -> HttpExchangeResponse {
         ],
         body: b"{}".to_vec(),
     }
+}
+
+fn fleet_disabled_response() -> HttpExchangeResponse {
+    let mut info = BTreeMap::new();
+    info.insert(
+        "@type".to_owned(),
+        JsonValue::String("type.googleapis.com/google.rpc.ErrorInfo".to_owned()),
+    );
+    info.insert(
+        "reason".to_owned(),
+        JsonValue::String(ErrorCode::UnsupportedFeature.to_string()),
+    );
+    info.insert(
+        "domain".to_owned(),
+        JsonValue::String("gap-protocol.org".to_owned()),
+    );
+    let mut body = BTreeMap::new();
+    body.insert("code".to_owned(), JsonValue::Int(5));
+    body.insert(
+        "status".to_owned(),
+        JsonValue::String("NOT_FOUND".to_owned()),
+    );
+    body.insert(
+        "message".to_owned(),
+        JsonValue::String(
+            "fleet runtime introspection is disabled (requires enterprise profile and opt-in)"
+                .to_owned(),
+        ),
+    );
+    body.insert(
+        "details".to_owned(),
+        JsonValue::Array(vec![JsonValue::Object(info)]),
+    );
+    json_response(
+        404,
+        A2A_CONTENT_TYPE,
+        JsonValue::Object(body).to_jcs_string().into_bytes(),
+    )
 }
 
 /// Maps [`GapError`] into `google.rpc.Status` + `google.rpc.ErrorInfo` HTTP+JSON error (`Q-15`).

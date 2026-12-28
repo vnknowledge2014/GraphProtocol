@@ -3917,3 +3917,261 @@ acceptance = [
   "python3 tools/check_egress.py",
   "python3 tools/check_refs.py",
 ]
+
+[[wp]]
+id = "WP-M22-01"
+title = "M22 Foundation: dep/license spike, ADR-060..064, specs 21-23, gap-core types & stub adapters"
+milestone = "M22"
+role = "coder"
+size = "M"
+depends_on = ["WP-M21-07"]
+owns = [
+  "Cargo.toml",
+  "Cargo.lock",
+  "docs/evidence/crate-versions.md",
+  "docs/01-DECISIONS.md",
+  "spec/21-agent-profiles.md",
+  "spec/22-knowledge-graph.md",
+  "spec/23-media-artifacts.md",
+  "spec/05-ingestion.md",
+  "spec/09-compat.md",
+  "spec/12-pipeline.md",
+  "work/work-packages.toml",
+  "work/status.toml",
+  "tools/layers.toml",
+  "tools/check_refs.py",
+  "tools/wp.py",
+  "tools/test_check_layers.py",
+  "crates/gap-core/src/lib.rs",
+  "crates/gap-core/src/artifact.rs",
+  "crates/gap-core/src/config.rs",
+  "crates/gap-core/src/config/branches.rs",
+  "crates/gap-core/src/config/branches_m22.rs",
+  "crates/gap-core/src/config/branches_v12.rs",
+  "docs/config.schema.json",
+  "adapters/gap-ngc-lsp/Cargo.toml",
+  "adapters/gap-ngc-lsp/src/lib.rs",
+  "adapters/gap-ngc-docs/Cargo.toml",
+  "adapters/gap-ngc-docs/src/lib.rs",
+  "adapters/gap-ngc-media/Cargo.toml",
+  "adapters/gap-ngc-media/src/lib.rs",
+]
+spec_refs = ["ADR-060", "ADR-061", "ADR-062", "ADR-063", "ADR-064", "PROF-001", "PROF-002", "KGR-001", "KGR-002", "LSP-001", "DOC-001", "MED-001", "MED-002", "MED-004", "MED-005", "MED-006"]
+deliverables = [
+  "Verified SPDX-compliant Tree-sitter 0.27 core/extended grammar and Office/PDF crate pins",
+  "ADR-060..064, normative specs 21-23, cross-references in specs 05/09/12, and WP-M22-01..10",
+  "gap-core BranchProtocol::{Lsp,Docs,Media}, [a2a], RetrievalMode, ArtifactRef, and L4 stub crates",
+]
+acceptance = [
+  "cargo metadata --offline --locked --format-version 1 >/dev/null",
+  "cargo deny check advisories bans licenses sources",
+  "cargo check --offline -p gap-core -p gap-ngc-lsp -p gap-ngc-docs -p gap-ngc-media",
+  "python3 tools/check_layers.py",
+  "python3 tools/wp.py validate",
+  "python3 tools/check_refs.py",
+]
+
+[[wp]]
+id = "WP-M22-02"
+title = "A2A dual-tier runtime profiles & opt-in T0/T1 fleet introspection"
+milestone = "M22"
+role = "coder"
+size = "M"
+depends_on = ["WP-M22-01"]
+owns = [
+  "adapters/gap-a2a/src/**",
+  "adapters/gap-a2a/tests/**",
+]
+spec_refs = ["ADR-060", "PROF-001", "PROF-002", "PROF-003", "PROF-004", "PROF-005", "PROF-006", "PROF-007", "PROF-008", "INV-04", "INV-09", "INV-15", "INV-20"]
+deliverables = [
+  "Lite/Enterprise runtime profile enforcement in AgentCard generation and A2aFacade",
+  "Opt-in T0/T1 mTLS/IPC-gated fleet introspection with Cedar/tenant isolation and redaction",
+]
+acceptance = [
+  "cargo test --offline -p gap-a2a",
+  "cargo clippy --offline -p gap-a2a --all-targets -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M22-03"
+title = "Tree-sitter 0.27 multi-language AST, BLAKE3 symbol delta & vectorless hierarchical index"
+milestone = "M22"
+role = "coder"
+size = "L"
+depends_on = ["WP-M22-01"]
+owns = [
+  "adapters/gap-ngc-code/Cargo.toml",
+  "adapters/gap-ngc-code/src/**",
+  "adapters/gap-ngc-code/tests/**",
+]
+spec_refs = ["ADR-061", "KGR-001", "KGR-002", "KGR-003", "KGR-004", "KGR-005", "KGR-006", "KGR-007", "KGR-008", "KGR-009", "KGR-010", "KGR-011", "KGR-012"]
+deliverables = [
+  "lang-core and opt-in lang-extended Tree-sitter 0.27 AST extractors plus config/doc parsers",
+  "BLAKE3 symbol-level delta hashing, vectorless hierarchical summaries, and symlink confinement",
+]
+acceptance = [
+  "cargo test --offline -p gap-ngc-code",
+  "cargo clippy --offline -p gap-ngc-code --all-targets -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M22-04"
+title = "gap-ngc-lsp lazy sandboxed LSP bridge & guarded symbolic refactoring"
+milestone = "M22"
+role = "coder"
+size = "M"
+depends_on = ["WP-M22-01"]
+owns = [
+  "adapters/gap-ngc-lsp/Cargo.toml",
+  "adapters/gap-ngc-lsp/src/**",
+  "adapters/gap-ngc-lsp/tests/**",
+]
+spec_refs = ["ADR-062", "LSP-001", "LSP-002", "LSP-003", "LSP-004", "LSP-005", "LSP-006", "LSP-007", "LSP-008"]
+deliverables = [
+  "Lazy per-language pinned LSP subprocess manager with idle reaping and bounded JSON-RPC framing",
+  "Read-only semantic queries plus dry-run guarded refactoring gated by ApprovalProof",
+]
+acceptance = [
+  "cargo test --offline -p gap-ngc-lsp",
+  "cargo clippy --offline -p gap-ngc-lsp --all-targets -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M22-05"
+title = "gap-ngc-docs universal vectorless docs, Obsidian, 2-tier PDF & 2-tier Office adapter"
+milestone = "M22"
+role = "coder"
+size = "L"
+depends_on = ["WP-M22-01"]
+owns = [
+  "adapters/gap-ngc-docs/Cargo.toml",
+  "adapters/gap-ngc-docs/src/**",
+  "adapters/gap-ngc-docs/tests/**",
+]
+spec_refs = ["ADR-063", "DOC-001", "DOC-002", "DOC-003", "DOC-004", "DOC-005", "DOC-006", "DOC-007", "DOC-008", "DOC-009", "DOC-010", "DOC-011", "DOC-012"]
+deliverables = [
+  "Obsidian frontmatter/tag/wikilink/embed extractor with denied_globs/denied_tags omission",
+  "Pure-Rust Tier-1 PDF/DOCX/XLSX/PPTX extraction with zip-bomb/XXE defense and opt-in Tier-2 hooks",
+]
+acceptance = [
+  "cargo test --offline -p gap-ngc-docs",
+  "cargo clippy --offline -p gap-ngc-docs --all-targets -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M22-06"
+title = "gap-ngc-media ArtifactRef timeline graph, resumable jobs & Cedar cost-cap"
+milestone = "M22"
+role = "coder"
+size = "M"
+depends_on = ["WP-M22-01"]
+owns = [
+  "adapters/gap-ngc-media/Cargo.toml",
+  "adapters/gap-ngc-media/src/**",
+  "adapters/gap-ngc-media/tests/**",
+]
+spec_refs = ["ADR-064", "MED-001", "MED-002", "MED-003", "MED-004", "MED-005", "MED-006", "MED-007", "MED-008"]
+deliverables = [
+  "Deterministic timeline DAG, MediaProgressCheckpoint resumability, and CostBudgetCap enforcement",
+  "Fixed-argv non-shell wrappers for optional ffmpeg/ffprobe/remotion binaries",
+]
+acceptance = [
+  "cargo test --offline -p gap-ngc-media",
+  "cargo clippy --offline -p gap-ngc-media --all-targets -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M22-07"
+title = "gap-store & gap-exec vectorless hierarchy storage, ArtifactRef TTL & cost-cap execution"
+milestone = "M22"
+role = "coder"
+size = "M"
+depends_on = ["WP-M22-01"]
+owns = [
+  "crates/gap-store/src/**",
+  "crates/gap-store/tests/**",
+  "crates/gap-exec/src/**",
+  "crates/gap-exec/tests/**",
+]
+spec_refs = ["ADR-061", "ADR-064", "KGR-003", "KGR-009", "MED-003", "MED-004", "MED-005", "INV-09", "INV-12"]
+deliverables = [
+  "Tenant-scoped ArtifactRef TTL/digest metadata persistence and BLAKE3 delta helpers in gap-store",
+  "Resumable checkpoint streaming and CostBudgetCap gating inside gap-exec",
+]
+acceptance = [
+  "cargo test --offline -p gap-store -p gap-exec",
+  "cargo clippy --offline -p gap-store -p gap-exec --all-targets -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M22-08"
+title = "gap-server & gap-cli wiring for lsp, docs, media, [a2a] profiles & doctor checks"
+milestone = "M22"
+role = "coder"
+size = "M"
+depends_on = ["WP-M22-02", "WP-M22-03", "WP-M22-04", "WP-M22-05", "WP-M22-06", "WP-M22-07"]
+owns = [
+  "crates/gap-server/Cargo.toml",
+  "crates/gap-server/src/**",
+  "crates/gap-server/tests/**",
+  "crates/gap-cli/Cargo.toml",
+  "crates/gap-cli/src/**",
+  "crates/gap-cli/tests/**",
+]
+spec_refs = ["ADR-060", "ADR-061", "ADR-062", "ADR-063", "ADR-064", "PROF-001", "PROF-005", "LSP-001", "DOC-001", "MED-006"]
+deliverables = [
+  "Runtime assembly for BranchProtocol::{Lsp,Docs,Media} and [a2a] profile wiring in gap-server",
+  "gap doctor diagnostics for lsp/docs/media branches and [a2a] fleet introspection posture",
+]
+acceptance = [
+  "cargo test --offline -p gap-server -p gap-cli",
+  "cargo clippy --offline -p gap-server -p gap-cli --all-targets -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M22-09"
+title = "M22 adversarial security, zip-bomb/symlink/sandbox & spec_trace verification"
+milestone = "M22"
+role = "tester"
+size = "M"
+depends_on = ["WP-M22-08"]
+owns = [
+  "docs/gates/M22.md",
+  "conformance/**",
+]
+spec_refs = ["ADR-060", "ADR-061", "ADR-062", "ADR-063", "ADR-064", "PROF-006", "KGR-008", "LSP-004", "DOC-007", "DOC-008", "MED-002", "MED-005"]
+deliverables = [
+  "End-to-end adversarial matrix and docs/gates/M22.md verification report",
+]
+acceptance = [
+  "python3 tools/spec_trace.py --strict",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+  "python3 tools/check_refs.py",
+]
+
+[[wp]]
+id = "WP-M22-10"
+title = "GAP v2.1.0 workspace version bump, docs, traceability, handoff & release gate"
+milestone = "M22"
+role = "reviewer"
+size = "M"
+depends_on = ["WP-M22-09"]
+owns = [
+  "docs/traceability.md",
+  "README.md",
+  "README.vi.md",
+  "CHANGELOG.md",
+  "work/status.toml",
+  "work/handoffs/**",
+]
+spec_refs = ["ADR-060", "ADR-061", "ADR-062", "ADR-063", "ADR-064", "ADR-021"]
+deliverables = [
+  "Workspace version bump to 2.1.0, regenerated traceability, changelog, M22 handoff, and clean CI",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+  "python3 tools/check_refs.py",
+]

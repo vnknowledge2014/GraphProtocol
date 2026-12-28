@@ -1,0 +1,21 @@
+{
+  "schema_version": "gapbench-m22/v1",
+  "public_notes_count": 20,
+  "private_files_count": 5,
+  "visible_document_count": 21,
+  "full_index_ms": 5.595357,
+  "incremental_reindex_latency": {
+    "samples": 21,
+    "p50_ms": 2.1961060000000003,
+    "p95_ms": 2.59056,
+    "p99_ms": 2.724729,
+    "max_ms": 2.724729
+  },
+  "outline_leaks": 0,
+  "search_leaks": 0,
+  "backlink_leaks": 0,
+  "task_leaks": 0,
+  "canvas_leaks": 0,
+  "total_leaks": 0,
+  "passed": true
+}

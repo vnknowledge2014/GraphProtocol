@@ -1,0 +1,82 @@
+# AI Film Pipeline — End-to-End GAP-QL Operations (`ADR-064`, `MED-001`..`MED-008`)
+#
+# Flow:
+#   script -> storyboard -> OmniMusic/TTS audio -> ComfyUI/Veo peer clip gen
+#   -> ArtifactRef verify & ffprobe -> OTIO v1 export/import -> dryRun cost estimate
+#   -> approved resumable FFmpeg/Remotion render -> keyframe review loop.
+
+# ---------------------------------------------------------------------------
+# Stage 1: Inspect Project & Storyboard (spotlighted untrusted text, MED-008)
+# ---------------------------------------------------------------------------
+query InspectProject($projectId: ID!) {
+  media_project(projectId: $projectId)
+}
+
+# ---------------------------------------------------------------------------
+# Stage 2: Verify Upstream Audio (OmniMusic/TTS) & Video (ComfyUI/Veo) Artifacts
+#   - Rejects inline data: URIs (MED-002)
+#   - Verifies BLAKE3 digest, exact byte size, workspace containment & magic bytes (MED-001)
+# ---------------------------------------------------------------------------
+query VerifyGeneratedAssets($audioRef: JSON!, $videoRef: JSON!) {
+  audioCheck: media_verify_artifact(artifactRef: $audioRef)
+  videoCheck: media_verify_artifact(artifactRef: $videoRef)
+  probedVideo: media_probe(artifactRef: $videoRef)
+}
+
+# ---------------------------------------------------------------------------
+# Stage 3: Export / Import Lossless OpenTimelineIO (OTIO v1) Composition
+# ---------------------------------------------------------------------------
+query ExportTimeline($projectId: ID!) {
+  media_export_otio(projectId: $projectId)
+}
+
+mutation ImportTimeline($otioJson: JSON!) {
+  media_import_otio(otioJson: $otioJson)
+}
+
+# ---------------------------------------------------------------------------
+# Stage 4: Pre-flight Cost Estimate & Dry Run (zero subprocesses, MED-005)
+# ---------------------------------------------------------------------------
+query EstimateRenderCost($projectId: ID!, $format: String, $engine: String) {
+  media_estimate_cost(projectId: $projectId, format: $format, engine: $engine)
+}
+
+mutation DryRunRender($projectId: ID!, $format: String!) {
+  media_render_timeline(
+    projectId: $projectId
+    format: $format
+    engine: "ffmpeg"
+    dryRun: true
+  )
+}
+
+# ---------------------------------------------------------------------------
+# Stage 5: Approval-Gated & Resumable Timeline Render (MED-004, MED-005, MED-007)
+#   - Fails closed with GAP_BUDGET_EXCEEDED if > max_cost_micros
+#   - Fails closed with GAP_APPROVAL_REQUIRED if > require_approval_above_micros
+#     without an Ed25519 ApprovalProof bound to
+#     (tenant_id, project_id, timeline_hash, estimated_cost_micros)
+#   - Skips already-completed verified scenes on resumeCheckpoint
+# ---------------------------------------------------------------------------
+mutation RenderFilm(
+  $projectId: ID!
+  $format: String!
+  $approvalProof: JSON
+  $resumeCheckpoint: JSON
+) {
+  media_render_timeline(
+    projectId: $projectId
+    format: $format
+    engine: "ffmpeg"
+    dryRun: false
+    approvalProof: $approvalProof
+    resumeCheckpoint: $resumeCheckpoint
+  )
+}
+
+# ---------------------------------------------------------------------------
+# Stage 6: Keyframe Review Loop (extract bounded PNG frames for human/agent QC)
+# ---------------------------------------------------------------------------
+query ReviewKeyframes($renderedRef: JSON!, $timestampsMs: [Int!]!) {
+  media_extract_frames(artifactRef: $renderedRef, timestampsMs: $timestampsMs)
+}

@@ -6,20 +6,62 @@ rust-version.workspace = true
 license.workspace = true
 description = "Code and documentation AST graph Native Graph Connector adapter (L4)."
 
+[features]
+default = ["lang-core"]
+lang-core = [
+    "dep:tree-sitter",
+    "dep:tree-sitter-c",
+    "dep:tree-sitter-cpp",
+    "dep:tree-sitter-go",
+    "dep:tree-sitter-java",
+    "dep:tree-sitter-javascript",
+    "dep:tree-sitter-python",
+    "dep:tree-sitter-rust",
+    "dep:tree-sitter-typescript",
+]
+lang-extended = [
+    "dep:tree-sitter",
+    "dep:tree-sitter-bash",
+    "dep:tree-sitter-c-sharp",
+    "dep:tree-sitter-css",
+    "dep:tree-sitter-html",
+    "dep:tree-sitter-php",
+    "dep:tree-sitter-ruby",
+]
+
 [dependencies]
 blake3.workspace = true
 futures-util.workspace = true
 gap-core.workspace = true
+gap-index.workspace = true
 gap-ngc-sdk.workspace = true
 gap-proto.workspace = true
 gap-store.workspace = true
 prost-types.workspace = true
+pulldown-cmark.workspace = true
 regex.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "process", "rt", "sync", "time"] }
+toml.workspace = true
 tracing.workspace = true
+tree-sitter = { workspace = true, optional = true }
+tree-sitter-bash = { workspace = true, optional = true }
+tree-sitter-c = { workspace = true, optional = true }
+tree-sitter-c-sharp = { workspace = true, optional = true }
+tree-sitter-cpp = { workspace = true, optional = true }
+tree-sitter-css = { workspace = true, optional = true }
+tree-sitter-go = { workspace = true, optional = true }
+tree-sitter-html = { workspace = true, optional = true }
+tree-sitter-java = { workspace = true, optional = true }
+tree-sitter-javascript = { workspace = true, optional = true }
+tree-sitter-php = { workspace = true, optional = true }
+tree-sitter-python = { workspace = true, optional = true }
+tree-sitter-ruby = { workspace = true, optional = true }
+tree-sitter-rust = { workspace = true, optional = true }
+tree-sitter-typescript = { workspace = true, optional = true }
 uuid = { workspace = true, features = ["v4", "v7"] }
 
 [dev-dependencies]

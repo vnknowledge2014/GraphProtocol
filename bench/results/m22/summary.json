@@ -1,0 +1,13 @@
+{
+  "schema_version": "gapbench-m22/v1",
+  "git_commit": "e5e0e87",
+  "g_m22_1_pass": true,
+  "g_m22_2_pass": true,
+  "g_m22_3_pass": true,
+  "g_m22_4_pass": true,
+  "all_m22_gates_pass": true,
+  "token_reduction_pct": 91.27308638552964,
+  "fleet_denial_rate_pct": 100.0,
+  "obsidian_total_leaks": 0,
+  "media_byte_reduction_pct": 99.9187624430765
+}

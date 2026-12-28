@@ -1,4 +1,4 @@
-"""English Deep-Wiki pages: Knowledge Hub (Concepts & 59 ADRs) + Error Codes & Crates Matrix."""
+"""English Deep-Wiki pages: Knowledge Hub (Concepts & 64 ADRs) + Error Codes & Crates Matrix."""
 from __future__ import annotations
 
 from .nav import link_to_page
@@ -20,60 +20,60 @@ def build_wiki_en() -> dict[str, dict]:
 
     wiki_hub = {
         "lead": (
-            "Interactive encyclopedia of Graph Agent Protocol: explore the 6 architecture domains visually, search A-Z concepts with direct backlinks (incl. OPT-001..016 adaptive-engine components), and audit all 59 Architecture Decision Records (ADR-001 through ADR-059)."
+            "Interactive encyclopedia of Graph Agent Protocol: explore the 6 architecture domains visually, search A-Z concepts with direct backlinks (incl. OPT-001..016 adaptive-engine components and M22 ADR-060..064), and audit all 64 Architecture Decision Records (ADR-001 through ADR-064)."
         ),
         "learn_bullets": [
             "Click any hub inside the interactive Knowledge Graph SVG to filter concepts and architecture decisions together.",
             "Browse A-Z canonical GAP concepts linked directly to their deep-dive guides and runnable labs.",
-            "Search all 59 Architecture Decision Records parsed directly from docs/01-DECISIONS.md at build time.",
+            "Search all 64 Architecture Decision Records parsed directly from docs/01-DECISIONS.md at build time.",
         ],
         "sections": [
             {
                 "id": "knowledge-graph",
                 "h2": "1. Interactive Architecture Knowledge Graph",
                 "subheadings": [],
-                "html": """<p>Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 59-ADR ledger to that architectural pillar:</p>"""
+                "html": """<p>Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 64-ADR ledger to that architectural pillar:</p>"""
                 + render_wiki_graph_svg("en"),
             },
             {
                 "id": "concepts-az",
                 "h2": "2. A-Z Concept Explorer & Backlinks",
                 "subheadings": [],
-                "html": f"""<p>Every concept summarizes the normative rule from <code>spec/</code> and links directly to the canonical tutorial or reference section. Need error codes or workspace crates? Open <a href="{esc(u_hub('wiki-errors-and-crates'))}">Wiki: 49 Error Codes &amp; 40 Crates</a>.</p>"""
+                "html": f"""<p>Every concept summarizes the normative rule from <code>spec/</code> and links directly to the canonical tutorial or reference section. Need error codes or workspace crates? Open <a href="{esc(u_hub('wiki-errors-and-crates'))}">Wiki: 49 Error Codes &amp; 43 Crates</a>.</p>"""
                 + render_wiki_concept_explorer("en"),
             },
             {
                 "id": "adr-ledger",
-                "h2": "3. Complete Ledger: All 59 ADRs (ADR-001..ADR-059)",
+                "h2": "3. Complete Ledger: All 64 ADRs (ADR-001..ADR-064)",
                 "subheadings": [],
                 "html": """<p>Parsed live from <code>docs/01-DECISIONS.md</code> during static site generation—zero manual summaries that can drift from repository truth:</p>"""
                 + render_adr_ledger_table("en")
                 + callout(
                     "note",
                     "Encyclopedic Companion Pages",
-                    f"<p>Looking for wire failure semantics or the Rust module dependency graph? Continue to <a href=\"{esc(u_hub('wiki-errors-and-crates'))}\">49 Error Codes &amp; 40 Crates</a> or grab the coding guide on the <a href=\"{esc(u_hub('agent-skill'))}\">AI Agent Skill Hub</a>.</p>",
+                    f"<p>Looking for wire failure semantics or the Rust module dependency graph? Continue to <a href=\"{esc(u_hub('wiki-errors-and-crates'))}\">49 Error Codes &amp; 43 Crates</a> or grab the coding guide on the <a href=\"{esc(u_hub('agent-skill'))}\">AI Agent Skill Hub</a>.</p>",
                 ),
             },
         ],
-        "markdown": """# GAP Wiki — Concepts & All 59 ADRs
+        "markdown": """# GAP Wiki — Concepts & All 64 ADRs
 
-Interactive bilingual encyclopedia generated from `docs/01-DECISIONS.md`, `spec/00..20`, and `tools/layers.toml`:
+Interactive bilingual encyclopedia generated from `docs/01-DECISIONS.md`, `spec/00..23`, and `tools/layers.toml`:
 
 - **Section 1:** Interactive Knowledge Graph (`#wiki-graph-svg`).
-- **Section 2:** Filterable A-Z Concept Cards with backlinks across docs pages (incl. `OPT-001..016`).
-- **Section 3:** Complete 59-row ADR Ledger (`ADR-001`..`ADR-059`).
-- **Companion Page:** `wiki/errors-and-crates.html` (49 `GAP_*` error codes, 15 protocols, 40 Rust crates).
+- **Section 2:** Filterable A-Z Concept Cards with backlinks across docs pages (incl. `OPT-001..016` and `ADR-060..064`).
+- **Section 3:** Complete 64-row ADR Ledger (`ADR-001`..`ADR-064`).
+- **Companion Page:** `wiki/errors-and-crates.html` (49 `GAP_*` error codes, 18 protocols, 43 Rust crates).
 """,
     }
 
     wiki_errors = {
         "lead": (
-            "Searchable reference parsed directly from Rust source: inspect all 49 canonical GAP_* wire error codes, their 12 ErrorClasses, all 15 unified backend protocols, and the 40-crate layered workspace graph."
+            "Searchable reference parsed directly from Rust source: inspect all 49 canonical GAP_* wire error codes, their 12 ErrorClasses, all 18 unified backend protocols, and the 43-crate layered workspace graph."
         ),
         "learn_bullets": [
             "Filter all 49 GAP_* wire error codes by ErrorClass, HTTP request status, retryability, or keyword.",
-            "Compare all 15 supported BranchProtocol backends spanning 13 NGC adapters, MCP, and A2A v1.0.",
-            "Audit all 40 workspace Rust crates (40/40 forbid(unsafe_code)) across L0..L6/Dev with ARC-002 no_ml enforcement tags from tools/layers.toml.",
+            "Compare all 18 supported BranchProtocol backends spanning 16 NGC adapters, MCP, and A2A v1.0.",
+            "Audit all 43 workspace Rust crates (43/43 forbid(unsafe_code)) across L0..L6/Dev with ARC-002 no_ml enforcement tags from tools/layers.toml.",
         ],
         "sections": [
             {
@@ -85,24 +85,24 @@ Interactive bilingual encyclopedia generated from `docs/01-DECISIONS.md`, `spec/
             },
             {
                 "id": "protocol-matrix",
-                "h2": "2. 15 Unified Protocols across 13 NGC Adapters + MCP & A2A",
+                "h2": "2. 18 Unified Protocols across 16 NGC Adapters + MCP & A2A",
                 "subheadings": [],
-                "html": f"""<p>Eleven standalone Native Graph Connector crates (<code>adapters/gap-ngc-*</code>) plus <code>gap-mcp</code> and <code>gap-a2a</code> deliver all 13 runtime <code>BranchProtocol</code> variants declared in <code>gap-core</code>. See <a href="{esc(u_err('connectors-overview'))}">Connectors Overview</a> for configuration walkthroughs.</p>"""
+                "html": f"""<p>Sixteen standalone Native Graph Connector crates (<code>adapters/gap-ngc-*</code>, including <code>lsp</code>, <code>docs</code>, and <code>media</code> in <code>v2.1.0</code>) plus <code>gap-mcp</code> and <code>gap-a2a</code> deliver all 18 runtime <code>BranchProtocol</code> variants declared in <code>gap-core</code>. See <a href="{esc(u_err('connectors-overview'))}">Connectors Overview</a> for configuration walkthroughs.</p>"""
                 + prot_html,
             },
             {
                 "id": "crate-matrix",
-                "h2": "3. 40 Layered Workspace Crates (`ARC-001` & `ARC-002`)",
+                "h2": "3. 43 Layered Workspace Crates (`ARC-001` & `ARC-002`)",
                 "subheadings": [],
-                "html": f"""<p>Enforced on every PR by <code>python3 tools/check_layers.py</code> reading <code>tools/layers.toml</code>: crates may depend strictly on lower layers, and <code>no_ml</code> execution-plane crates never link ML or discovery weights transitively. Back to <a href="{esc(u_err('wiki-hub'))}">GAP Wiki Concepts &amp; 59 ADRs</a>.</p>"""
+                "html": f"""<p>Enforced on every PR by <code>python3 tools/check_layers.py</code> reading <code>tools/layers.toml</code>: crates may depend strictly on lower layers, and <code>no_ml</code> execution-plane crates never link ML or discovery weights transitively. Back to <a href="{esc(u_err('wiki-hub'))}">GAP Wiki Concepts &amp; 64 ADRs</a>.</p>"""
                 + crate_html,
             },
         ],
-        "markdown": """# Wiki — 49 Error Codes, 15 Protocols & 40 Crates
+        "markdown": """# Wiki — 49 Error Codes, 18 Protocols & 43 Crates
 
 1. **49 Canonical `GAP_*` Error Codes:** Parsed live from `crates/gap-core/src/error.rs` across all 12 `ErrorClass` families.
-2. **15 Unified Protocols:** 13 `gap-ngc-*` adapters plus `gap-mcp` and `gap-a2a`.
-3. **40 Workspace Crates (`tools/layers.toml`):** Strict `L0..L6` layering + `ARC-002` `0-ML` execution isolation.
+2. **18 Unified Protocols:** 16 `gap-ngc-*` adapters plus `gap-mcp` and `gap-a2a`.
+3. **43 Workspace Crates (`tools/layers.toml`):** Strict `L0..L6` layering + `ARC-002` `0-ML` execution isolation.
 """,
     }
 

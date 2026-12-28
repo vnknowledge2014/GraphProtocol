@@ -442,12 +442,12 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
     u, _ = _ctx("cli-and-ops")
     pages["cli-and-ops"] = {
         "lead": (
-            "Vận hành GAP bằng một file binary duy nhất gồm 22 lệnh con CLI (có `exec`, `ls`, `search`, `schema`, `decide`, `hub` và `gap receipt verify`), bảng mã thoát chuẩn hóa (`OPS-044`), 9 runbook xử lý cảnh báo Prometheus và bản đồ 40 crate Rust phân tầng."
+            "Vận hành GAP bằng một file binary duy nhất gồm 22 lệnh con CLI (có `exec`, `ls`, `search`, `schema`, `decide`, `hub` và `gap receipt verify`), bảng mã thoát chuẩn hóa (`OPS-044`), 9 runbook xử lý cảnh báo Prometheus và bản đồ 43 crate Rust phân tầng."
         ),
         "learn_bullets": [
             "Tra cứu trọn bộ 22 lệnh con `gap` (gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub`, `receipt`) và chạy thử `--help` trực tiếp khi dùng `serve.py`.",
             "Xem 9 Runbook xử lý sự cố Prometheus Alerts kèm nút Mở/Thu gọn tất cả.",
-            "Lọc bản đồ 40 crate Rust (gồm `gap-net`, `gap-ngc-vector`, `gap-ngc-peer`, `gap-ngc-ndc`, `gap-ngc-olap`, `gap-ngc-surreal`) theo từng tầng kiến trúc (`L0` đến `L6` và `Dev`).",
+            "Lọc bản đồ 43 crate Rust (43/43 forbid(unsafe_code), gồm `gap-ngc-browser`, `gap-ngc-computer`, `gap-ngc-lsp`, `gap-ngc-docs`, `gap-ngc-media`) theo từng tầng kiến trúc (`L0` đến `L6` và `Dev`).",
         ],
         "sections": [
             {
@@ -474,14 +474,14 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
             },
             {
                 "id": "crate-layer-map",
-                "h2": "Bản đồ Kiến trúc 40 Crates Rust (Phân tầng L0-L6)",
+                "h2": "Bản đồ Kiến trúc 43 Crates Rust (Phân tầng L0-L6)",
                 "subheadings": [],
-                "html": """<p>Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn (<code>tools/check_layers.py</code> trên 40 crates; cổng egress kiểm định 487 tệp Rust qua <code>tools/check_egress.py</code>). Bấm vào từng tầng để lọc nhanh:</p>
+                "html": """<p>Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn (<code>tools/check_layers.py</code> trên 43 crates; cổng egress kiểm định bởi <code>tools/check_egress.py</code>). Bấm vào từng tầng để lọc nhanh:</p>
 <div id="layer-chips" class="chip-group" role="group" aria-label="Lọc crate theo tầng kiến trúc"></div>
 <div id="crates-grid" class="crates-grid"></div>""",
             },
         ],
-        "markdown": """# Tra cứu CLI, Runbooks & 40 Crates
+        "markdown": """# Tra cứu CLI, Runbooks & 43 Crates
 
 ## Bảng Mã thoát Chuẩn (`OPS-044`)
 - `0`: thành công
@@ -490,7 +490,7 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
 - `3`: từ chối bảo mật hoặc sai lệch chuỗi audit
 - `4`: không tìm thấy tài nguyên
 
-Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `exec`, `ls`, `search`, `schema`, `decide`, `hub`, `completions`), 9 runbook và 40 crate trong `vi/reference/cli-and-ops.html`.
+Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `exec`, `ls`, `search`, `schema`, `decide`, `hub`, `completions`), 9 runbook và 43 crate trong `vi/reference/cli-and-ops.html`.
 """,
     }
 
@@ -582,7 +582,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener noreferrer">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v2.0.1 (M20 r7–r12 Security Patch + Milestone M21: Adaptive Hardware-Symbiotic Engine, OPT-001..016, ADR-057..059, 40/40 forbid(unsafe_code), 0 new crates; M20 v1.5.1: Zero-Unsafe & Contract Hardening; M19 v1.5.0: Semantic-First Computer Use & Browser UI Graph; M18 v1.4.1: System-1 Decision v2; M17: LMAX Disruptor, GAPB v1 & ThreadPerCore SO_REUSEPORT; M16 Multi-Mode 0-3 Transports; M15 embed-minimal; M14 A2A & Query.gap.decide; M13 Embeddings; M12 Anti-Harvesting & Bend Fold; M10-M11 PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v2.1.0 (Milestone M22: 18 protocols, 43/43 forbid(unsafe_code) crates, 64 ADRs, A2A Dual-Tier Profiles ADR-060, Tree-sitter 0.27.1 Vectorless AST ADR-061, gap-ngc-lsp ADR-062, gap-ngc-docs ADR-063, ArtifactRef + gap-ngc-media ADR-064; M21 Adaptive Engine; M20 Zero-Unsafe & Hardening; M19 Computer Use; M18 System-1 Decision v2; M17 LMAX & GAPB v1; M16 Multi-Mode Transports); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "vi",
@@ -848,7 +848,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
                 ),
             },
         ],
-        "markdown": """# Đa Chế độ, Cache, Embeddings, `[router]` & PQC (GAP v2.0.1)
+        "markdown": """# Đa Chế độ, Cache, Embeddings, `[router]` & PQC (GAP v2.1.0)
 
 - **`[router]` System-1 v2 & HTTPS TLS (`ADR-054`, `RTE-047`..`051`):** Hỗ trợ `provider = "gemini_decisions"` (`gemini-decision-2`), `jev` (`jev-1.16.0` LTSafe), tiêu chí `NOUL` 2 khóa `{"true","false"}`, `score.legend` object/string, `[router]` `tls_ca_secret` / `use_system_ca_bundle` / `pqc_tls_mode`, hạ cấp fail-closed `INV-17`, xóa hiệu chuẩn `RTE-067` và kiểm tra `gap doctor`.
 
@@ -863,19 +863,20 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
     u, _ = _ctx("releases-and-benchmarks")
     pages["releases-and-benchmarks"] = {
         "lead": (
-            "Lịch sử phát hành qua các cột mốc M8 đến M21 (GAP v1.1 đến v2.0.1) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
+            "Lịch sử phát hành qua các cột mốc M8 đến M22 (GAP v1.1 đến v2.1.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
         ),
         "learn_bullets": [
-            "Theo dõi từng nâng cấp từ M8 (v1.1) đến v2.0.1 (M21 + M20 r7–r12) kèm mã ADR, OPT và bất biến tương ứng.",
-            "Tra cứu thông lượng, mức tiết kiệm RAM/wire và độ trễ p50/p99 trên toàn bộ M21 Động cơ Thích ứng, M17 LMAX, M16, M9 và M8.",
-            "Xem các cổng kiểm định egress, che bí mật, 0 FN, 40/40 forbid(unsafe_code) và 0 crate ngoài mới.",
+            "Theo dõi từng nâng cấp từ M8 (v1.1) đến v2.1.0 (M22 Tri thức Vectorless & Media) kèm mã ADR, OPT và bất biến tương ứng.",
+            "Tra cứu thông lượng, mức tiết kiệm RAM/wire và độ trễ p50/p99 trên toàn bộ M22, M21 Động cơ Thích ứng, M17 LMAX, M16, M9 và M8.",
+            "Xem các cổng kiểm định egress, che bí mật, 0 FN, 43/43 forbid(unsafe_code) và giới hạn chi phí.",
         ],
         "sections": [
             {
                 "id": "m8-m15-history",
-                "h2": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.0.1 (M21 + M20 r7–r12)",
+                "h2": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.1.0 (M22)",
                 "subheadings": [],
                 "html": f"""<ul>
+  <li><strong>GAP v2.1.0 (Cột mốc M22 · <code>2026-12-28</code> · <code>43/43</code> không <code>unsafe</code> · <code>18</code> giao thức · <code>64</code> ADR · <code>190/190</code> WP):</strong> Bổ sung <strong>hồ sơ A2A hai tầng &amp; Fleet Introspection <code>T0/T1</code></strong> (<code>ADR-060</code>, <code>PROF-001</code>..<code>008</code>), <strong>Tree-sitter <code>0.27.1</code> AST + delta <code>BLAKE3</code> + <code>HierarchicalTreeIndex</code> vectorless</strong> (<code>ADR-061</code>, <code>KGR-001</code>..<code>012</code>, <code>try_patch_same_topology</code>), <strong><code>gap-ngc-lsp</code></strong> cầu nối LSP lười kèm <code>gap-approval-v2</code> (<code>ADR-062</code>), <strong><code>gap-ngc-docs</code></strong> tài liệu vectorless / Obsidian (lọc <code>.canvas</code>) / PDF &amp; Office 2 tầng (<code>ADR-063</code>), và <strong><code>ArtifactRef</code> + <code>gap-ngc-media</code></strong> giới hạn chi phí (<code>ADR-064</code>). Đo thực tế <code>bench/results/m22/</code> (<code>4/4 PASS</code>): giảm <strong>91,27%</strong> token AST (<code>p99 = 10,75 ms &lt; 15,0 ms</code>, <code>max_dirty = 0</code>), chặn <strong>59/59</strong> đối kháng / <strong>4/4</strong> từ chối fleet, <strong>0</strong> rò rỉ Obsidian (<code>p99 = 2,72 ms</code>), và giảm <strong>99,92%</strong> byte media (<strong>6/6</strong> ma trận khớp).</li>
   <li><strong>GAP v2.0.1 (Bản vá Bảo mật · <code>M20 r7–r12</code> · <code>2026-12-22</code> · <code>40/40</code> không <code>unsafe</code> · <code>0</code> crate mới):</strong> Hoàn thiện 6 vòng cứng hóa M20 bổ sung ngay trên đỉnh bất biến <code>v2.0.0</code> (<code>9dde231</code>) trên <code>gap-ql</code>, <code>gap-plan</code>, <code>gap-transport</code>, <code>gap-mcp</code>, <code>gap-agui</code>, <code>gap-a2a</code> và <code>gap-server</code> (<code>m20_security_hardening</code> <strong>14/14</strong>): chặn bom fragment chưa định nghĩa/vòng lặp và bom GAP-QL nhúng trong <code>submitTask</code>, vá vượt quyền đa hình <code>@skip</code>/<code>@include</code>, cứng hóa giá trị mặc định biến <code>submitTask</code>, giới hạn biến explain độ sâu 4 và <code>foreach</code> persisted operation, truyền <code>LimitsConfig</code> xuống MCP/AG-UI/A2A, và sửa các lỗi amplification/shadowing/false-positive.</li>
   <li><strong>GAP v2.0.0 (Cột mốc M21 · <code>2026-12-22</code> · <code>40/40</code> không <code>unsafe</code> · <code>0</code> crate mới · <code>ADR-057</code>..<code>059</code>, <code>OPT-001</code>..<code>016</code>):</strong> Phát hành <strong>Động cơ Thích ứng Cộng sinh Phần cứng</strong> (<code>spec/20-adaptive-engine.md</code>, <code>180/180</code> WP, <code>59</code> ADR): bộ lọc chỉ phủ định zero-trust <code>SplitBlockBloomFilter</code>, <code>BinaryFuse8Filter</code> (tự quay về SBBF), <code>CountMinSketch</code> CSPRNG, <code>HyperLogLog</code> và <code>RotatingNegativeShield</code>; <code>HardwareProfile</code> &amp; <code>AdaptiveSelector</code> tất định 0-ML; <code>SlotPoolRing</code> không cấp phát (<strong>4,8 M ops/s</strong>, ổn định <strong>100,00%</strong>); <code>Redactor</code> Aho-Corasick không khóa (<strong>8,19x</strong>, <strong>108,65 MiB/s</strong>); bitset lớp tương đương Cedar (<strong>61,51x</strong> / <strong>54,9 ns/res</strong> trên 20 policy; <code>13,25x</code> / <code>53,3 ns/res</code> trên fixture 3 policy); SQ8 (<strong>28,13%</strong> f32), Binary chuẩn hóa trung bình (<strong>3,13%</strong> f32), CSR-HNSW (<strong>90,4 us</strong>, <strong>10.912,5 QPS</strong>, <code>R@10 1.0000</code>), Block-Max WAND BM25 (<strong>58,11x</strong>, <code>0</code> sai lệch) và MPHF <code>SnapshotSymbolTable</code>; Bloom semi-join (<strong>-94,24%</strong> wire) &amp; <code>ColumnarSoaTable</code> (<strong>-70,49%</strong> RAM); lá chắn SQLite <code>IdempotencyStore</code> (<strong>100,00%</strong> bỏ qua DB ở khóa mới, <strong>163,0 ns</strong> p50, <code>0</code> FN); cùng <code>[engine]</code> và <code>gap doctor</code> <code>engine.adaptive</code> (<code>check_adaptive_engine</code>).</li>
   <li><strong>GAP v1.5.1 (Cột mốc M20 · <code>2026-12-20</code> · <code>40</code> crate · <code>ADR-002</code>, <code>ARC-003</code>):</strong> Cứng hóa bảo mật, zero-day và hợp đồng toàn workspace: gỡ bỏ <code>UNS-001</code>..<code>UNS-005</code> trong <code>gap-s1</code> để đạt <strong>0 <code>unsafe</code> trên 100% crate sản xuất</strong>; bổ sung <code>gap-approval-v2</code> ràng buộc tenant/branch/TTL; vá bypass IMDS <code>EgressGuard</code>, fail-closed mTLS, DoS no-quarantine peer LAN, quy tắc macOS Seatbelt <code>(literal &quot;/&quot;)</code>, JWT claim/float <code>NumericDate</code>/Ed25519/PQC receipt anchor, <code>grpc::serve_uds</code>, lọc ngữ cảnh <code>NgcPeerService</code> và cancel-safety <code>stdio</code>; chặn billion-laughs, chiếm quyền <code>extend type</code> <code>T2</code>, <code>FED-005</code>, giả mạo <code>__typename</code>, <code>max_response_bytes</code> (<code>RUN-060</code>), khóa cursor CSPRNG, sửa panic <code>first &gt;= 65</code> &amp; <code>NaN</code> fail-open trong <code>gap-route</code> và cô lập BM25/HNSW theo tenant; hoàn thiện <code>gap-ngc-computer</code> (SDL/wire đa dòng, <code>AxNode</code> camelCase, screenshot <code>data</code>, Ed25519 <code>ApprovalProof</code>), <code>gap-ngc-browser</code> (<code>Chunk::Complete</code>, SDL đầy đủ, WebMCP <code>Permissions-Policy</code>, chặn bí mật <code>file://</code>) và sửa panic cắt UTF-8 trong OLAP; cứng hóa <code>gap-store</code> (SQLite <code>0o700</code>/<code>0o600</code>, ghi blob nguyên tử, conflict/persistence Surreal), <code>gap-ingest</code>, <code>gap-transport</code>, <code>gap-server</code> (<code>snapshot.tenant_id</code> cross-tenant, gRPC <code>inbound_enabled=false</code>, TCP TLS/HTTP/3, <code>GatewayAdmission</code>, <code>Idempotency-Key</code>) và <code>gap-cli</code> (<code>doctor_full</code>, CSPRNG Windows).</li>
@@ -893,8 +894,24 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
 </ul>""",
             },
             {
+                "id": "m22-benchmarks",
+                "h2": "2. Số liệu Benchmark GAP v2.1.0 (M22) (`bench/results/m22/`)",
+                "subheadings": [],
+                "html": """<p>Đo trực tiếp trên binary release đã biên dịch (<code>bench/results/m22/*.json</code>, <code>Darwin 25.6.0 x86_64</code>, <code>Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz</code>, <code>16</code> lõi, <code>rustc 1.100.1</code>, commit gốc <code>e5e0e87</code>, <code>schema_version: &quot;gapbench-m22/v1&quot;</code>, <code>all_m22_gates_pass: true</code>):</p>"""
+                + data_table(
+                    "Bộ 4 Benchmark Phát hành GAP v2.1.0 (M22) (bench/results/m22/)",
+                    ["Cổng M22", "Đặc tả & ADR", "Độ trễ p50 / p99", "Mức giảm / Tỷ lệ đạt", "An toàn / Kết luận"],
+                    [
+                        ["<strong><code>G-M22-1</code> Code Vectorless AST &amp; Delta</strong> (<code>48</code> file)", "<code>KGR-001..007</code> · <code>ADR-061</code>", "<code>9,786 ms / 10,753 ms</code> (<code>21</code> mẫu)", "<strong>91,27%</strong> token (<code>57.718 &rarr; 5.037</code>)", "<code>max_dirty = 0</code> (&lt; 15 ms) · <strong>PASS</strong>"],
+                        ["<strong><code>G-M22-2</code> Hồ sơ A2A &amp; Fleet Introspection</strong>", "<code>PROF-001..008</code> · <code>ADR-060</code>", "<code>0,015 ms / 0,054 ms</code> (<code>100</code> mẫu)", "<strong>59/59</strong> đối kháng · <strong>4/4 (100,0%)</strong> từ chối", "<code>0</code> rò rỉ T2/tenant/secret · <strong>PASS</strong>"],
+                        ["<strong><code>G-M22-3</code> Docs &amp; Obsidian Privacy</strong> (<code>20</code> công khai / <code>5</code> riêng)", "<code>DOC-001..012</code> · <code>ADR-063</code>", "<code>2,196 ms / 2,725 ms</code> (full <code>5,595 ms</code>)", "<code>21</code> tài liệu hiển thị", "<strong>0</strong> rò rỉ outline/search/backlink/task/canvas · <strong>PASS</strong>"],
+                        ["<strong><code>G-M22-4</code> Media <code>ArtifactRef</code> &amp; Cost-Cap</strong> (<code>262.144 B</code>)", "<code>MED-001..008</code> · <code>ADR-064</code>", "<code>1,295 ms / 1,712 ms</code> (<code>20</code> mẫu)", "<strong>99,92%</strong> byte (<code>349.592 &rarr; 284 B</code>)", "<strong>6/6 (100,0%)</strong> ma trận khớp · <strong>PASS</strong>"],
+                    ],
+                ),
+            },
+            {
                 "id": "m21-benchmarks",
-                "h2": "2. Số liệu Benchmark Động cơ Thích ứng GAP v2.0.0 (M21) (`bench/results/m21/`)",
+                "h2": "3. Số liệu Benchmark Động cơ Thích ứng GAP v2.0.0 (M21) (`bench/results/m21/`)",
                 "subheadings": [],
                 "html": """<p>Đo trực tiếp trên binary release đã biên dịch (<code>bench/results/m21/m21-results.json</code>, commit <code>b38feda</code>, <code>macos x86_64</code>, SIMD <code>Avx2</code> / <code>16</code> lõi / cache line <code>64 B</code>, seed <code>5134473342663852033</code>, <code>all_m21_gates_pass: true</code>):</p>"""
                 + data_table(
@@ -913,7 +930,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
             },
             {
                 "id": "m17-benchmarks",
-                "h2": "3. Số liệu Benchmark LMAX & Nhị phân GAPB GAP v1.4.0 (M17) (`bench/results/m17/`)",
+                "h2": "4. Số liệu Benchmark LMAX & Nhị phân GAPB GAP v1.4.0 (M17) (`bench/results/m17/`)",
                 "subheadings": [],
                 "html": """<p>Đo trực tiếp trên binary release đã biên dịch (<code>bench/results/m17/m17_suites.json</code>, <code>macos/x86_64</code>, seed <code>0x4741504D31370001</code>, <code>all_m17_gates_pass: true</code>):</p>"""
                 + data_table(
@@ -931,7 +948,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
             },
             {
                 "id": "m16-benchmarks",
-                "h2": "4. Số liệu Benchmark GAP v1.3.0 (M16) (`bench/results/m16/`)",
+                "h2": "5. Số liệu Benchmark GAP v1.3.0 (M16) (`bench/results/m16/`)",
                 "subheadings": [],
                 "html": """<p>Đo trực tiếp trên binary release đã biên dịch (<code>bench/results/m16/m16_suites.json</code>, seed tất định <code>0x4741504D31360001</code>, <code>all_m16_gates_pass: true</code>; HTTP/3 QUIC hai ngăn xếp tiếp tục được xác minh qua <code>crates/gap-transport/tests/http3.rs</code> và <code>crates/gap-server/tests/http3_dual_stack.rs</code>):</p>"""
                 + data_table(
@@ -948,7 +965,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
             },
             {
                 "id": "m8-m9-benchmarks",
-                "h2": "5. Số liệu Benchmark M8 & M9 (`bench/results/m8/` & `m9/`)",
+                "h2": "6. Số liệu Benchmark M8 & M9 (`bench/results/m8/` & `m9/`)",
                 "subheadings": [],
                 "html": data_table(
                     "Số liệu Đo Thực tế GAP v1.1 (M8) & v1.2a (M9) bản Release (bench/results/m8/ & m9/)",
@@ -966,7 +983,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
             },
             {
                 "id": "measured-benchmarks",
-                "h2": "6. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (`ADR-021`)",
+                "h2": "7. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (`ADR-021`)",
                 "subheadings": [],
                 "html": """<p>Trích trực tiếp từ binary release đã biên dịch (<code>bench/results/gapbench/baseline.json</code>, <code>bench/results/ga_local/report.json</code>, <code>bench/results/m16/m16_suites.json</code> và <code>bench/results/m17/m17_suites.json</code>):</p>
 <div class="kpi-grid">
@@ -979,7 +996,9 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
 </div>""",
             },
         ],
-        "markdown": """# Lịch sử Phát hành (M8-M21) & Benchmark Thực nghiệm
+        "markdown": """# Lịch sử Phát hành (M8-M22) & Benchmark Thực nghiệm
+
+- **v2.1.0 (M22):** `18` giao thức (`16` NGC + MCP + A2A), `43/43` `#![forbid(unsafe_code)]`, `64` ADR, `190/190` WP (`spec/21`..`23`, `ADR-060`..`064`). Đo thực tế `bench/results/m22/` (`all_m22_gates_pass = true`): `G-M22-1` giảm **91,27%** token (`p99 = 10,75 ms < 15,0 ms`, `max_dirty = 0`), `G-M22-2` chặn **59/59** đối kháng / **4/4 (100,0%)** từ chối fleet (`0` rò rỉ), `G-M22-3` **0** rò rỉ Obsidian/`.canvas` (`full_index = 5,60 ms`, `p99 = 2,72 ms`), `G-M22-4` giảm **99,92%** byte (`349.592 -> 284 B`, **6/6** ma trận khớp).
 
 - **v2.0.1 (Bản vá Bảo mật M20 r7–r12):** Sáu vòng cứng hóa bảo mật bổ sung ngay trên đỉnh bất biến `v2.0.0` (`9dde231`) qua `gap-ql`, `gap-plan`, `gap-transport`, `gap-mcp`, `gap-agui`, `gap-a2a` và `gap-server` (`m20_security_hardening` `14/14`, `0` crate mới, `40/40` `#![forbid(unsafe_code)]`): chặn bom fragment chưa định nghĩa/vòng lặp, bom GAP-QL nhúng `submitTask`, vượt quyền đa hình `@skip`/`@include`, truyền `LimitsConfig` xuống MCP/AG-UI/A2A, giới hạn biến explain độ sâu 4 & `foreach` persisted operation, và sửa amplification/shadowing/false-positive.
 

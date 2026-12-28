@@ -8,8 +8,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use gap_a2a::card::{AgentCard, AgentCardConfig, AgentInterface, AgentProtocolBinding};
-use gap_a2a::inbound::{A2aFacadeConfig, A2aTaskBackend, InboundSendRequest};
+use gap_a2a::card::{
+    AgentCard, AgentCardConfig, AgentInterface, AgentProtocolBinding, CostTier, ExecutionClass,
+    LocalityClass, RuntimeCapabilities, RuntimeProfile,
+};
+use gap_a2a::inbound::{
+    A2aFacadeConfig, A2aTaskBackend, FleetAuthorizer, FleetHardwareLoad, FleetRuntimeDescriptor,
+    FleetRuntimeProvider, InboundSendRequest,
+};
 use gap_a2a::outbound::{
     A2aOutboundEnvelope, A2aPeerConfig, A2aPeerConnector, A2aPeerTransport, SCOPE_HOP_HEADER,
     SCOPE_TRACE_PATH_HEADER,
@@ -17,10 +23,11 @@ use gap_a2a::outbound::{
 use gap_a2a::wire::{
     A2A_CONTENT_TYPE, A2A_PROTOCOL_VERSION, A2A_VERSION_HEADER, A2aArtifact, A2aMessage, A2aPart,
     A2aRole, A2aStreamEvent, A2aTask, A2aTaskState, A2aTaskStatus, DEFAULT_A2A_MAX_HOPS,
+    GAP_FLEET_INTROSPECTION_EXT_URI, GAP_RUNTIME_PROFILE_EXT_URI, GAP_TRACE_EXT_URI,
     TraceExtension,
 };
 use gap_core::clock::Clock;
-use gap_core::config::{A2aBranchSpec, BranchAuthKind, GapConfig};
+use gap_core::config::{A2aBranchSpec, A2aRuntimeProfile, BranchAuthKind, GapConfig};
 use gap_core::context::RequestContext;
 use gap_core::error::{ErrorCode, GapError, GapResult, NgcErrorCode, NgcErrorInfo};
 
@@ -1718,4 +1725,150 @@ fn sec_json_to_serde(val: &JsonValue) -> GapResult<serde_json::Value> {
             format!("JSON conversion failed: {err}"),
         )
     })
+}
+
+/// Builds the public, fingerprint-free [`RuntimeProfile`] attached to the served A2A
+/// `AgentCard` (`PROF-001`..`PROF-004`, `ADR-060`).
+///
+/// Omits [`GAP_FLEET_INTROSPECTION_EXT_URI`] whenever `runtime_profile == Lite` or
+/// `[a2a.fleet_introspection].enabled == false`, and never includes hostnames, GPU/CPU models,
+/// branch paths, or secrets.
+#[must_use]
+pub fn build_runtime_profile(cfg: &GapConfig) -> RuntimeProfile {
+    let mut extensions = vec![
+        GAP_TRACE_EXT_URI.to_owned(),
+        GAP_RUNTIME_PROFILE_EXT_URI.to_owned(),
+    ];
+    if cfg.a2a.effective_fleet_introspection_enabled() {
+        extensions.push(GAP_FLEET_INTROSPECTION_EXT_URI.to_owned());
+    }
+    RuntimeProfile {
+        profile: cfg.a2a.runtime_profile,
+        execution_class: ExecutionClass::Deterministic,
+        locality: LocalityClass::LocalOnly,
+        cost_tier: CostTier::Free,
+        latency_slo_ms: None,
+        reliability_bps: None,
+        capabilities: RuntimeCapabilities::default(),
+        extensions,
+        notes: None,
+    }
+}
+
+/// Fail-closed Cedar [`FleetAuthorizer`] gating `GET /a2a/v1/fleet/runtime` (`PROF-006`, `INV-04`).
+///
+/// Evaluates `AuthzAction::AdminSchema` against a [`gap_sec::authz::ResourceKind::Element`] resource
+/// carrying `id = action` (`"inspect_fleet_runtime"`), `branch = "fleet_runtime"`,
+/// `group = "fleet"`, `classification = "fleet_runtime"`, `sideEffect = NONE`,
+/// `status = ACTIVE`, `tenant = target_tenant`, and `trust = max_trust_tier`.
+/// Returns `Ok(false)` when no [`gap_sec::authz::PolicyStore`] is loaded (fail-closed).
+#[derive(Debug, Clone)]
+pub struct ServerFleetAuthorizer {
+    policy_store: Option<Arc<gap_sec::authz::PolicyStore>>,
+    max_trust_tier: gap_core::snapshot::TrustTier,
+}
+
+impl ServerFleetAuthorizer {
+    /// Constructs a Cedar-backed [`ServerFleetAuthorizer`].
+    #[must_use]
+    pub fn new(
+        policy_store: Option<Arc<gap_sec::authz::PolicyStore>>,
+        max_trust_tier: gap_core::snapshot::TrustTier,
+    ) -> Self {
+        Self {
+            policy_store,
+            max_trust_tier,
+        }
+    }
+}
+
+impl FleetAuthorizer for ServerFleetAuthorizer {
+    fn authorize_inspect_fleet_runtime(
+        &self,
+        ctx: &RequestContext,
+        target_tenant: &TenantId,
+        action: &str,
+    ) -> GapResult<bool> {
+        if self.max_trust_tier == gap_core::snapshot::TrustTier::T2 {
+            return Ok(false);
+        }
+        let Some(ref ps) = self.policy_store else {
+            return Ok(false);
+        };
+        let policy = ps.pin();
+        let authz_ctx = gap_sec::authz::AuthzContext::minimal(ctx.principal.tenant.clone());
+        let mut res = gap_sec::authz::ResourceAttributes::operation(
+            action,
+            target_tenant.clone(),
+            "fleet_runtime",
+            self.max_trust_tier,
+            gap_core::snapshot::SideEffectLevel::None,
+        );
+        res.kind = gap_sec::authz::ResourceKind::Element;
+        res.group = "fleet".to_owned();
+        res.classification = "fleet_runtime".to_owned();
+        res.status = gap_core::snapshot::BranchStatus::Active;
+        let eval = policy.evaluate_principal(
+            &ctx.principal,
+            gap_sec::authz::AuthzAction::AdminSchema,
+            &res,
+            &authz_ctx,
+        );
+        Ok(eval.decision == gap_sec::authz::DecisionKind::Allow)
+    }
+}
+
+/// Default local-node [`FleetRuntimeProvider`] emitting one sanitized `T0` descriptor scoped to
+/// `ctx.tenant_scope()` (`PROF-005`..`PROF-007`, `INV-09`).
+#[derive(Debug, Clone)]
+pub struct ServerFleetRuntimeProvider {
+    node_id: String,
+    profile: A2aRuntimeProfile,
+    redactor: Arc<Redactor>,
+}
+
+impl ServerFleetRuntimeProvider {
+    /// Constructs a local-node [`ServerFleetRuntimeProvider`].
+    #[must_use]
+    pub fn new(node_id: impl Into<String>, profile: A2aRuntimeProfile) -> Self {
+        Self {
+            node_id: node_id.into(),
+            profile,
+            redactor: Arc::new(Redactor::new()),
+        }
+    }
+
+    /// Attaches a shared secret [`Redactor`] used when sanitizing the emitted descriptor (`PROF-007`).
+    #[must_use]
+    pub fn with_redactor(mut self, redactor: Arc<Redactor>) -> Self {
+        self.redactor = redactor;
+        self
+    }
+}
+
+impl FleetRuntimeProvider for ServerFleetRuntimeProvider {
+    fn collect_fleet_runtimes<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+    ) -> BoxFuture<'a, GapResult<Vec<FleetRuntimeDescriptor>>> {
+        let profile_label = match self.profile {
+            A2aRuntimeProfile::Lite => "lite",
+            A2aRuntimeProfile::Enterprise => "enterprise",
+        };
+        let desc = FleetRuntimeDescriptor {
+            node_id: self.node_id.clone(),
+            tenant_id: ctx.tenant_scope().tenant().clone(),
+            trust_tier: gap_core::snapshot::TrustTier::T0,
+            provider: "gap-gateway".to_owned(),
+            model_family: "deterministic".to_owned(),
+            parameter_class: "none".to_owned(),
+            quantization: None,
+            context_window: 0,
+            sampling_bounds: None,
+            hardware_load: FleetHardwareLoad::default(),
+            description: Some(format!("GAP gateway runtime ({profile_label})")),
+        }
+        .sanitized_with_redactor(&self.redactor);
+        Box::pin(async move { Ok(vec![desc]) })
+    }
 }
