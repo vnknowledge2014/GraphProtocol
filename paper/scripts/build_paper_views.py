@@ -342,7 +342,7 @@ def build_html(
 <meta name="citation_technical_report_institution" content="{affil_esc}"/>
 <meta name="citation_pdf_url" content="{CANONICAL_PAGES}/paper/gap-paper.pdf"/>
 <meta name="citation_abstract_html_url" content="{CANONICAL_PAGES}/paper/"/>
-<meta name="description" content="Graph Agent Protocol (GAP v2.1.0) academic preprint: three-plane zero-trust architecture, A2A dual-tier profiles, Tree-sitter 0.27.1 vectorless AST/LSP/Docs, Media ArtifactRef, M21 Adaptive Engine, LMAX Disruptor & GAPB v1, and reproducible M8/M9/M17/M21/M22 evaluation."/>
+<meta name="description" content="Graph Agent Protocol (GAP v2.1.1) academic preprint: three-plane zero-trust architecture, A2A dual-tier profiles, Tree-sitter 0.27.1 vectorless AST/LSP/Docs, Media ArtifactRef, M21 Adaptive Engine, LMAX Disruptor & GAPB v1, and reproducible M8/M9/M17/M21/M22 evaluation."/>
 <style>
   @page {{
     size: letter;
@@ -540,7 +540,7 @@ def build_html(
   <h1>Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents</h1>
   <div class="author"><strong>{author_esc}</strong> &middot; {affil_esc} &middot; <code>{email_esc}</code> &middot; ORCID: <a href="{orcid_esc}">{orcid_id}</a></div>
   <div class="meta-line">
-    Reference Release <code>v2.1.0</code> (Milestones M0&ndash;M22) &middot; December 29, 2026 &middot; Apache-2.0 &middot;
+    Reference Release <code>v2.1.1</code> (Milestones M0&ndash;M22) &middot; December 29, 2026 &middot; Apache-2.0 &middot;
     Code &amp; Artifacts: <a href="{repo_esc}">{repo_esc}</a>
   </div>
 </header>
@@ -604,7 +604,7 @@ def build_html(
 
   <h3>4.6 M21 (<code>v2.0.0</code>): Adaptive Hardware-Symbiotic Engine (<code>OPT-001</code>..<code>016</code>)</h3>
   <p>Milestone M21 (<code>spec/20</code>, <code>ADR-057</code>..<code>059</code>, <strong>0</strong> new external crates) introduces zero-trust negative-only filters (<code>SplitBlockBloomFilter</code>, 3-wise <code>BinaryFuse8Filter</code> [23], <code>CountMinSketch</code>, <code>HyperLogLog</code>, <code>RotatingNegativeShield</code> &mdash; 0% FN, never emitting <code>Allow</code>), startup <code>HardwareProfile</code> + zero-ML <code>AdaptiveSelector</code>, zero-alloc <code>SlotPoolRing</code>, lock-free Aho-Corasick [21] <code>Redactor</code>, snapshot-pinned Cedar equivalence-class bitsets, SQ8/1-bit Binary quantization + CSR-HNSW [24], Block-Max WAND [22] exact BM25, <code>SnapshotSymbolTable</code> MPHF, tenant-scoped <code>BloomSemiJoinFilter</code>, lossless <code>ColumnarSoaTable</code>, and SQLite <code>IdempotencyStore</code> <code>RotatingNegativeShield</code>.</p>
-  <h3>4.7 M22 (<code>v2.1.0</code>): A2A Profiles, Vectorless AST/LSP/Docs &amp; Media Pipelines</h3>
+  <h3>4.7 M22 (<code>v2.1.1</code>): A2A Profiles, Vectorless AST/LSP/Docs &amp; Media Pipelines</h3>
   <p>Milestone M22 (<code>spec/21</code>..<code>23</code>, <code>ADR-060</code>..<code>064</code>) expands GAP to <strong>18 unified protocols</strong> and <strong>43/43 <code>#![forbid(unsafe_code)]</code></strong> crates (<strong>64</strong> ADRs, <strong>190/190</strong> WPs): dual-tier <code>[a2a]</code> profiles (<code>lite</code> default / opt-in <code>enterprise</code> <code>T0/T1</code> fleet introspection with mTLS/IPC, Cedar <code>AdminSchema</code>, shared <code>Arc&lt;Redactor&gt;</code>, and <code>INV-20</code>), Tree-sitter <code>0.27.1</code> multi-language AST (<code>lang-core</code>, opt-in <code>lang-extended</code>, SHA-256 external plugins) + <code>BLAKE3</code> delta + vectorless <code>HierarchicalTreeIndex</code>, lazy sandboxed <code>gap-ngc-lsp</code> with length-prefixed <code>gap-approval-v2</code> replay guards, universal vectorless <code>gap-ngc-docs</code> (Obsidian + filtered <code>.canvas</code>, 2-tier pure-Rust PDF/Office + opt-in drained LibreOffice, symlink-ancestor &amp; zip-bomb/XXE guards, <code>Connector::mutate</code> gating), and <code>ArtifactRef</code> + <code>gap-ngc-media</code> resumable cost-capped timelines (server-authoritative <code>cost_spent_micros</code>, <code>ct_eq</code> resume tokens, tenant-isolated render paths).</p>
 </div>
 
@@ -729,7 +729,7 @@ def build_html(
 </div>
 
 <div class="table-wrap">
-  <div class="table-caption"><strong>Table 7:</strong> GAP <code>v2.1.0</code> (Milestone M22) release benchmarks loaded verbatim from <code>bench/results/m22/*.json</code> (release profile, <code>Darwin 25.6.0 x86_64</code>, <code>i9-9980HK</code>, 16 cores, base <code>{html.escape(m22_s['git_commit'])}</code>/<code>c120911</code>, <code>all_m22_gates_pass = {str(m22_s['all_m22_gates_pass']).lower()}</code>).</div>
+  <div class="table-caption"><strong>Table 7:</strong> GAP <code>v2.1.1</code> (Milestone M22) release benchmarks loaded verbatim from <code>bench/results/m22/*.json</code> (release profile, <code>Darwin 25.6.0 x86_64</code>, <code>i9-9980HK</code>, 16 cores, base <code>{html.escape(m22_s['git_commit'])}</code>/<code>c120911</code>, <code>all_m22_gates_pass = {str(m22_s['all_m22_gates_pass']).lower()}</code>).</div>
   <table>
     <thead>
       <tr>
@@ -748,7 +748,7 @@ def build_html(
   <p>Multi-day cloud soak runs (72&nbsp;h), 24&nbsp;h libFuzzer sweeps, live frontier LLM sweeps, and Linux OIDC signing remain CI/cloud release gates rather than local macOS drills; locally all HTTP/2, HTTP/3, M17, M21, and M22 benchmarks measure distinct topologies reported transparently above (including M17 4-shard loopback skew, M21 20-policy 61.51x vs. earlier 3-policy 13.25x Cedar fixtures, and M22 <code>c120911</code> <code>Arc</code> zero-clone optimization lowering <code>G-M22-1</code> p99 from 10.75 ms to 5.78 ms).</p>
 
   <h2>8. Conclusion</h2>
-  <p>GAP <code>v2.1.0</code> (Milestones M0&ndash;M22) reconciles MCP usability, A2A dual-tier tasks, AG-UI streaming, semantic-first browser/desktop computer use, Tree-sitter <code>0.27.1</code> vectorless AST/LSP/Docs, cost-capped media <code>ArtifactRef</code> timelines, LMAX Disruptor &amp; <code>GAPB</code> v1 throughput, Adaptive Hardware-Symbiotic Engine efficiency, and zero-trust enterprise security across 43 zero-<code>unsafe</code> Rust crates and 18 unified protocols. All specifications, conformance tests, reproducible benchmarks, and Apache-2.0 source artifacts are openly published for verification and reuse.</p>
+  <p>GAP <code>v2.1.1</code> (Milestones M0&ndash;M22) reconciles MCP usability, A2A dual-tier tasks, AG-UI streaming, semantic-first browser/desktop computer use, Tree-sitter <code>0.27.1</code> vectorless AST/LSP/Docs, cost-capped media <code>ArtifactRef</code> timelines, LMAX Disruptor &amp; <code>GAPB</code> v1 throughput, Adaptive Hardware-Symbiotic Engine efficiency, and zero-trust enterprise security across 43 zero-<code>unsafe</code> Rust crates and 18 unified protocols. All specifications, conformance tests, reproducible benchmarks, and Apache-2.0 source artifacts are openly published for verification and reuse.</p>
 
   <h2>References</h2>
   <ol class="refs">

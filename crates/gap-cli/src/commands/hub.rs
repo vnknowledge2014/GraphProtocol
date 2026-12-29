@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clap::{Args, Subcommand};
+#[cfg(unix)]
 use gap_core::traits::GraphqlRequest;
 use gap_core::transport_mode::{EndpointUri, TransportModesConfig};
 use gap_sec::crypto::{hex_decode, hex_encode};
@@ -20,7 +21,9 @@ use gap_server::{
     CancellationToken, EmbeddedGatewayBuilder, ServerFile, TransportMetrics,
     TransportModesStatusSnapshot,
 };
-use serde_json::{Map as JsonMap, Value, json};
+#[cfg(unix)]
+use serde_json::Map as JsonMap;
+use serde_json::{Value, json};
 
 #[cfg(unix)]
 use gap_server::local_ipc::LocalIpcClient;

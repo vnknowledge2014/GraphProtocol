@@ -58,8 +58,8 @@ jobs:
       - name: Run conformance suite
         run: CI=1 cargo nextest run --no-pager -j 1 -p gap-conformance
 
-  build-reproducible:
-    name: Build (${{ matrix.target }})
+  build-linux:
+    name: Build Linux (${{ matrix.target }})
     needs: verify
     strategy:
       fail-fast: false
@@ -68,13 +68,11 @@ jobs:
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             verify_repro: true
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
-            verify_repro: false
-          - os: macos-15
-            target: aarch64-apple-darwin
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
             verify_repro: false
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     env:
       CARGO_BUILD_TARGET: ${{ matrix.target }}
     steps:
@@ -99,14 +97,14 @@ jobs:
           ./dist/build-reproducible.sh
           cmp target/dist-1/gap target/dist-2/gap
           diff -u target/dist-1/gap.sha256 target/dist-2/gap.sha256
+      - name: Smoke-test native Linux binary
+        run: |
+          ./target/dist-1/gap --version
+          ./target/dist-1/gap --help >/dev/null
       - name: Package tarball and checksum
         run: |
           tar -C target/dist-1 -czf "gap-${{ matrix.target }}.tar.gz" gap
-          if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "gap-${{ matrix.target }}.tar.gz" > "gap-${{ matrix.target }}.tar.gz.sha256"
-          else
-            shasum -a 256 "gap-${{ matrix.target }}.tar.gz" > "gap-${{ matrix.target }}.tar.gz.sha256"
-          fi
+          sha256sum "gap-${{ matrix.target }}.tar.gz" > "gap-${{ matrix.target }}.tar.gz.sha256"
       - name: Upload target artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -114,6 +112,111 @@ jobs:
           path: |
             gap-${{ matrix.target }}.tar.gz
             gap-${{ matrix.target }}.tar.gz.sha256
+
+  build-macos:
+    name: Build macOS (Intel + ARM64 + Universal)
+    needs: verify
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install Rust toolchain (x86_64 + aarch64)
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: '1.98.1'
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+      - name: Build macOS Intel (x86_64-apple-darwin)
+        env:
+          CARGO_BUILD_TARGET: x86_64-apple-darwin
+          OUT_DIR: target/dist-x86_64
+        run: |
+          ./dist/build-reproducible.sh
+          test "$(lipo -archs target/dist-x86_64/gap)" = "x86_64"
+          ./target/dist-x86_64/gap --version
+          ./target/dist-x86_64/gap --help >/dev/null
+      - name: Cross-compile macOS Apple Silicon (aarch64-apple-darwin)
+        env:
+          CARGO_BUILD_TARGET: aarch64-apple-darwin
+          OUT_DIR: target/dist-aarch64
+        run: |
+          ./dist/build-reproducible.sh
+          test "$(lipo -archs target/dist-aarch64/gap)" = "arm64"
+      - name: Assemble & verify macOS Universal binary (lipo)
+        run: |
+          mkdir -p target/dist-universal
+          lipo -create -output target/dist-universal/gap \
+            target/dist-x86_64/gap \
+            target/dist-aarch64/gap
+          ARCHS="$(lipo -archs target/dist-universal/gap)"
+          echo "Universal archs: ${ARCHS}"
+          printf '%s\n' "${ARCHS}" | grep -qw x86_64
+          printf '%s\n' "${ARCHS}" | grep -qw arm64
+          ./target/dist-universal/gap --version
+          ./target/dist-universal/gap --help >/dev/null
+      - name: Package macOS tarballs and checksums
+        run: |
+          tar -C target/dist-x86_64 -czf gap-x86_64-apple-darwin.tar.gz gap
+          shasum -a 256 gap-x86_64-apple-darwin.tar.gz > gap-x86_64-apple-darwin.tar.gz.sha256
+          tar -C target/dist-aarch64 -czf gap-aarch64-apple-darwin.tar.gz gap
+          shasum -a 256 gap-aarch64-apple-darwin.tar.gz > gap-aarch64-apple-darwin.tar.gz.sha256
+          tar -C target/dist-universal -czf gap-universal-apple-darwin.tar.gz gap
+          shasum -a 256 gap-universal-apple-darwin.tar.gz > gap-universal-apple-darwin.tar.gz.sha256
+      - name: Upload macOS target artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-macos
+          path: |
+            gap-x86_64-apple-darwin.tar.gz
+            gap-x86_64-apple-darwin.tar.gz.sha256
+            gap-aarch64-apple-darwin.tar.gz
+            gap-aarch64-apple-darwin.tar.gz.sha256
+            gap-universal-apple-darwin.tar.gz
+            gap-universal-apple-darwin.tar.gz.sha256
+
+  build-windows:
+    name: Build Windows (x86_64-pc-windows-msvc)
+    needs: verify
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: '1.98.1'
+          targets: x86_64-pc-windows-msvc
+      - name: Build Windows MSVC release binary
+        shell: bash
+        env:
+          OUT_DIR: target/dist-1
+        run: ./dist/build-reproducible.sh
+      - name: Smoke-test native Windows binary
+        shell: bash
+        run: |
+          ./target/dist-1/gap.exe --version
+          ./target/dist-1/gap.exe --help >/dev/null
+      - name: Package Windows zip and checksum
+        shell: pwsh
+        run: |
+          Compress-Archive -Path target/dist-1/gap.exe -DestinationPath gap-x86_64-pc-windows-msvc.zip -Force
+          $hash = (Get-FileHash -Path gap-x86_64-pc-windows-msvc.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  gap-x86_64-pc-windows-msvc.zip" | Out-File -FilePath gap-x86_64-pc-windows-msvc.zip.sha256 -Encoding ascii -NoNewline
+          Add-Content -Path gap-x86_64-pc-windows-msvc.zip.sha256 -Value "`n" -NoNewline
+      - name: Upload Windows target artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-x86_64-pc-windows-msvc
+          path: |
+            gap-x86_64-pc-windows-msvc.zip
+            gap-x86_64-pc-windows-msvc.zip.sha256
 
   sbom:
     name: Generate CycloneDX SBOM (SEC-101)
@@ -127,16 +230,24 @@ jobs:
         run: |
           python3 dist/generate-sbom.py \
             --out sbom.cdx.json \
-            --timestamp "2026-11-16T00:00:00Z"
+            --timestamp "2026-12-29T00:00:00Z"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-sbom
           path: sbom.cdx.json
 
   container:
-    name: Build Distroless Container (OPS-041, SEC-101)
+    name: Build Distroless Container (${{ matrix.arch }})
     needs: verify
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
       packages: write
@@ -155,11 +266,13 @@ jobs:
           build-args: |
             SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
       - name: Verify container runs non-root smoke check
-        run: docker run --rm gap:ci --help
+        run: |
+          docker run --rm gap:ci --version
+          docker run --rm gap:ci --help >/dev/null
 
   sign-and-provenance:
     name: Sign Artifacts (Cosign) & SLSA Provenance (SEC-101)
-    needs: [build-reproducible, sbom, container]
+    needs: [build-linux, build-macos, build-windows, sbom, container]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -179,7 +292,7 @@ jobs:
         uses: sigstore/cosign-installer@d58896d6a1865668819e1d91763c7751a165e159 # v3.9.2
       - name: Sign release archives and SBOM with keyless cosign
         run: |
-          for file in artifacts/gap-*.tar.gz artifacts/sbom.cdx.json; do
+          for file in artifacts/gap-*.tar.gz artifacts/gap-*.zip artifacts/sbom.cdx.json; do
             cosign sign-blob --yes \
               --bundle "${file}.sigstore.json" \
               "${file}"
@@ -189,6 +302,7 @@ jobs:
         with:
           subject-path: |
             artifacts/gap-*.tar.gz
+            artifacts/gap-*.zip
             artifacts/sbom.cdx.json
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2

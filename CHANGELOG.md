@@ -10,6 +10,23 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-29
+
+### Added & Changed — GAP `v2.1.1` (SOTA Cross-Platform Release & CI Adaptation)
+
+- **6 Signed Cross-Platform Release Archives (`.github/workflows/release.yml`, `dist/build-reproducible.sh`, `dist/dist-workspace.toml`):**
+  - Replaced congested `macos-15` ARM64 runner dependency with reliable native + cross-compile architecture: `build-macos` (`macos-15-intel`, `MACOSX_DEPLOYMENT_TARGET=13.0`) now builds native `x86_64-apple-darwin`, cross-compiles `aarch64-apple-darwin`, and assembles/smoke-tests `gap-universal-apple-darwin` via `lipo`.
+  - Added native Linux ARM64 (`ubuntu-24.04-arm` → `aarch64-unknown-linux-gnu`) alongside bit-reproducible Linux x86_64 (`ubuntu-24.04` → `x86_64-unknown-linux-gnu`), plus native Windows x64 (`windows-2025` → `x86_64-pc-windows-msvc` `.zip` + `.sha256`).
+  - Upgraded distroless container builds to dual-arch (`linux/amd64` + `linux/arm64`) with `--version` smoke checks, and extended Cosign keyless signing + SLSA v1.0 provenance to cover all `.tar.gz`, `.zip`, and `sbom.cdx.json` artifacts (`20` release assets total).
+- **Windows / Non-Unix Compatibility Fixes (`gap-ngc-sdk`, `gap-cli`):**
+  - Extended `non_unix_stub::UdsConnectorClient` in `crates/gap-ngc-sdk/src/uds.rs` with `connect_with_config`, `socket_path`, `is_closed`, and `close` so `gap-ngc-peer` compiles cleanly on Windows under `-D warnings`.
+  - Added `USERPROFILE` fallback to `resolve_gap_home_dir()` in `crates/gap-cli/src/commands/peer.rs` and gated Unix-only imports/bindings (`Duration`, `req_val` `mut`, `GraphqlRequest`, `JsonMap`) in `exec.rs` and `hub.rs`.
+  - Updated `dist/build-reproducible.sh` to handle Windows `.exe` outputs and `MACOSX_DEPLOYMENT_TARGET=13.0` on Darwin targets.
+- **Continuous Cross-Platform CI & Nightly Stability (`.github/workflows/ci.yml`, `nightly.yml`):**
+  - Added `cargo check --locked --target aarch64-apple-darwin -p gap-cli --bin gap` to the macOS Intel CI job, plus a parallel `cross-platform` matrix testing `ubuntu-24.04-arm` and `windows-2025` on code changes.
+  - Pinned `nightly.yml` fuzz jobs to `nightly-2026-12-28` (last green run `52263357059`) to avoid upstream `rustc nightly` `2026-12-29` breaking third-party `asn1-rs 0.7.2` (`oid.rs:258`).
+- **Docs, Paper, Portal, Skill & Launch Videos:** Synced workspace, `CITATION.cff`, `skills/gap-protocol/`, `README(.vi).md`, `book/src/introduction.md`, `docs/paper/GAP-PAPER.md`, `paper/main.tex`, `paper/gap-paper.{html,pdf}`, 56-page bilingual portal, and audited 1080p EN (`105.65s`) / VI (`87.00s`) launch videos to `v2.1.1`.
+
 ## [2.1.0] - 2026-12-28
 
 ### Added & Changed — GAP `v2.1.0` (`Milestone M22`, `WP-M22-01`..`WP-M22-10`, `ADR-060`..`ADR-064`, `spec/21`..`spec/23`)

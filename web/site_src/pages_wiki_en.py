@@ -87,7 +87,7 @@ Interactive bilingual encyclopedia generated from `docs/01-DECISIONS.md`, `spec/
                 "id": "protocol-matrix",
                 "h2": "2. 18 Unified Protocols across 16 NGC Adapters + MCP & A2A",
                 "subheadings": [],
-                "html": f"""<p>Sixteen standalone Native Graph Connector crates (<code>adapters/gap-ngc-*</code>, including <code>lsp</code>, <code>docs</code>, and <code>media</code> in <code>v2.1.0</code>) plus <code>gap-mcp</code> and <code>gap-a2a</code> deliver all 18 runtime <code>BranchProtocol</code> variants declared in <code>gap-core</code>. See <a href="{esc(u_err('connectors-overview'))}">Connectors Overview</a> for configuration walkthroughs.</p>"""
+                "html": f"""<p>Sixteen standalone Native Graph Connector crates (<code>adapters/gap-ngc-*</code>, including <code>lsp</code>, <code>docs</code>, and <code>media</code> in <code>v2.1.1</code>) plus <code>gap-mcp</code> and <code>gap-a2a</code> deliver all 18 runtime <code>BranchProtocol</code> variants declared in <code>gap-core</code>. See <a href="{esc(u_err('connectors-overview'))}">Connectors Overview</a> for configuration walkthroughs.</p>"""
                 + prot_html,
             },
             {

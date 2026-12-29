@@ -11,7 +11,7 @@ def build_skill_vi() -> dict[str, dict]:
 
     page = {
         "lead": (
-            "Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.1.0 — gồm 18 giao thức hợp nhất (lsp, docs/Obsidian/PDF/Office, media ArtifactRef), hồ sơ [a2a] 2 tầng, Tree-sitter 0.27 vectorless AST, Động cơ Thích ứng M21 ([engine], OPT-001..016), 43/43 crate không unsafe, 64 ADR, Computer Use, System-1 Decision v2, vòng đệm LMAX Disruptor, GAPB v1, 0-3 chế độ truyền tải động và Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
+            "Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.1.1 — gồm 18 giao thức hợp nhất (lsp, docs/Obsidian/PDF/Office, media ArtifactRef), hồ sơ [a2a] 2 tầng, Tree-sitter 0.27 vectorless AST, Động cơ Thích ứng M21 ([engine], OPT-001..016), 43/43 crate không unsafe, 64 ADR, Computer Use, System-1 Decision v2, vòng đệm LMAX Disruptor, GAPB v1, 0-3 chế độ truyền tải động và Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
         ),
         "learn_bullets": [
             "Tải trọn gói gap-protocol.zip hoặc tải lẻ từng tệp SKILL.md, tài liệu tham chiếu, file cấu hình mẫu và script kiểm chứng.",
@@ -66,7 +66,7 @@ def build_skill_vi() -> dict[str, dict]:
                 "subheadings": [],
                 "html": """<p>Sau khi cài gói skill (hoặc chép <code>SKILL.md</code> vào hướng dẫn hệ thống), bạn có thể giao việc ngay cho AI Agent bằng mẫu sau:</p>"""
                 + code_block(
-                    "Hãy đọc skill gap-protocol và khảo sát kho mã nguồn hiện tại.\nDựa theo assets/gap.starter.toml và assets/policy.starter.cedar, hãy cấu hình cổng gateway GAP v2.1.0 (kèm [a2a] 2 tầng, nhánh lsp/docs/media, [engine] AdaptiveEngineConfig, [router] System-1 v2/TLS, [server.runtime], [gateway.fast_path], [transport_modes], SnapshotCache, tùy chọn [gateway.response_cache], hoặc nhúng embed-minimal/embed-ipc trong Rust), kiểm tra qua gap config check && gap doctor, và xác minh gap hub / gap exec --framing auto / Query.gap.decide mà vẫn giữ nguyên nguyên tắc Cedar default-deny.",
+                    "Hãy đọc skill gap-protocol và khảo sát kho mã nguồn hiện tại.\nDựa theo assets/gap.starter.toml và assets/policy.starter.cedar, hãy cấu hình cổng gateway GAP v2.1.1 (kèm [a2a] 2 tầng, nhánh lsp/docs/media, [engine] AdaptiveEngineConfig, [router] System-1 v2/TLS, [server.runtime], [gateway.fast_path], [transport_modes], SnapshotCache, tùy chọn [gateway.response_cache], hoặc nhúng embed-minimal/embed-ipc trong Rust), kiểm tra qua gap config check && gap doctor, và xác minh gap hub / gap exec --framing auto / Query.gap.decide mà vẫn giữ nguyên nguyên tắc Cedar default-deny.",
                     "text",
                     "skill-starter-prompt",
                     "vi",

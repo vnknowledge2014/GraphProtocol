@@ -2,7 +2,7 @@
 
 ## 1. Post-Quantum Cryptography & Key Deprecations (`SEC-112`, `SEC-113`, `REC-011`)
 
-GAP `v2.1.0` ships **`43/43` workspace crates enforcing `#![forbid(unsafe_code)]`** (including `gap-s1`, which retired `UNS-001`..`UNS-005` in `M20`), `64` ADRs, `18` unified protocols, negative-only zero-trust probabilistic filters (`OPT-001`, `ADR-057`), lock-free Aho-Corasick `Redactor` (`OPT-008`, `8.19x`), Cedar equivalence-class bitsets (`OPT-009`, `61.51x` on 20-policy / `13.25x` on 3-policy, authoritative Cedar verification before any `Allow`), `gap-approval-v2` tenant/branch/TTL-bound destructive approvals, and pure-Rust (`#![forbid(unsafe_code)]`, zero `aws-lc-rs`, zero `webpki-roots`) NIST post-quantum primitives via `fips203` (`ML-KEM-768`/`1024`) and `fips204` (`ML-DSA-65`/`87`):
+GAP `v2.1.1` ships **`43/43` workspace crates enforcing `#![forbid(unsafe_code)]`** (including `gap-s1`, which retired `UNS-001`..`UNS-005` in `M20`), `64` ADRs, `18` unified protocols, negative-only zero-trust probabilistic filters (`OPT-001`, `ADR-057`), lock-free Aho-Corasick `Redactor` (`OPT-008`, `8.19x`), Cedar equivalence-class bitsets (`OPT-009`, `61.51x` on 20-policy / `13.25x` on 3-policy, authoritative Cedar verification before any `Allow`), `gap-approval-v2` tenant/branch/TTL-bound destructive approvals, and pure-Rust (`#![forbid(unsafe_code)]`, zero `aws-lc-rs`, zero `webpki-roots`) NIST post-quantum primitives via `fips203` (`ML-KEM-768`/`1024`) and `fips204` (`ML-DSA-65`/`87`):
 
 - **RSA-2048 Banned:** `MIN_RSA_MODULUS_BITS = 4096`. `RS256` JWT validation is **disabled by default** in `JwtValidationConfig::new()`; opt-in legacy `RS256` requires `>= 4096`-bit RSA modulus via `JwtValidationConfig::with_legacy_rsa4096_rs256(...)`.
 - **PQ & Hybrid JWT/JWKS (`gap-sec::authn`):** Supports `ML-DSA-65`, `ML-DSA-87`, and hybrid `Ed25519+ML-DSA-65` tokens with IETF `kty: "AKP"` and `kty: "GAP-HYBRID"` JWKs, or `JwtValidationConfig::strict_pqc(...)`.
@@ -47,7 +47,7 @@ Built on immutable `v2.0.0` (`9dde231`) with `0` new external crates and `40/40`
 - **Amplification, Shadowing & FP Regressions (`r11`, `r12`):** Fixed query amplification, variable/field shadowing, and false-positive regressions across `gap-ql`, `gap-plan`, and `gap-transport`.
 - **`LimitsConfig` Propagation (`assemble.rs`):** Propagated configured `LimitsConfig` to MCP `McpFacade::builder().limits(...)`, AG-UI `AgUiFacade::with_limits(...)`, and A2A `ServerA2aTaskBackend::with_limits(...)`, mapping A2A `ComplexityExceeded`/`DepthExceeded` to HTTP `400 INVALID_ARGUMENT`.
 
-## 6. GAP `v2.1.0` (`M22`) Confinement, Privacy & Cost-Cap Hardening
+## 6. GAP `v2.1.1` (`M22`) Confinement, Privacy & Cost-Cap Hardening
 
 - **A2A Fleet Introspection (`PROF-001`..`008`):** `runtime_profile = "lite"` default; `enterprise` + `fleet_introspection.enabled` requires mTLS or local Unix IPC (`require_mtls_or_ipc = false` rejected in `Profile::Prod`), `max_trust_tier <= T1`, Cedar `AdminSchema`, shared `Arc<Redactor>`, single-pass `<gap:untrusted>` spotlighting, and `INV-20` loop guards.
 - **`gap-ngc-code` Plugins (`KGR-008`, `KGR-010`):** Symlink-confined root walks; external grammar plugins require absolute paths + 64-hex `sha256` pin and kill/reap immediately on stdout/stderr byte-cap breach.

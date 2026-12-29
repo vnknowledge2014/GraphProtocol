@@ -40,7 +40,7 @@
   \small Repository: \href{\GapRepoUrl}{\texttt{\GapRepoUrl}}
 }
 
-\date{December 29, 2026 \quad (Reference Release \texttt{v2.1.0} / Milestones M0--M22)}
+\date{December 29, 2026 \quad (Reference Release \texttt{v2.1.1} / Milestones M0--M22)}
 
 \begin{document}
 \maketitle
@@ -73,7 +73,7 @@ We propose \textbf{Graph Agent Protocol (GAP)}, a unified typed protocol and ref
   \item \textbf{Zero-Trust Governance Controls (\S\ref{sec:sec}):} Combine Cedar default-deny policies~\cite{cutler2024cedar}, tenant-keyed isolation across caches/stores/audits, description-hash pinning with fail-closed \texttt{DRIFT} freeze against MCP rug pulls, DNS-pinned SSRF egress defense, OS sandboxing, and tamper-evident BLAKE3 audit chains.
   \item \textbf{Empirical Router \& Conformal Gating Discovery (\S\ref{sec:eval}):} Using \texttt{RouteBench}, we prove why default zero-shot neural System-1 checkpoints fail deployment gates (\textbf{14.29\%} debiased top-1 at 73.85\,ms p95), validating our fail-safe architectural choice to ship deterministic BM25+structural routing (\textbf{95.24\%} test / \textbf{97.22\%} held-out top-1 at \textbf{0.887\,ms} p95) without breaking protocol semantics.
   \item \textbf{Honest Crossover Benchmarks (\texttt{GAP-Bench}) \& Negative Results:} We measure Direct-MCP vs.\ GAP across uncached and 0.10$\times$ prefix-cached regimes for $N \in \{10, 50, 200, 1000\}$ and quantify both massive gains (up to \textbf{95.34$\times$} on joins, \textbf{208.68$\times$} on code graphs) and exact negative crossover cells ($N \le 50$ cached flat RPC; X-1 wire columnarization deferral).
-  \item \textbf{Full Rust Reference System, GAP \texttt{v1.1}--\texttt{v2.1.0} (M0--M22) (\S\ref{sec:proto}--\S\ref{sec:impl}):} 43 layered crates with \textbf{43/43 \texttt{\#![forbid(unsafe\_code)]}}, pure-Rust NIST FIPS 203/204 PQC (\texttt{X25519MLKEM768} TLS 1.3 + QUIC, \texttt{ML-DSA-65/87} receipts/JWK, RSA-2048 removed), 18 unified \texttt{gap.toml} protocols (16 NGC crates + MCP + A2A), 64 ADRs, 190/190 WPs, 582 requirements (283 \texttt{MUST}, 5,836 markers), 22 CLI subcommands, LMAX Disruptor rings \& \texttt{GAPB} v1 binary IPC (M17), System-1 v2 over PQC HTTPS (M18), full-workspace \texttt{r7--r12} security hardening (M20/\texttt{v2.0.1}), the Adaptive Hardware-Symbiotic Engine (M21), and M22 A2A dual-tier profiles, Tree-sitter \texttt{0.27.1} vectorless AST, sandboxed LSP, Obsidian/PDF/Office docs, and cost-capped media \texttt{ArtifactRef} timelines.
+  \item \textbf{Full Rust Reference System, GAP \texttt{v1.1}--\texttt{v2.1.1} (M0--M22) (\S\ref{sec:proto}--\S\ref{sec:impl}):} 43 layered crates with \textbf{43/43 \texttt{\#![forbid(unsafe\_code)]}}, pure-Rust NIST FIPS 203/204 PQC (\texttt{X25519MLKEM768} TLS 1.3 + QUIC, \texttt{ML-DSA-65/87} receipts/JWK, RSA-2048 removed), 18 unified \texttt{gap.toml} protocols (16 NGC crates + MCP + A2A), 64 ADRs, 190/190 WPs, 582 requirements (283 \texttt{MUST}, 5,836 markers), 22 CLI subcommands, LMAX Disruptor rings \& \texttt{GAPB} v1 binary IPC (M17), System-1 v2 over PQC HTTPS (M18), full-workspace \texttt{r7--r12} security hardening (M20/\texttt{v2.0.1}), the Adaptive Hardware-Symbiotic Engine (M21), and M22 A2A dual-tier profiles, Tree-sitter \texttt{0.27.1} vectorless AST, sandboxed LSP, Obsidian/PDF/Office docs, and cost-capped media \texttt{ArtifactRef} timelines.
 \end{itemize}
 
 % ----------------------------------------------------------------------
@@ -215,7 +215,7 @@ Milestone M21 (\texttt{spec/20-adaptive-engine.md}, \texttt{ADR-057}--\texttt{AD
   \item \textbf{Bloom Semi-Join, \texttt{ColumnarSoaTable} \& SQLite \texttt{RotatingNegativeShield} (\texttt{OPT-012}--\texttt{013}):} Tenant-scoped \texttt{BloomSemiJoinFilter} pushdown shrinks join wire payloads before hash-indexed reconciliation, lossless \texttt{ColumnarSoaTable} compacts analytical rows in RAM, and dual-window \texttt{RotatingNegativeShield} fronts SQLite \texttt{IdempotencyStore} to short-circuit fresh idempotency keys in memory with zero false negatives.
 \end{itemize}
 
-\subsection{M22 (\texttt{v2.1.0}): A2A Dual-Tier Profiles, Vectorless AST/LSP/Docs \& Media Pipelines}
+\subsection{M22 (\texttt{v2.1.1}): A2A Dual-Tier Profiles, Vectorless AST/LSP/Docs \& Media Pipelines}
 \label{sec:m22}
 Milestone M22 (\texttt{spec/21}--\texttt{spec/23}, \texttt{ADR-060}--\texttt{ADR-064}) expands GAP to \textbf{18 unified protocols} and \textbf{43/43 \texttt{\#![forbid(unsafe\_code)]}} crates (\textbf{64} ADRs, \textbf{190/190} WPs):
 \begin{itemize}
@@ -476,7 +476,7 @@ Table~\ref{tab:m21} validates all six M21 suites with \textbf{zero new external 
 
 \begin{table*}[t]
 \centering
-\caption{GAP \texttt{v2.1.0} (M22) release benchmarks (\texttt{bench/results/m22/*.json}, release profile, \texttt{Darwin 25.6.0 x86\_64}, \texttt{i9-9980HK}, 16 cores, \texttt{rustc 1.100.1}, base \texttt{5709eee}/\texttt{c120911}, \texttt{all\_m22\_gates\_pass = true}).}
+\caption{GAP \texttt{v2.1.1} (M22) release benchmarks (\texttt{bench/results/m22/*.json}, release profile, \texttt{Darwin 25.6.0 x86\_64}, \texttt{i9-9980HK}, 16 cores, \texttt{rustc 1.100.1}, base \texttt{5709eee}/\texttt{c120911}, \texttt{all\_m22\_gates\_pass = true}).}
 \label{tab:m22}
 \scriptsize
 \begin{tabular}{@{}lllll@{}}
@@ -509,7 +509,7 @@ Hartig and P\'erez~\cite{hartig2018graphql} established formal NL-complete evalu
 
 Several external validation exercises remain gated on multi-day connected cloud infrastructure rather than offline hardware: 72-hour continuous release soak execution, 24-hour nightly libFuzzer campaigns, live frontier LLM API sweeps under \texttt{gapbench}, multi-node 10k\,rps reference runs, and Linux CI OIDC signing/attestation. Likewise, macOS Seatbelt sandboxing serves solely local development while production Linux targets Bubblewrap/Landlock isolation, and locally our HTTP/2 (short-lived Python \texttt{urllib} clients to external subprocesses), HTTP/3 (persistent multiplexed QUIC connections to in-process fixtures), and M17/M21 loopback microbenchmarks measure distinct topologies reported transparently above.
 
-Nevertheless, GAP \texttt{v2.1.0} (Milestones M0--M22) demonstrates that AI agent infrastructure need not trade determinism, throughput, or memory safety for scale. By unifying typed GraphQL-profile contracts, three-level progressive disclosure, batched federation, equivalence-class Cedar authorization, safe-Rust LMAX Disruptor rings and \texttt{GAPB} v1 binary IPC, Adaptive Hardware-Symbiotic Engine optimizations, System-1 v2 over native \texttt{gap-net} PQC HTTPS, semantic-first browser/desktop computer use, A2A dual-tier profiles, Tree-sitter \texttt{0.27.1} vectorless AST/LSP/Docs, cost-capped media \texttt{ArtifactRef} timelines, and wait-free immutable snapshots across \textbf{43 zero-\texttt{unsafe} Rust crates} and \textbf{18 unified protocols} backed by a zero-advisory supply chain, GAP reconciles MCP, A2A, AG-UI, analytical/multi-model data adapters, and enterprise zero-trust governance behind a single verifiable architecture. All specifications, conformance suites, reproduction scripts, and paper artifacts are open-sourced under Apache-2.0 at \url{https://github.com/vnknowledge2014/GraphProtocol}.
+Nevertheless, GAP \texttt{v2.1.1} (Milestones M0--M22) demonstrates that AI agent infrastructure need not trade determinism, throughput, or memory safety for scale. By unifying typed GraphQL-profile contracts, three-level progressive disclosure, batched federation, equivalence-class Cedar authorization, safe-Rust LMAX Disruptor rings and \texttt{GAPB} v1 binary IPC, Adaptive Hardware-Symbiotic Engine optimizations, System-1 v2 over native \texttt{gap-net} PQC HTTPS, semantic-first browser/desktop computer use, A2A dual-tier profiles, Tree-sitter \texttt{0.27.1} vectorless AST/LSP/Docs, cost-capped media \texttt{ArtifactRef} timelines, and wait-free immutable snapshots across \textbf{43 zero-\texttt{unsafe} Rust crates} and \textbf{18 unified protocols} backed by a zero-advisory supply chain, GAP reconciles MCP, A2A, AG-UI, analytical/multi-model data adapters, and enterprise zero-trust governance behind a single verifiable architecture. All specifications, conformance suites, reproduction scripts, and paper artifacts are open-sourced under Apache-2.0 at \url{https://github.com/vnknowledge2014/GraphProtocol}.
 
 \begin{thebibliography}{99}
 

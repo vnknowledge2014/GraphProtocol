@@ -199,7 +199,7 @@ def build_primers_vi() -> dict[str, dict]:
             },
             {
                 "id": "primer-mesh",
-                "h2": "5. Mesh Nhúng, IPC Cục bộ (`embed-ipc`) & A2A Hai Chế độ (`v2.1.0`)",
+                "h2": "5. Mesh Nhúng, IPC Cục bộ (`embed-ipc`) & A2A Hai Chế độ (`v2.1.1`)",
                 "subheadings": [],
                 "html": render_primer_widget(
                     "mesh",

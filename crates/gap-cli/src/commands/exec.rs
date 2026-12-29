@@ -8,6 +8,7 @@
 
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::time::Duration;
 
 use clap::{Args, ValueEnum};
@@ -320,6 +321,7 @@ async fn handle_exec_ndjson(
     let mut line_num: usize = 0;
     let mut worst_code = EXIT_OK;
     let mut buf = String::new();
+    #[cfg(unix)]
     let timeout = Duration::from_millis(timeout_ms.max(1));
 
     loop {
@@ -352,7 +354,7 @@ async fn handle_exec_ndjson(
             );
         }
 
-        let mut req_val: Value = match serde_json::from_str(trimmed) {
+        let req_val: Value = match serde_json::from_str(trimmed) {
             Ok(v) => v,
             Err(err) => {
                 return emit_err(
@@ -366,6 +368,7 @@ async fn handle_exec_ndjson(
 
         #[cfg(unix)]
         if let Some(ref mut uds) = persistent_uds {
+            let mut req_val = req_val;
             let resp = if framing == FramingMode::Binary {
                 let gql_req: GraphqlRequest = match serde_json::from_value(req_val) {
                     Ok(r) => r,

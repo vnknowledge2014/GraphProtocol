@@ -87,7 +87,7 @@ Bách khoa tương tác song ngữ trích xuất trực tiếp từ `docs/01-DEC
                 "id": "protocol-matrix",
                 "h2": "2. 18 Giao Thức Hợp Nhất Trên 16 Adapter NGC + MCP & A2A",
                 "subheadings": [],
-                "html": f"""<p>16 crate adapter độc lập (<code>adapters/gap-ngc-*</code>, bổ sung <code>lsp</code>, <code>docs</code> và <code>media</code> ở bản <code>v2.1.0</code>) kết hợp cùng <code>gap-mcp</code> và <code>gap-a2a</code> cung cấp đầy đủ 18 giao thức <code>BranchProtocol</code> trong <code>gap-core</code>. Xem hướng dẫn tích hợp tại <a href="{esc(u_err('connectors-overview'))}">Tổng quan Kết nối Dữ liệu</a>.</p>"""
+                "html": f"""<p>16 crate adapter độc lập (<code>adapters/gap-ngc-*</code>, bổ sung <code>lsp</code>, <code>docs</code> và <code>media</code> ở bản <code>v2.1.1</code>) kết hợp cùng <code>gap-mcp</code> và <code>gap-a2a</code> cung cấp đầy đủ 18 giao thức <code>BranchProtocol</code> trong <code>gap-core</code>. Xem hướng dẫn tích hợp tại <a href="{esc(u_err('connectors-overview'))}">Tổng quan Kết nối Dữ liệu</a>.</p>"""
                 + prot_html,
             },
             {

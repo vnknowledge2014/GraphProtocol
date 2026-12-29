@@ -37,13 +37,22 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ "${TARGET_TRIPLE}" == *"apple-darwin"* ]]; then
+  export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
+fi
+
+BIN_EXT=""
+if [[ "${TARGET_TRIPLE}" == *"windows"* ]] || [[ "${OS:-}" == "Windows_NT" ]]; then
+  BIN_EXT=".exe"
+fi
+
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${ROOT_DIR}=/gap-src"
 
 if [[ -n "${TARGET_TRIPLE}" ]]; then
   EXTRA_CARGO_ARGS+=("--target" "${TARGET_TRIPLE}")
-  BIN_PATH="${ROOT_DIR}/target/${TARGET_TRIPLE}/release/gap"
+  BIN_PATH="${ROOT_DIR}/target/${TARGET_TRIPLE}/release/gap${BIN_EXT}"
 else
-  BIN_PATH="${ROOT_DIR}/target/release/gap"
+  BIN_PATH="${ROOT_DIR}/target/release/gap${BIN_EXT}"
 fi
 
 if [[ ${#EXTRA_CARGO_ARGS[@]} -gt 0 ]]; then
@@ -51,12 +60,12 @@ if [[ ${#EXTRA_CARGO_ARGS[@]} -gt 0 ]]; then
 else
   cargo build --release --locked -p gap-cli --bin gap
 fi
-if [[ ! -x "${BIN_PATH}" ]]; then
+if [[ ! -f "${BIN_PATH}" ]]; then
   echo "Expected compiled binary at ${BIN_PATH}" >&2
   exit 1
 fi
 
-cp "${BIN_PATH}" "${OUT_DIR}/gap"
+cp "${BIN_PATH}" "${OUT_DIR}/gap${BIN_EXT}"
 
 sha256_file() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -66,6 +75,6 @@ sha256_file() {
   fi
 }
 
-sha256_file "${OUT_DIR}/gap" > "${OUT_DIR}/gap.sha256"
-echo "Built reproducible binary: ${OUT_DIR}/gap"
+sha256_file "${OUT_DIR}/gap${BIN_EXT}" > "${OUT_DIR}/gap.sha256"
+echo "Built reproducible binary: ${OUT_DIR}/gap${BIN_EXT}"
 cat "${OUT_DIR}/gap.sha256"

@@ -199,7 +199,7 @@ def build_primers_en() -> dict[str, dict]:
             },
             {
                 "id": "primer-mesh",
-                "h2": "5. Embedded Mesh, Local IPC (`embed-ipc`) & Dual-Mode A2A (`v2.1.0`)",
+                "h2": "5. Embedded Mesh, Local IPC (`embed-ipc`) & Dual-Mode A2A (`v2.1.1`)",
                 "subheadings": [],
                 "html": render_primer_widget(
                     "mesh",

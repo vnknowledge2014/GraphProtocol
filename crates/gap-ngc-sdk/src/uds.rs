@@ -1019,7 +1019,7 @@ mod non_unix_stub {
     }
 
     impl UdsConnectorClient {
-        /// Returns `InvalidArgument` on non-Unix hosts where Unix domain sockets do not exist.
+        /// Returns `Unimplemented` on non-Unix hosts where Unix domain sockets do not exist.
         ///
         /// # Errors
         /// Always returns `NgcErrorCode::Unimplemented`.
@@ -1030,6 +1030,32 @@ mod non_unix_stub {
                 "Unix domain sockets (unix://) are not supported on non-Unix hosts",
             ))
         }
+
+        /// Returns `Unimplemented` on non-Unix hosts where Unix domain sockets do not exist.
+        ///
+        /// # Errors
+        /// Always returns `NgcErrorCode::Unimplemented`.
+        pub async fn connect_with_config(
+            socket_path: &Path,
+            _config: StdioClientConfig,
+        ) -> NgcResult<Self> {
+            Self::connect(socket_path).await
+        }
+
+        /// Returns the configured socket path.
+        #[must_use]
+        pub fn socket_path(&self) -> &Path {
+            &self.socket_path
+        }
+
+        /// Always returns `true` on non-Unix hosts.
+        #[must_use]
+        pub const fn is_closed(&self) -> bool {
+            true
+        }
+
+        /// No-op on non-Unix hosts.
+        pub fn close(&self) {}
     }
 }
 

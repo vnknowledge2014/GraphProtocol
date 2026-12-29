@@ -182,7 +182,7 @@ impl CliExecError {
     }
 }
 
-/// Resolves `~/.gap` (or `$GAP_HOME`) safely.
+/// Resolves `~/.gap` (or `$GAP_HOME`) safely, falling back to `USERPROFILE` on Windows.
 #[must_use]
 pub fn resolve_gap_home_dir() -> PathBuf {
     if let Ok(explicit) = std::env::var("GAP_HOME") {
@@ -193,6 +193,12 @@ pub fn resolve_gap_home_dir() -> PathBuf {
     }
     if let Ok(home) = std::env::var("HOME") {
         let trimmed = home.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed).join(".gap");
+        }
+    }
+    if let Ok(userprofile) = std::env::var("USERPROFILE") {
+        let trimmed = userprofile.trim();
         if !trimmed.is_empty() {
             return PathBuf::from(trimmed).join(".gap");
         }

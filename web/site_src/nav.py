@@ -286,8 +286,8 @@ PAGES = [
         "Releases (M8–M22) & Benchmarks",
         "Lịch sử Phiên bản (M8–M22) & Đo đạc",
         9,
-        "Complete release history from GAP v1.1 (M8) through v2.1.0 (M22 Vectorless Knowledge & Media), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 benchmark tables, and verification gate artifacts.",
-        "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.1.0 (M22 Tri thức Vectorless & Media), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 và cổng kiểm chứng.",
+        "Complete release history from GAP v1.1 (M8) through v2.1.1 (M22 Vectorless Knowledge & Media), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 benchmark tables, and verification gate artifacts.",
+        "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.1.1 (M22 Tri thức Vectorless & Media), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 và cổng kiểm chứng.",
     ),
     (
         "invariants-and-glossary",
@@ -333,7 +333,7 @@ CHROME = {
     "en": {
         "site_name": "GAP Docs",
         "brand_sub": "Docs",
-        "version_badge": "v2.1.0 (M22)",
+        "version_badge": "v2.1.1 (M22)",
         "skip_text": "Skip to article content",
         "docs_nav_aria": "Documentation sections",
         "top_nav_aria": "Primary sections",
@@ -373,7 +373,7 @@ CHROME = {
     "vi": {
         "site_name": "Tài liệu GAP",
         "brand_sub": "Tài liệu",
-        "version_badge": "v2.1.0 (M22)",
+        "version_badge": "v2.1.1 (M22)",
         "skip_text": "Chuyển tới nội dung bài viết",
         "docs_nav_aria": "Danh mục tài liệu",
         "top_nav_aria": "Nhóm tài liệu chính",

@@ -35,9 +35,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Install nightly Rust toolchain
+        # Pinned to last green nightly before upstream rustc 2026-12-29 broke third-party asn1-rs 0.7.2 (oid.rs:258).
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          toolchain: nightly
+          toolchain: nightly-2026-12-28
       - name: Install cargo-fuzz
         uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2
         with:
@@ -47,7 +48,7 @@ jobs:
           workspaces: fuzz -> fuzz/target
       - name: Run bounded nightly fuzz stub
         working-directory: fuzz
-        run: cargo +nightly fuzz run ${{ matrix.target }} --target x86_64-unknown-linux-gnu -- -max_total_time=60
+        run: cargo +nightly-2026-12-28 fuzz run ${{ matrix.target }} --target x86_64-unknown-linux-gnu -- -max_total_time=60
 
   bench:
     name: Benchmark Build & GAP-Bench Stub

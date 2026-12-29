@@ -192,6 +192,13 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Build workspace targets
         run: cargo build --workspace --all-targets
+      - name: Verify macOS Apple Silicon cross-compile (aarch64-apple-darwin)
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo check --locked --target aarch64-apple-darwin -p gap-cli --bin gap
       - name: Run workspace test suite (excluding stress, conformance, and release-latency gates)
         run: cargo nextest run --workspace -E 'not package(gap-snapshot) and not package(gap-conformance) and not package(gapbench) and not test(e2e_typed_path_overhead_p99_under_10ms_with_zero_io_mocks)'
       - name: Run gap-conformance suite serially
@@ -244,3 +251,51 @@ jobs:
             --ignore-filename-regex '(^|/)(bench|crates/gap-conformance|crates/gap-testkit)/' \
             -E 'not test(e2e_typed_path_overhead_p99_under_10ms_with_zero_io_mocks) and not binary(swap_stress)' \
             --summary-only
+
+  cross-platform:
+    name: Cross-Platform Check (${{ matrix.label }})
+    needs: changes
+    if: needs.changes.outputs.code_changed == 'true'
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04-arm
+            label: linux-arm64
+          - os: windows-2025
+            label: windows-x64
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: 'line-tables-only'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: '1.98.1'
+          components: clippy
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2
+        with:
+          tool: cargo-nextest
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Verify Linux ARM64 workspace & smoke tests
+        if: matrix.label == 'linux-arm64'
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo build --locked -p gap-cli --bin gap
+          ./target/debug/gap --version
+          cargo nextest run -p gap-core -p gap-ql -p gap-plan -p gap-route -p gap-sec -p gap-cli
+      - name: Verify Windows x64 workspace & smoke tests
+        if: matrix.label == 'windows-x64'
+        shell: bash
+        run: |
+          cargo clippy --workspace --exclude gapbench --lib --bins -- -D warnings
+          cargo build --locked -p gap-cli --bin gap
+          ./target/debug/gap.exe --version
+          cargo run --locked -p gap-conformance -- --class Core --offline conformance/gql
+          cargo nextest run -p gap-core -p gap-ql -p gap-plan -p gap-route
