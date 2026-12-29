@@ -52,6 +52,9 @@
 - [18 — LMAX High-Throughput Runtime](../../spec/18-lmax-high-throughput.md)
 - [19 — Semantic-First Computer Use & Browser UI Graph](../../spec/19-computer-use.md)
 - [20 — Adaptive Hardware-Symbiotic Engine](../../spec/20-adaptive-engine.md)
+- [21 — A2A Dual-Tier Agent Profiles & Fleet Introspection](../../spec/21-agent-profiles.md)
+- [22 — Vectorless Code AST, Sandboxed LSP & Universal Docs](../../spec/22-knowledge-graph.md)
+- [23 — Media ArtifactRef, Resumable Tasks & Cost-Cap](../../spec/23-media-artifacts.md)
 
 # Architecture, Plan, and Verification
 
@@ -89,6 +92,7 @@
 - [M18 Release Gate Report](../../docs/gates/M18.md)
 - [M19 Release Gate Report](../../docs/gates/M19.md)
 - [M21 Release Gate Report (`v2.0.0`)](../../docs/gates/M21.md)
+- [M22 Release Gate Report (`v2.1.0`)](../../docs/gates/M22.md)
 - [Known Issues Register](../../docs/known-issues.md)
 - [GAP Architecture Paper](../../docs/paper/GAP-PAPER.md)
 

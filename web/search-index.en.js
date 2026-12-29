@@ -53,8 +53,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Product Launch Overview Videos (1080p) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#launch-videos",
-    "snippet": "Watch the 1080p launch overview videos (recorded for v2.0 ; see Releases &amp; Benchmarks for the latest GAP v2.1.0 / M22 18-protocol, 43/43 zero-unsafe metrics): GAP v2.0 Product Launch Ove",
-    "keywords": "Product Launch Overview Videos (1080p) GAP Documentation Hub Watch the 1080p launch overview videos (recorded for v2.0 ; see Releases &amp; Benchmarks for the latest GAP v2.1.0 / M22 18-protocol, 43/43 zero-unsafe metrics): GAP v2.0 Product Launch Overview (English · 1080p) Your browser does not support MP4 playback ( download English MP4 ). Adaptive Hardware-Symbiotic Engine ( M21 ) · Zero-Unsafe Rust. GAP v2.0 Product Launch Overview (Vietnamese · 1080p) Your browser does not support MP4 playback ( downl"
+    "snippet": "Watch the 1080p launch overview videos for GAP v2.1.0 (M22) — covering 18 unified protocols, 43/43 zero-unsafe Rust crates, Vectorless Tree-sitter AST/LSP/Docs, A2A Dual-Tier Profiles, and M",
+    "keywords": "Product Launch Overview Videos (1080p) GAP Documentation Hub Watch the 1080p launch overview videos for GAP v2.1.0 (M22) — covering 18 unified protocols, 43/43 zero-unsafe Rust crates, Vectorless Tree-sitter AST/LSP/Docs, A2A Dual-Tier Profiles, and Media ArtifactRef (see Releases &amp; Benchmarks for full tables): GAP v2.1.0 Product Launch Overview (English · 1080p) Your browser does not support MP4 playback ( download English MP4 ). 18 Protocols · Vectorless AST/LSP/Docs · A2A Profiles · Media ArtifactRe"
   },
   {
     "title": "What is GAP?",
@@ -809,15 +809,15 @@ window.GAP_SEARCH_INDEX = [
     "title": "1. Release Changelog: GAP v1.1 (M8) to v2.1.0 (M22) — Releases (M8–M22) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m8-m15-history",
-    "snippet": "GAP v2.1.0 (Milestone M22 · 2026-12-28 · 43/43 zero- unsafe · 18 protocols · 64 ADRs · 190/190 WPs): Added A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 ",
-    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v2.1.0 (M22) Releases (M8–M22) & Benchmarks GAP v2.1.0 (Milestone M22 · 2026-12-28 · 43/43 zero- unsafe · 18 protocols · 64 ADRs · 190/190 WPs): Added A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 .. 008 ), Tree-sitter 0.27.1 AST + BLAKE3 delta + Vectorless HierarchicalTreeIndex ( ADR-061 , KGR-001 .. 012 , try_patch_same_topology ), gap-ngc-lsp lazy sandboxed LSP bridge with gap-approval-v2 replay guard ( ADR-062 ), gap-ngc-docs universal vectorless do"
+    "snippet": "GAP v2.1.0 (Milestone M22 · 2026-12-29 · 43/43 zero- unsafe · 18 protocols · 64 ADRs · 190/190 WPs): Added A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 ",
+    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v2.1.0 (M22) Releases (M8–M22) & Benchmarks GAP v2.1.0 (Milestone M22 · 2026-12-29 · 43/43 zero- unsafe · 18 protocols · 64 ADRs · 190/190 WPs): Added A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 .. 008 ), Tree-sitter 0.27.1 AST + BLAKE3 delta + Vectorless HierarchicalTreeIndex ( ADR-061 , KGR-001 .. 012 , try_patch_same_topology ), gap-ngc-lsp lazy sandboxed LSP bridge with gap-approval-v2 replay guard ( ADR-062 ), gap-ngc-docs universal vectorless do"
   },
   {
     "title": "2. GAP v2.1.0 (M22) Release Benchmarks (bench/results/m22/) — Releases (M8–M22) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m22-benchmarks",
-    "snippet": "Measured directly against the compiled release binary ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 cores, rustc 1.100.1 , base commit e5",
-    "keywords": "2. GAP v2.1.0 (M22) Release Benchmarks (bench/results/m22/) Releases (M8–M22) & Benchmarks Measured directly against the compiled release binary ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 cores, rustc 1.100.1 , base commit e5e0e87 , schema_version: &quot;gapbench-m22/v1&quot; , all_m22_gates_pass: true ): GAP v2.1.0 (M22) Four-Suite Release Benchmarks (bench/results/m22/) M22 Gate Spec &amp; ADR Measured p50 / p99 Latency Reduction / Pass Rate Safety / Verdict G-M22-1 Code Vectorl"
+    "snippet": "Measured directly against the compiled release binary ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 cores, rustc 1.100.1 , base commit 57",
+    "keywords": "2. GAP v2.1.0 (M22) Release Benchmarks (bench/results/m22/) Releases (M8–M22) & Benchmarks Measured directly against the compiled release binary ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 cores, rustc 1.100.1 , base commit 5709eee / c120911 , schema_version: &quot;gapbench-m22/v1&quot; , all_m22_gates_pass: true ): GAP v2.1.0 (M22) Four-Suite Release Benchmarks (bench/results/m22/) M22 Gate Spec &amp; ADR Measured p50 / p99 Latency Reduction / Pass Rate Safety / Verdict G-M22-1 Co"
   },
   {
     "title": "3. GAP v2.0.0 (M21) Adaptive Engine Release Benchmarks (bench/results/m21/) — Releases (M8–M22) & Benchmarks",

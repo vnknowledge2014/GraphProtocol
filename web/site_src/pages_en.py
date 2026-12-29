@@ -359,7 +359,7 @@ def build_en_part1() -> dict[str, dict]:
                 "subheadings": [],
                 "html": f"""<ul>
   <li><strong>GAP <code>v2.1.0</code> (<code>M22</code>, <code>2026-12-28</code>, <code>18</code> protocols, <code>43/43</code> <code>#![forbid(unsafe_code)]</code>, <code>64</code> ADRs, <code>190/190</code> WPs):</strong> Adds <strong>A2A Dual-Tier Profiles &amp; opt-in <code>T0/T1</code> Fleet Introspection</strong> (<code>ADR-060</code>, <code>PROF-001</code>..<code>008</code>), <strong>Tree-sitter <code>0.27.1</code> AST + <code>BLAKE3</code> delta + Vectorless <code>HierarchicalTreeIndex</code></strong> (<code>ADR-061</code>, <code>KGR-001</code>..<code>012</code>), <strong><code>gap-ngc-lsp</code></strong> lazy sandboxed LSP bridge with <code>gap-approval-v2</code> replay guard (<code>ADR-062</code>), <strong><code>gap-ngc-docs</code></strong> Obsidian / 2-tier pure-Rust PDF &amp; Office adapter (<code>ADR-063</code>), and <strong><code>ArtifactRef</code> + <code>gap-ngc-media</code></strong> resumable cost-capped timelines (<code>ADR-064</code>).</li>
-  <li><strong>Measured M22 Release Benchmarks (<code>bench/results/m22/</code>, <code>4/4 PASS</code>):</strong> <code>G-M22-1</code> <strong>91.27%</strong> token reduction (<code>48</code> files, <code>57,718 &rarr; 5,037</code> tokens, <code>max_dirty = 0</code>, <code>p50 = 9.79 ms</code>, <code>p99 = 10.75 ms &lt; 15.0 ms</code>); <code>G-M22-2</code> <strong>59/59</strong> adversarial rejected &amp; <strong>4/4 (100.0%)</strong> fleet denials (<code>0</code> leaks, <code>p50 = 0.015 ms</code>, <code>p99 = 0.054 ms</code>); <code>G-M22-3</code> <strong>0</strong> Obsidian/<code>.canvas</code> leaks (<code>full_index = 5.60 ms</code>, <code>p50 = 2.20 ms</code>, <code>p99 = 2.72 ms</code>); <code>G-M22-4</code> <strong>99.92%</strong> byte reduction vs base64 (<code>349,592 &rarr; 284 B</code>, <strong>6/6</strong> cost/approval matrix exact).</li>
+  <li><strong>Measured M22 Release Benchmarks (<code>bench/results/m22/</code>, <code>4/4 PASS</code>):</strong> <code>G-M22-1</code> <strong>91.27%</strong> token reduction (<code>48</code> files, <code>57,718 &rarr; 5,037</code> tokens, <code>max_dirty = 0</code>, <code>p50 = 4.93 ms</code>, <code>p99 = 5.78 ms &lt; 15.0 ms</code>); <code>G-M22-2</code> <strong>59/59</strong> adversarial rejected &amp; <strong>4/4 (100.0%)</strong> fleet denials (<code>0</code> leaks, <code>p50 = 0.015 ms</code>, <code>p99 = 0.037 ms</code>); <code>G-M22-3</code> <strong>0</strong> Obsidian/<code>.canvas</code> leaks (<code>full_index = 5.16 ms</code>, <code>p50 = 2.08 ms</code>, <code>p99 = 2.59 ms</code>); <code>G-M22-4</code> <strong>99.92%</strong> byte reduction vs base64 (<code>349,592 &rarr; 284 B</code>, <code>p99 = 1.36 ms</code>, <strong>6/6</strong> cost/approval matrix exact).</li>
   <li><strong>Security Patch <code>v2.0.1</code> (<code>M20 r7–r12</code>) &amp; Adaptive Engine <code>v2.0.0</code> (<code>M21</code>, <code>ADR-057</code>..<code>059</code>, <code>OPT-001</code>..<code>016</code>):</strong> Zero-<code>unsafe</code> workspace, fragment/<code>submitTask</code>/<code>@skip</code> hardening (<code>m20_security_hardening</code> <code>14/14</code>), Aho-Corasick <code>Redactor</code> <strong>8.19x</strong>, Cedar eq-class bitsets <strong>61.51x</strong> (20 pol.), Block-Max WAND BM25 <strong>58.11x</strong>, CSR-HNSW <strong>90.4 us</strong> (<code>R@10 1.0000</code>), Bloom semi-join <strong>-94.24%</strong> wire, SoA <strong>-70.49%</strong> RAM, SQLite shield <strong>100.00%</strong> bypass, and <code>SlotPoolRing</code> <strong>4.8 M ops/s</strong>.</li>
   <li><strong>Hardening, Computer Use &amp; System-1 v2 (<code>M20</code> <code>v1.5.1</code> / <code>M19</code> <code>v1.5.0</code> / <code>M18</code> <code>v1.4.1</code>, <code>ADR-054</code>..<code>056</code>):</strong> Zero <code>unsafe</code> across 100% of production crates, <code>gap-approval-v2</code>, <code>gap-ngc-browser</code> &amp; <code>gap-ngc-computer</code> (<code>15</code> protocols, W3C WebMCP, <code>typeSecret</code>, <code>KillSwitch</code>), plus <code>gemini_decisions</code> (<code>gemini-decision-2</code>), TypeSafe <code>Jev 1.16.0 LTSafe</code>, and <code>laya_serve</code> (Laya <code>0.6.0</code> / <code>Vega-U</code>) over native <code>gap-net</code> <code>https://</code> TLS.</li>
   <li><strong>Safe-Rust LMAX Disruptor, <code>GAPB</code> v1 IPC &amp; <code>ThreadPerCore</code> (<code>M17</code>, <code>ADR-051</code>..<code>053</code>):</strong> <code>SpmcBroadcastRing</code> hits <strong>7,610,179.0 ops/s</strong>; <code>NonBlockingAuditSequencer</code> hits <strong>748,157.2 ops/s</strong> enqueue / <strong>125.0x</strong> SQLite WAL <code>fsync</code> batching; pre-parse <code>ResponseCache</code> reaches <strong>8.8 us</strong> p50 / <strong>102,921.4 ops/s</strong>; pipelined <code>"GAPB"</code> v1 hits <strong>47,147.3 ops/s</strong>; <code>MicroBatchCoalescer</code> collapses <code>128 &rarr; 8</code> (<strong>93.75%</strong>).</li>
@@ -384,30 +384,30 @@ def build_en_part1() -> dict[str, dict]:
                 "id": "launch-videos",
                 "h2": "Product Launch Overview Videos (1080p)",
                 "subheadings": [],
-                "html": f"""<p>Watch the 1080p launch overview videos (recorded for <code>v2.0</code>; see <a href="{esc(u('releases-and-benchmarks'))}">Releases &amp; Benchmarks</a> for the latest <strong>GAP v2.1.0 / M22</strong> 18-protocol, 43/43 zero-unsafe metrics):</p>
+                "html": f"""<p>Watch the 1080p launch overview videos for <strong>GAP v2.1.0 (M22)</strong> — covering 18 unified protocols, 43/43 zero-unsafe Rust crates, Vectorless Tree-sitter AST/LSP/Docs, A2A Dual-Tier Profiles, and Media <code>ArtifactRef</code> (see <a href="{esc(u('releases-and-benchmarks'))}">Releases &amp; Benchmarks</a> for full tables):</p>
 <div class="lab-grid videos-grid heavy-section-deferred">
   <div class="subcard">
-    <h3 class="video-heading">GAP v2.0 Product Launch Overview (English · 1080p)</h3>
+    <h3 class="video-heading">GAP v2.1.0 Product Launch Overview (English · 1080p)</h3>
     <video class="promo-video" controls preload="none" playsinline width="1920" height="1080">
       <source src="{esc(a('media/gap-promo-en.mp4'))}" type="video/mp4" />
       Your browser does not support MP4 playback (<a href="{esc(a('media/gap-promo-en.mp4'))}">download English MP4</a>).
     </video>
-    <p class="diagram-caption">Adaptive Hardware-Symbiotic Engine (<code>M21</code>) · Zero-Unsafe Rust.</p>
+    <p class="diagram-caption">18 Protocols · Vectorless AST/LSP/Docs · A2A Profiles · Media <code>ArtifactRef</code> · 43/43 Zero-Unsafe Rust.</p>
   </div>
   <div class="subcard">
-    <h3 class="video-heading">GAP v2.0 Product Launch Overview (Vietnamese · 1080p)</h3>
+    <h3 class="video-heading">GAP v2.1.0 Product Launch Overview (Vietnamese · 1080p)</h3>
     <video class="promo-video" controls preload="none" playsinline width="1920" height="1080">
       <source src="{esc(a('media/gap-promo-vi.mp4'))}" type="video/mp4" />
       Your browser does not support MP4 playback (<a href="{esc(a('media/gap-promo-vi.mp4'))}">download Vietnamese MP4</a>).
     </video>
-    <p class="diagram-caption">Động cơ Thích ứng Phần cứng (<code>M21</code>) · Rust không <code>unsafe</code>.</p>
+    <p class="diagram-caption">18 giao thức · AST/LSP/Docs Vectorless · Hồ sơ A2A · Media <code>ArtifactRef</code> · 43/43 crate không <code>unsafe</code>.</p>
   </div>
 </div>""",
             },
         ],
         "markdown": """# GAP Documentation Hub
 
-Graph Agent Protocol (GAP v2.1.0 / M22) gives AI agents one safe, typed GraphQL-profile gateway unifying 18 backend protocols across 43/43 zero-unsafe Rust crates (64 ADRs, 190/190 WPs): A2A dual-tier profiles & opt-in T0/T1 fleet introspection, Tree-sitter 0.27.1 vectorless AST (91.27% token savings, p99 10.75 ms), gap-ngc-lsp, gap-ngc-docs (Obsidian/PDF/Office, 0 leaks), ArtifactRef + gap-ngc-media (99.92% byte reduction, 6/6 cost matrix), M21 Adaptive Engine, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, and 0-3 hot-toggle transport modes.
+Graph Agent Protocol (GAP v2.1.0 / M22) gives AI agents one safe, typed GraphQL-profile gateway unifying 18 backend protocols across 43/43 zero-unsafe Rust crates (64 ADRs, 190/190 WPs): A2A dual-tier profiles & opt-in T0/T1 fleet introspection, Tree-sitter 0.27.1 vectorless AST (91.27% token savings, p99 5.78 ms), gap-ngc-lsp, gap-ngc-docs (Obsidian/PDF/Office, 0 leaks), ArtifactRef + gap-ngc-media (99.92% byte reduction, 6/6 cost matrix), M21 Adaptive Engine, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, and 0-3 hot-toggle transport modes.
 
 - **Visual Primers:** See all 5 interactive flows in `getting-started/visual-primers.html`.
 - **Tour of GAP:** Run ShopOps queries in `getting-started/tour-of-gap.html`.
