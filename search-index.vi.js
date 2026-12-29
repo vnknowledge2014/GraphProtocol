@@ -53,8 +53,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Video Tổng quan Ra mắt (1080p) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#launch-videos",
-    "snippet": "Xem video ra mắt chuẩn 1080p (ghi hình cho v2.0 ; xem Phát hành &amp; Benchmark cho số liệu mới nhất của GAP v2.1.0 / M22 với 18 giao thức và 43/43 crate không unsafe ): GAP v2.0 Product Lau",
-    "keywords": "Video Tổng quan Ra mắt (1080p) Trang chủ Tài liệu GAP Xem video ra mắt chuẩn 1080p (ghi hình cho v2.0 ; xem Phát hành &amp; Benchmark cho số liệu mới nhất của GAP v2.1.0 / M22 với 18 giao thức và 43/43 crate không unsafe ): GAP v2.0 Product Launch Overview (Thuyết minh Tiếng Việt · 1080p) Trình duyệt không hỗ trợ phát MP4 ( tải video Tiếng Việt ). Động cơ Thích ứng Phần cứng ( M21 ) · Rust không unsafe . GAP v2.0 Product Launch Overview (Thuyết minh Tiếng Anh · 1080p) Trình duyệt không hỗ trợ phát M"
+    "snippet": "Xem video ra mắt chuẩn 1080p cho GAP v2.1.0 (M22) — tổng quan 18 giao thức hợp nhất, 43/43 crate Rust không unsafe , AST/LSP/Docs Vectorless, hồ sơ A2A hai tầng và Media ArtifactRef (xem Phá",
+    "keywords": "Video Tổng quan Ra mắt (1080p) Trang chủ Tài liệu GAP Xem video ra mắt chuẩn 1080p cho GAP v2.1.0 (M22) — tổng quan 18 giao thức hợp nhất, 43/43 crate Rust không unsafe , AST/LSP/Docs Vectorless, hồ sơ A2A hai tầng và Media ArtifactRef (xem Phát hành &amp; Benchmark cho bảng số liệu đầy đủ): GAP v2.1.0 Product Launch Overview (Thuyết minh Tiếng Việt · 1080p) Trình duyệt không hỗ trợ phát MP4 ( tải video Tiếng Việt ). 18 giao thức · AST/LSP/Docs Vectorless · Hồ sơ A2A · Media ArtifactRef · 43/43 crat"
   },
   {
     "title": "GAP là gì?",
@@ -809,15 +809,15 @@ window.GAP_SEARCH_INDEX = [
     "title": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.1.0 (M22) — Lịch sử Phiên bản (M8–M22) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m8-m15-history",
-    "snippet": "GAP v2.1.0 (Cột mốc M22 · 2026-12-28 · 43/43 không unsafe · 18 giao thức · 64 ADR · 190/190 WP): Bổ sung hồ sơ A2A hai tầng &amp; Fleet Introspection T0/T1 ( ADR-060 , PROF-001 .. 008 ), Tre",
-    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.1.0 (M22) Lịch sử Phiên bản (M8–M22) & Đo đạc GAP v2.1.0 (Cột mốc M22 · 2026-12-28 · 43/43 không unsafe · 18 giao thức · 64 ADR · 190/190 WP): Bổ sung hồ sơ A2A hai tầng &amp; Fleet Introspection T0/T1 ( ADR-060 , PROF-001 .. 008 ), Tree-sitter 0.27.1 AST + delta BLAKE3 + HierarchicalTreeIndex vectorless ( ADR-061 , KGR-001 .. 012 , try_patch_same_topology ), gap-ngc-lsp cầu nối LSP lười kèm gap-approval-v2 ( ADR-062 ), gap-ngc-docs tài liệu vectorless / Obsidian (lọc .canvas ) / PDF &amp; O"
+    "snippet": "GAP v2.1.0 (Cột mốc M22 · 2026-12-29 · 43/43 không unsafe · 18 giao thức · 64 ADR · 190/190 WP): Bổ sung hồ sơ A2A hai tầng &amp; Fleet Introspection T0/T1 ( ADR-060 , PROF-001 .. 008 ), Tre",
+    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.1.0 (M22) Lịch sử Phiên bản (M8–M22) & Đo đạc GAP v2.1.0 (Cột mốc M22 · 2026-12-29 · 43/43 không unsafe · 18 giao thức · 64 ADR · 190/190 WP): Bổ sung hồ sơ A2A hai tầng &amp; Fleet Introspection T0/T1 ( ADR-060 , PROF-001 .. 008 ), Tree-sitter 0.27.1 AST + delta BLAKE3 + HierarchicalTreeIndex vectorless ( ADR-061 , KGR-001 .. 012 , try_patch_same_topology ), gap-ngc-lsp cầu nối LSP lười kèm gap-approval-v2 ( ADR-062 ), gap-ngc-docs tài liệu vectorless / Obsidian (lọc .canvas ) / PDF &amp; O"
   },
   {
     "title": "2. Số liệu Benchmark GAP v2.1.0 (M22) (bench/results/m22/) — Lịch sử Phiên bản (M8–M22) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m22-benchmarks",
-    "snippet": "Đo trực tiếp trên binary release đã biên dịch ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 lõi, rustc 1.100.1 , commit gốc e5e0e87 , sch",
-    "keywords": "2. Số liệu Benchmark GAP v2.1.0 (M22) (bench/results/m22/) Lịch sử Phiên bản (M8–M22) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 lõi, rustc 1.100.1 , commit gốc e5e0e87 , schema_version: &quot;gapbench-m22/v1&quot; , all_m22_gates_pass: true ): Bộ 4 Benchmark Phát hành GAP v2.1.0 (M22) (bench/results/m22/) Cổng M22 Đặc tả &amp; ADR Độ trễ p50 / p99 Mức giảm / Tỷ lệ đạt An toàn / Kết luận G-M22-1 Code Vectorless AST &amp; Delta ( 4"
+    "snippet": "Đo trực tiếp trên binary release đã biên dịch ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 lõi, rustc 1.100.1 , commit gốc 5709eee / c12",
+    "keywords": "2. Số liệu Benchmark GAP v2.1.0 (M22) (bench/results/m22/) Lịch sử Phiên bản (M8–M22) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 lõi, rustc 1.100.1 , commit gốc 5709eee / c120911 , schema_version: &quot;gapbench-m22/v1&quot; , all_m22_gates_pass: true ): Bộ 4 Benchmark Phát hành GAP v2.1.0 (M22) (bench/results/m22/) Cổng M22 Đặc tả &amp; ADR Độ trễ p50 / p99 Mức giảm / Tỷ lệ đạt An toàn / Kết luận G-M22-1 Code Vectorless AST &amp;"
   },
   {
     "title": "3. Số liệu Benchmark Động cơ Thích ứng GAP v2.0.0 (M21) (bench/results/m21/) — Lịch sử Phiên bản (M8–M22) & Đo đạc",
