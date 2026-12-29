@@ -1,4 +1,4 @@
-# All 18 Branch Protocols, `[a2a]` Profiles, `[engine]`, Multi-Mode Transports, LMAX Scale & `[router]` Config (`v2.1.0`)
+# All 18 Branch Protocols, `[a2a]` Profiles, `[engine]`, Multi-Mode Transports, LMAX Scale & `[router]` Config (`v2.1.1`)
 
 GAP unifies `13` runtime `BranchProtocol` variants under `[[branches]]` plus `[transport_modes]`, `[server.runtime]`, `[gateway.fast_path]`, `[gateway.response_cache]`, `[exec.micro_batch]`, `[limits.cluster_quota]`, and `[router]` in `gap.toml` (inspect live JSON Schema anytime via `gap config schema`).
 
@@ -417,9 +417,9 @@ In `v2.0.1`, `gap-server/src/assemble.rs` propagates the gateway's configured `[
 - **AG-UI (`adapters/gap-agui/src/facade.rs`):** `AgUiFacade::new(...).with_limits(cfg.limits.clone())` runs `gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth` (and embedded-GAP-QL variable scanning) before emitting execution tool calls, returning `run_error` on limit violations.
 - **`LimitsConfig` Propagation (`assemble.rs`):** Propagated configured `LimitsConfig` to MCP `McpFacade::builder().limits(...)`, AG-UI `AgUiFacade::with_limits(...)`, and A2A `ServerA2aTaskBackend::with_limits(...)`, mapping A2A `ComplexityExceeded`/`DepthExceeded` to HTTP `400 INVALID_ARGUMENT`.
 
-## 13. GAP `v2.1.0` (`M22`): `[a2a]` Dual-Tier Profiles & Protocols #16–#18 (`lsp`, `docs`, `media`)
+## 13. GAP `v2.1.1` (`M22`): `[a2a]` Dual-Tier Profiles & Protocols #16–#18 (`lsp`, `docs`, `media`)
 
-`v2.1.0` expands the gateway to **`18` unified protocols** (`16` NGC adapter crates + MCP + A2A) across **`43/43` `#![forbid(unsafe_code)]`** crates (`64` ADRs, `spec/21`..`spec/23`, `ADR-060`..`ADR-064`):
+`v2.1.1` expands the gateway to **`18` unified protocols** (`16` NGC adapter crates + MCP + A2A) across **`43/43` `#![forbid(unsafe_code)]`** crates (`64` ADRs, `spec/21`..`spec/23`, `ADR-060`..`ADR-064`):
 
 - **A2A Dual-Tier Runtime Profiles & Fleet Introspection (`[a2a]`, `spec/21-agent-profiles.md`, `ADR-060`):**
   - Default `runtime_profile = "lite"` suppresses all fleet endpoints and profile-gated `AgentCard` extensions.

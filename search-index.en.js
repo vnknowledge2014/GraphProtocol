@@ -43,18 +43,18 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Why Teams Adopt GAP GAP Documentation Hub 01 Fixed 651 Tokens 651 tokens flat vs 203,421 at 1,000 tools. 02 No N+1 Loops Join keys coalesce into batched backend calls. 03 Rug-Pull Defense Pinned hashes freeze drift; DNS checks block SSRF. 04 Code-Only Auth Deterministic Cedar rules replace prompt guessing. Three-Plane Engine Discovery, 0-ML execution, and signed snapshots. 15 Protocols REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A. Zero-Trust &amp; PQC Cedar, W3C receipts, E"
   },
   {
-    "title": "Latest Release: GAP v2.1.0 (M22 A2A Profiles, Vectorless AST/LSP/Docs & Media) — GAP Documentation Hub",
+    "title": "Latest Release: GAP v2.1.1 (M22 A2A Profiles, Vectorless AST/LSP/Docs & Media) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
-    "snippet": "GAP v2.1.0 ( M22 , 2026-12-28 , 18 protocols, 43/43 #![forbid(unsafe_code)] , 64 ADRs, 190/190 WPs): Adds A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 .",
-    "keywords": "Latest Release: GAP v2.1.0 (M22 A2A Profiles, Vectorless AST/LSP/Docs & Media) GAP Documentation Hub GAP v2.1.0 ( M22 , 2026-12-28 , 18 protocols, 43/43 #![forbid(unsafe_code)] , 64 ADRs, 190/190 WPs): Adds A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 .. 008 ), Tree-sitter 0.27.1 AST + BLAKE3 delta + Vectorless HierarchicalTreeIndex ( ADR-061 , KGR-001 .. 012 ), gap-ngc-lsp lazy sandboxed LSP bridge with gap-approval-v2 replay guard ( ADR-062 ), gap-ngc-docs Obsidian / 2-tier pure-Rust PDF &amp; Office adapt"
+    "snippet": "GAP v2.1.1 ( M22 , 2026-12-28 , 18 protocols, 43/43 #![forbid(unsafe_code)] , 64 ADRs, 190/190 WPs): Adds A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 .",
+    "keywords": "Latest Release: GAP v2.1.1 (M22 A2A Profiles, Vectorless AST/LSP/Docs & Media) GAP Documentation Hub GAP v2.1.1 ( M22 , 2026-12-28 , 18 protocols, 43/43 #![forbid(unsafe_code)] , 64 ADRs, 190/190 WPs): Adds A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 .. 008 ), Tree-sitter 0.27.1 AST + BLAKE3 delta + Vectorless HierarchicalTreeIndex ( ADR-061 , KGR-001 .. 012 ), gap-ngc-lsp lazy sandboxed LSP bridge with gap-approval-v2 replay guard ( ADR-062 ), gap-ngc-docs Obsidian / 2-tier pure-Rust PDF &amp; Office adapt"
   },
   {
     "title": "Product Launch Overview Videos (1080p) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#launch-videos",
-    "snippet": "Watch the 1080p launch overview videos for GAP v2.1.0 (M22) — covering 18 unified protocols, 43/43 zero-unsafe Rust crates, Vectorless Tree-sitter AST/LSP/Docs, A2A Dual-Tier Profiles, and M",
-    "keywords": "Product Launch Overview Videos (1080p) GAP Documentation Hub Watch the 1080p launch overview videos for GAP v2.1.0 (M22) — covering 18 unified protocols, 43/43 zero-unsafe Rust crates, Vectorless Tree-sitter AST/LSP/Docs, A2A Dual-Tier Profiles, and Media ArtifactRef (see Releases &amp; Benchmarks for full tables): GAP v2.1.0 Product Launch Overview (English · 1080p) Your browser does not support MP4 playback ( download English MP4 ). 18 Protocols · Vectorless AST/LSP/Docs · A2A Profiles · Media ArtifactRe"
+    "snippet": "Watch the 1080p launch overview videos for GAP v2.1.1 (M22) — covering 18 unified protocols, 43/43 zero-unsafe Rust crates, Vectorless Tree-sitter AST/LSP/Docs, A2A Dual-Tier Profiles, and M",
+    "keywords": "Product Launch Overview Videos (1080p) GAP Documentation Hub Watch the 1080p launch overview videos for GAP v2.1.1 (M22) — covering 18 unified protocols, 43/43 zero-unsafe Rust crates, Vectorless Tree-sitter AST/LSP/Docs, A2A Dual-Tier Profiles, and Media ArtifactRef (see Releases &amp; Benchmarks for full tables): GAP v2.1.1 Product Launch Overview (English · 1080p) Your browser does not support MP4 playback ( download English MP4 ). 18 Protocols · Vectorless AST/LSP/Docs · A2A Profiles · Media ArtifactRe"
   },
   {
     "title": "What is GAP?",
@@ -120,11 +120,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "4. Two Brains, Zero Hot-Path ML (INV-17 Degradation) Interactive Visual Primers Optional neural helpers ( System-1 System-1 Decision Routing Fast, non-generative classifiers ( Query.gap.decide ) returning yes/no choices and confidence scores with zero generated prose tokens. outputTokens == 0 with automatic BM25 fallback ( INV-17 ). / embeddings) help discover capabilities, but are structurally separated from the zero-ML execution path Zero-ML Execution Path No neural network or LLM runs when fetching data or checking access"
   },
   {
-    "title": "5. Embedded Mesh, Local IPC (embed-ipc) & Dual-Mode A2A (v2.1.0) — Interactive Visual Primers",
+    "title": "5. Embedded Mesh, Local IPC (embed-ipc) & Dual-Mode A2A (v2.1.1) — Interactive Visual Primers",
     "section": "Start Here",
     "href": "getting-started/visual-primers.html#primer-mesh",
     "snippet": "Your Rust application can embed GAP inside the same process ( zero subprocess spawn In-Process &amp; IPC Embedded Mesh Embedding the GAP engine inside a host Rust app ( embed-minimal ) or ad",
-    "keywords": "5. Embedded Mesh, Local IPC (embed-ipc) & Dual-Mode A2A (v2.1.0) Interactive Visual Primers Your Rust application can embed GAP inside the same process ( zero subprocess spawn In-Process &amp; IPC Embedded Mesh Embedding the GAP engine inside a host Rust app ( embed-minimal ) or adding local unix:// / npipe:// / stdio:// IPC ( embed-ipc ) without compiling HTTP/3 or WAN adapters. EmbeddedGatewayBuilder + routes_explicit() + enable_local_ipc() ( ADR-047 , ADR-048 ). ), delegate natural prompts to A2A agents Agent2Agent (A2A v1.0) &amp; D"
+    "keywords": "5. Embedded Mesh, Local IPC (embed-ipc) & Dual-Mode A2A (v2.1.1) Interactive Visual Primers Your Rust application can embed GAP inside the same process ( zero subprocess spawn In-Process &amp; IPC Embedded Mesh Embedding the GAP engine inside a host Rust app ( embed-minimal ) or adding local unix:// / npipe:// / stdio:// IPC ( embed-ipc ) without compiling HTTP/3 or WAN adapters. EmbeddedGatewayBuilder + routes_explicit() + enable_local_ipc() ( ADR-047 , ADR-048 ). ), delegate natural prompts to A2A agents Agent2Agent (A2A v1.0) &amp; D"
   },
   {
     "title": "Tour of GAP (Interactive)",
@@ -621,7 +621,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "AI Agent Hosts & Routers",
     "href": "agents/agent-skill.html",
     "snippet": "Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi.",
-    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v2.1.0—covering 18 unified protocols (incl. lsp, docs/Obsidian/PDF/Office, media ArtifactRef), [a2a] dual-tier profiles, Tree-sitter 0.27 vectorless AST, M21 Adaptive Engine ([engine], OPT-001..016), 43/43 forbid(unsafe_code) crates, 64 ADRs, Computer Use, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, 0-3 hot-toggle transports, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
+    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v2.1.1—covering 18 unified protocols (incl. lsp, docs/Obsidian/PDF/Office, media ArtifactRef), [a2a] dual-tier profiles, Tree-sitter 0.27 vectorless AST, M21 Adaptive Engine ([engine], OPT-001..016), 43/43 forbid(unsafe_code) crates, 64 ADRs, Computer Use, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, 0-3 hot-toggle transports, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
   },
   {
     "title": "1. Download the Validated AI Agent Skill (.zip & Raw Files) — AI Agent Skill (Download)",
@@ -767,8 +767,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "2. 18 Unified Protocols across 16 NGC Adapters + MCP & A2A — Wiki — 49 Error Codes & 43 Crates",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/errors-and-crates.html#protocol-matrix",
-    "snippet": "Sixteen standalone Native Graph Connector crates ( adapters/gap-ngc-* , including lsp , docs , and media in v2.1.0 ) plus gap-mcp and gap-a2a deliver all 18 runtime BranchProtocol variants d",
-    "keywords": "2. 18 Unified Protocols across 16 NGC Adapters + MCP & A2A Wiki — 49 Error Codes & 43 Crates Sixteen standalone Native Graph Connector crates ( adapters/gap-ngc-* , including lsp , docs , and media in v2.1.0 ) plus gap-mcp and gap-a2a deliver all 18 runtime BranchProtocol variants declared in gap-core . See Connectors Overview for configuration walkthroughs. 18 Unified Backend Protocols across 16 NGC Adapters + MCP &amp; A2A Protocol Config Kind Adapter Crate Default Trust Key Capabilities OpenAPI 3.x REST openapi gap-ngc-openapi T0 / T1"
+    "snippet": "Sixteen standalone Native Graph Connector crates ( adapters/gap-ngc-* , including lsp , docs , and media in v2.1.1 ) plus gap-mcp and gap-a2a deliver all 18 runtime BranchProtocol variants d",
+    "keywords": "2. 18 Unified Protocols across 16 NGC Adapters + MCP & A2A Wiki — 49 Error Codes & 43 Crates Sixteen standalone Native Graph Connector crates ( adapters/gap-ngc-* , including lsp , docs , and media in v2.1.1 ) plus gap-mcp and gap-a2a deliver all 18 runtime BranchProtocol variants declared in gap-core . See Connectors Overview for configuration walkthroughs. 18 Unified Backend Protocols across 16 NGC Adapters + MCP &amp; A2A Protocol Config Kind Adapter Crate Default Trust Key Capabilities OpenAPI 3.x REST openapi gap-ngc-openapi T0 / T1"
   },
   {
     "title": "3. 43 Layered Workspace Crates (ARC-001 & ARC-002) — Wiki — 49 Error Codes & 43 Crates",
@@ -802,22 +802,22 @@ window.GAP_SEARCH_INDEX = [
     "title": "Releases (M8–M22) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html",
-    "snippet": "Complete release history from GAP v1.1 (M8) through v2.1.0 (M22 Vectorless Knowledge & Media), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 benchmark tables, and verification gate artifacts.",
-    "keywords": "Releases (M8–M22) & Benchmarks Complete release history from GAP v1.1 (M8) through v2.1.0 (M22 Vectorless Knowledge & Media), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M22 (v1.1 through v2.1.0) and verified local release benchmark tables from bench/results/."
+    "snippet": "Complete release history from GAP v1.1 (M8) through v2.1.1 (M22 Vectorless Knowledge & Media), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 benchmark tables, and verification gate artifacts.",
+    "keywords": "Releases (M8–M22) & Benchmarks Complete release history from GAP v1.1 (M8) through v2.1.1 (M22 Vectorless Knowledge & Media), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M22 (v1.1 through v2.1.1) and verified local release benchmark tables from bench/results/."
   },
   {
-    "title": "1. Release Changelog: GAP v1.1 (M8) to v2.1.0 (M22) — Releases (M8–M22) & Benchmarks",
+    "title": "1. Release Changelog: GAP v1.1 (M8) to v2.1.1 (M22) — Releases (M8–M22) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m8-m15-history",
-    "snippet": "GAP v2.1.0 (Milestone M22 · 2026-12-29 · 43/43 zero- unsafe · 18 protocols · 64 ADRs · 190/190 WPs): Added A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 ",
-    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v2.1.0 (M22) Releases (M8–M22) & Benchmarks GAP v2.1.0 (Milestone M22 · 2026-12-29 · 43/43 zero- unsafe · 18 protocols · 64 ADRs · 190/190 WPs): Added A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 .. 008 ), Tree-sitter 0.27.1 AST + BLAKE3 delta + Vectorless HierarchicalTreeIndex ( ADR-061 , KGR-001 .. 012 , try_patch_same_topology ), gap-ngc-lsp lazy sandboxed LSP bridge with gap-approval-v2 replay guard ( ADR-062 ), gap-ngc-docs universal vectorless do"
+    "snippet": "GAP v2.1.1 (Milestone M22 · 2026-12-29 · 43/43 zero- unsafe · 18 protocols · 64 ADRs · 190/190 WPs): Added A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 ",
+    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v2.1.1 (M22) Releases (M8–M22) & Benchmarks GAP v2.1.1 (Milestone M22 · 2026-12-29 · 43/43 zero- unsafe · 18 protocols · 64 ADRs · 190/190 WPs): Added A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 .. 008 ), Tree-sitter 0.27.1 AST + BLAKE3 delta + Vectorless HierarchicalTreeIndex ( ADR-061 , KGR-001 .. 012 , try_patch_same_topology ), gap-ngc-lsp lazy sandboxed LSP bridge with gap-approval-v2 replay guard ( ADR-062 ), gap-ngc-docs universal vectorless do"
   },
   {
-    "title": "2. GAP v2.1.0 (M22) Release Benchmarks (bench/results/m22/) — Releases (M8–M22) & Benchmarks",
+    "title": "2. GAP v2.1.1 (M22) Release Benchmarks (bench/results/m22/) — Releases (M8–M22) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m22-benchmarks",
     "snippet": "Measured directly against the compiled release binary ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 cores, rustc 1.100.1 , base commit 57",
-    "keywords": "2. GAP v2.1.0 (M22) Release Benchmarks (bench/results/m22/) Releases (M8–M22) & Benchmarks Measured directly against the compiled release binary ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 cores, rustc 1.100.1 , base commit 5709eee / c120911 , schema_version: &quot;gapbench-m22/v1&quot; , all_m22_gates_pass: true ): GAP v2.1.0 (M22) Four-Suite Release Benchmarks (bench/results/m22/) M22 Gate Spec &amp; ADR Measured p50 / p99 Latency Reduction / Pass Rate Safety / Verdict G-M22-1 Co"
+    "keywords": "2. GAP v2.1.1 (M22) Release Benchmarks (bench/results/m22/) Releases (M8–M22) & Benchmarks Measured directly against the compiled release binary ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 cores, rustc 1.100.1 , base commit 5709eee / c120911 , schema_version: &quot;gapbench-m22/v1&quot; , all_m22_gates_pass: true ): GAP v2.1.1 (M22) Four-Suite Release Benchmarks (bench/results/m22/) M22 Gate Spec &amp; ADR Measured p50 / p99 Latency Reduction / Pass Rate Safety / Verdict G-M22-1 Co"
   },
   {
     "title": "3. GAP v2.0.0 (M21) Adaptive Engine Release Benchmarks (bench/results/m21/) — Releases (M8–M22) & Benchmarks",

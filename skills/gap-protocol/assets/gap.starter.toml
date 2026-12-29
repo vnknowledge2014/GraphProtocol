@@ -1,4 +1,4 @@
-# GAP v2.1.0 Starter Configuration (M22 18 Protocols & Vectorless Docs/AST/LSP/Media + M21 Adaptive Engine `[engine]` + System-1 Decision v2 + LMAX Disruptor + Multi-Mode Transports + PQC Hybrid TLS + SurrealDB v4 + Embeddings Ready)
+# GAP v2.1.1 Starter Configuration (M22 18 Protocols & Vectorless Docs/AST/LSP/Media + M21 Adaptive Engine `[engine]` + System-1 Decision v2 + LMAX Disruptor + Multi-Mode Transports + PQC Hybrid TLS + SurrealDB v4 + Embeddings Ready)
 # Development key example (replace with Vault/env SecretRef before staging/prod).
 profile = "dev"
 
@@ -153,7 +153,7 @@ scopes = ["read"]
 # bloom_fpr = 0.01
 # max_bloom_bytes = 262144
 #
-# Optional v2.1.0 (M22) A2A Dual-Tier Runtime Profile & Opt-In T0/T1 Fleet Introspection (`spec/21`, `ADR-060`)
+# Optional v2.1.1 (M22) A2A Dual-Tier Runtime Profile & Opt-In T0/T1 Fleet Introspection (`spec/21`, `ADR-060`)
 # Default: runtime_profile = "lite", fleet_introspection.enabled = false (fail-closed).
 # [a2a]
 # runtime_profile = "lite" # "lite" | "enterprise"
@@ -163,7 +163,7 @@ scopes = ["read"]
 # max_trust_tier = "T1"      # rejects T2 ceiling
 # max_entries = 64
 #
-# Optional v2.1.0 (M22) Vectorless Code AST, LSP, Docs/Obsidian/PDF/Office & Media (`spec/22`..`23`, `ADR-061`..`064`)
+# Optional v2.1.1 (M22) Vectorless Code AST, LSP, Docs/Obsidian/PDF/Office & Media (`spec/22`..`23`, `ADR-061`..`064`)
 # [[branches]]
 # id = "docs"
 # protocol = "docs"
