@@ -590,15 +590,21 @@ impl TempWorkDir {
             let _ = write!(&mut suffix, "{b:02x}");
         }
         let path = std::env::temp_dir().join(format!("gap-ingest-work-{suffix}"));
-        let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
+            let mut builder = std::fs::DirBuilder::new();
             builder.mode(0o700);
+            builder
+                .create(&path)
+                .map_err(|err| clamp_msg(&err.to_string()))?;
         }
-        builder
-            .create(&path)
-            .map_err(|err| clamp_msg(&err.to_string()))?;
+        #[cfg(not(unix))]
+        {
+            std::fs::DirBuilder::new()
+                .create(&path)
+                .map_err(|err| clamp_msg(&err.to_string()))?;
+        }
         Ok(Self { path })
     }
 }

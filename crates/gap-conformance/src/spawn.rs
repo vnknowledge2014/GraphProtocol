@@ -35,6 +35,7 @@ use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep, timeout};
 
 /// How long a child gets between `SIGTERM` and `SIGKILL`.
+#[cfg(unix)]
 const TERM_GRACE: Duration = Duration::from_secs(5);
 
 /// Failure to describe, start or stop a spawned deployment.

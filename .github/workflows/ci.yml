@@ -294,7 +294,7 @@ jobs:
         if: matrix.label == 'windows-x64'
         shell: bash
         run: |
-          cargo clippy --workspace --exclude gapbench --lib --bins -- -D warnings
+          cargo clippy --workspace --exclude gapbench --lib --bins --keep-going -- -D warnings
           cargo build --locked -p gap-cli --bin gap
           ./target/debug/gap.exe --version
           cargo run --locked -p gap-conformance -- --class Core --offline conformance/gql
