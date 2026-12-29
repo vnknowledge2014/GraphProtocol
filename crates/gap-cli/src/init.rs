@@ -333,6 +333,8 @@ fn init_workspace(target_dir: &Path, force: bool) -> Result<PathBuf, InitError> 
                 reason: err.to_string(),
             })?;
         }
+        #[cfg(not(unix))]
+        let _ = tpl.executable;
     }
 
     Ok(canon_root)

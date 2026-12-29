@@ -421,6 +421,8 @@ fn validate_manifest_url(url: &str) -> GapResult<()> {
 }
 
 pub(crate) fn apply_no_follow(open_opts: &mut OpenOptions) {
+    #[cfg(not(unix))]
+    let _ = open_opts;
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
