@@ -1,13 +1,13 @@
 //! Native Graph Connector (`Connector`) implementation for `gap-ngc-media`
 //! (`L4`, `no_ml`, `spec/23-media-artifacts.md`, `MED-001`..`MED-008`).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gap_core::artifact::{ArtifactRef, CostBudgetCap, MediaProgressCheckpoint};
+use gap_core::artifact::{ArtifactRef, CostBudgetCap, MediaProgressCheckpoint, MediaStage};
 use gap_core::config::MediaBranchSpec;
 use gap_core::snapshot::TrustTier;
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
@@ -26,13 +26,17 @@ use serde_json::{Value, json};
 use crate::MEDIA_PROTOCOL_TAG;
 use crate::artifact::{
     DEFAULT_MAX_ARTIFACT_BYTES, DEFAULT_MAX_ARTIFACTS_PER_TENANT, StoredArtifact,
-    TenantArtifactRegistry, verify_artifact_file,
+    TenantArtifactRegistry, compute_artifact_ref, detect_mime_from_bytes, mime_types_compatible,
+    spotlight_text, verify_artifact_file,
 };
 use crate::budget::{
     CostGateOutcome, DEFAULT_MAX_APPROVAL_AGE_SECS, MediaApprovalProof, MediaPricing,
     enforce_cost_gate, estimate_project_cost,
 };
 use crate::error::MediaError;
+use crate::providers::{
+    MediaProvider, ProviderJobRequest, ProviderJobState, ProviderRuntimeConfig, build_provider,
+};
 use crate::runner::{
     DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_TIMEOUT_MS, RenderEngine, RenderFormat, SandboxedMediaRunner,
     sanitize_tenant_segment,
@@ -55,6 +59,12 @@ pub const OP_MEDIA_EXPORT_OTIO: &str = "media_export_otio";
 pub const OP_MEDIA_IMPORT_OTIO: &str = "media_import_otio";
 /// Cost-capped, approval-gated, resumable timeline render (`MED-004`, `MED-005`, `MED-007`).
 pub const OP_MEDIA_RENDER_TIMELINE: &str = "media_render_timeline";
+/// List configured AI video/film generation providers (`MED-009`).
+pub const OP_MEDIA_LIST_PROVIDERS: &str = "media_list_providers";
+/// Inspect tenant-scoped generative media job status (`MED-012`, `MED-014`).
+pub const OP_MEDIA_JOB_STATUS: &str = "media_job_status";
+/// Cost-capped, approval-gated AI video clip generation (`MED-009`..`MED-014`).
+pub const OP_MEDIA_GENERATE_CLIP: &str = "media_generate_clip";
 
 /// All GraphQL operations exposed by [`MediaConnector`].
 pub const MEDIA_OPERATIONS: &[&str] = &[
@@ -66,9 +76,12 @@ pub const MEDIA_OPERATIONS: &[&str] = &[
     OP_MEDIA_EXPORT_OTIO,
     OP_MEDIA_IMPORT_OTIO,
     OP_MEDIA_RENDER_TIMELINE,
+    OP_MEDIA_LIST_PROVIDERS,
+    OP_MEDIA_JOB_STATUS,
+    OP_MEDIA_GENERATE_CLIP,
 ];
 
-/// GraphQL SDL exposed by [`MediaConnector`] (`MED-006`, `MED-008`).
+/// GraphQL SDL exposed by [`MediaConnector`] (`MED-006`, `MED-008`..`MED-014`).
 pub const SCHEMA_SDL: &str = r#"
 type Query {
   media_project(projectId: ID!): JSON!
@@ -77,6 +90,8 @@ type Query {
   media_probe(artifactRef: JSON!): JSON!
   media_extract_frames(artifactRef: JSON!, timestampsMs: [Int!]!): [JSON!]!
   media_export_otio(projectId: ID!): JSON!
+  media_list_providers: [JSON!]!
+  media_job_status(jobId: ID!): JSON!
 }
 
 type Mutation {
@@ -85,6 +100,16 @@ type Mutation {
     projectId: ID!
     format: String!
     engine: String
+    dryRun: Boolean
+    approvalProof: JSON
+    resumeCheckpoint: JSON
+  ): JSON!
+  media_generate_clip(
+    providerId: ID!
+    prompt: String!
+    durationSecs: Int!
+    aspectRatio: String
+    workflowJson: JSON
     dryRun: Boolean
     approvalProof: JSON
     resumeCheckpoint: JSON
@@ -124,6 +149,8 @@ pub struct MediaConnectorConfig {
     pub pricing: MediaPricing,
     /// Shared secret redactor (`INV-15`).
     pub redactor: Arc<Redactor>,
+    /// Optional resolved AI video/film provider runtime configurations (`MED-009`..`MED-014`).
+    pub providers: Vec<ProviderRuntimeConfig>,
 }
 
 impl MediaConnectorConfig {
@@ -148,6 +175,7 @@ impl MediaConnectorConfig {
             default_ttl_secs: DEFAULT_TTL_SECS,
             pricing: MediaPricing::default(),
             redactor: Arc::new(Redactor::new()),
+            providers: Vec::new(),
         }
     }
 }
@@ -158,11 +186,24 @@ struct CheckpointRecord {
     last_checkpoint: MediaProgressCheckpoint,
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+struct ProviderJobRecord {
+    job_id: String,
+    provider_id: String,
+    remote_job_id: String,
+    status: String,
+    artifact: Option<ArtifactRef>,
+    error: Option<String>,
+    cost_spent_micros: u64,
+    checkpoint: MediaProgressCheckpoint,
+}
+
 struct MediaConnectorState {
     artifacts: TenantArtifactRegistry,
     projects: BTreeMap<(String, String), MediaProject>,
     checkpoints: BTreeMap<String, BTreeMap<String, CheckpointRecord>>,
-    approval_replay: BTreeMap<String, BTreeSet<String>>,
+    provider_jobs: BTreeMap<String, BTreeMap<String, ProviderJobRecord>>,
+    approval_replay: BTreeMap<String, HashMap<String, i64>>,
 }
 
 struct MediaConnectorInner {
@@ -174,13 +215,15 @@ struct MediaConnectorInner {
     approval_verifying_key: Option<Ed25519VerifyingKey>,
     max_approval_age_secs: i64,
     max_artifact_bytes: u64,
+    default_ttl_secs: u64,
     pricing: MediaPricing,
     runner: SandboxedMediaRunner,
+    providers: BTreeMap<String, Arc<dyn MediaProvider>>,
     redactor: Arc<Redactor>,
     state: Mutex<MediaConnectorState>,
 }
 
-/// Layer-`L4` zero-ML media [`Connector`] (`MED-001`..`MED-008`, `ADR-064`).
+/// Layer-`L4` zero-ML media [`Connector`] (`MED-001`..`MED-014`, `ADR-064`, `ADR-066`).
 #[derive(Clone)]
 pub struct MediaConnector {
     inner: Arc<MediaConnectorInner>,
@@ -191,13 +234,24 @@ impl MediaConnector {
     ///
     /// # Errors
     ///
-    /// Returns [`MediaError`] if `cost_cap`, `workspace_root`, or binary paths are invalid.
+    /// Returns [`MediaError`] if `cost_cap`, `workspace_root`, binary paths, or providers are invalid.
     pub fn new(config: MediaConnectorConfig) -> Result<Self, MediaError> {
         let cost_cap = CostBudgetCap {
             max_cost_micros: config.spec.max_cost_micros,
             require_approval_above_micros: config.spec.require_approval_above_micros,
         };
         cost_cap.validate()?;
+        let mut providers = BTreeMap::new();
+        for pcfg in config.providers {
+            let pid = pcfg.spec.id.clone();
+            if providers.contains_key(&pid) {
+                return Err(MediaError::Validation(format!(
+                    "duplicate media provider id `{pid}` (MED-009)"
+                )));
+            }
+            let built = build_provider(pcfg)?;
+            providers.insert(pid, built);
+        }
         let runner = SandboxedMediaRunner::new(
             &config.workspace_root,
             config.spec.ffmpeg_bin.as_deref(),
@@ -229,13 +283,16 @@ impl MediaConnector {
                 approval_verifying_key: config.approval_verifying_key,
                 max_approval_age_secs: config.max_approval_age_secs,
                 max_artifact_bytes: config.max_artifact_bytes,
+                default_ttl_secs: config.default_ttl_secs,
                 pricing: config.pricing,
                 runner,
+                providers,
                 redactor: config.redactor,
                 state: Mutex::new(MediaConnectorState {
                     artifacts: TenantArtifactRegistry::new(DEFAULT_MAX_ARTIFACTS_PER_TENANT),
                     projects: BTreeMap::new(),
                     checkpoints: BTreeMap::new(),
+                    provider_jobs: BTreeMap::new(),
                     approval_replay: BTreeMap::new(),
                 }),
             }),
@@ -254,13 +311,16 @@ impl MediaConnector {
             approval_verifying_key: Some(key),
             max_approval_age_secs: self.inner.max_approval_age_secs,
             max_artifact_bytes: self.inner.max_artifact_bytes,
+            default_ttl_secs: self.inner.default_ttl_secs,
             pricing: self.inner.pricing,
             runner: self.inner.runner.clone(),
+            providers: self.inner.providers.clone(),
             redactor: Arc::clone(&self.inner.redactor),
             state: Mutex::new(MediaConnectorState {
                 artifacts: TenantArtifactRegistry::new(DEFAULT_MAX_ARTIFACTS_PER_TENANT),
                 projects: BTreeMap::new(),
                 checkpoints: BTreeMap::new(),
+                provider_jobs: BTreeMap::new(),
                 approval_replay: BTreeMap::new(),
             }),
         };
@@ -270,6 +330,7 @@ impl MediaConnector {
             dst.artifacts = existing.artifacts.clone();
             dst.projects = existing.projects.clone();
             dst.checkpoints = existing.checkpoints.clone();
+            dst.provider_jobs = existing.provider_jobs.clone();
             dst.approval_replay = existing.approval_replay.clone();
         }
         Self {
@@ -428,6 +489,8 @@ impl MediaConnector {
         tenant_id: &str,
         approval_id: &str,
     ) -> Result<(), MediaError> {
+        let now = now_unix_secs_i64();
+        let ttl = self.inner.max_approval_age_secs.max(60);
         let mut guard = self
             .inner
             .state
@@ -437,17 +500,19 @@ impl MediaConnector {
             .approval_replay
             .entry(tenant_id.to_owned())
             .or_default();
-        if bucket.contains(approval_id) {
+        // Prune expired entries first so unexpired approval IDs are never evicted (`M2`, `MED-011`).
+        bucket.retain(|_, exp| *exp >= now);
+        if bucket.contains_key(approval_id) {
             return Err(MediaError::ApprovalRequired(
                 "ApprovalProof approval_id was already consumed (replay rejected)".to_owned(),
             ));
         }
-        if bucket.len() >= MAX_REPLAY_IDS_PER_TENANT
-            && let Some(oldest) = bucket.iter().next().cloned()
-        {
-            bucket.remove(&oldest);
+        if bucket.len() >= MAX_REPLAY_IDS_PER_TENANT {
+            return Err(MediaError::ApprovalRequired(
+                "ApprovalProof replay cache full within validity window (fail closed)".to_owned(),
+            ));
         }
-        bucket.insert(approval_id.to_owned());
+        bucket.insert(approval_id.to_owned(), now.saturating_add(ttl));
         Ok(())
     }
 
@@ -507,6 +572,27 @@ impl MediaConnector {
                 last_checkpoint: checkpoint.clone(),
             },
         );
+        Ok(())
+    }
+
+    fn save_provider_job(
+        &self,
+        tenant_id: &str,
+        record: ProviderJobRecord,
+    ) -> Result<(), MediaError> {
+        let mut guard = self
+            .inner
+            .state
+            .lock()
+            .map_err(|_| MediaError::Internal("media state mutex poisoned".to_owned()))?;
+        let bucket = guard.provider_jobs.entry(tenant_id.to_owned()).or_default();
+        if !bucket.contains_key(&record.job_id)
+            && bucket.len() >= MAX_CHECKPOINTS_PER_TENANT
+            && let Some(oldest) = bucket.keys().next().cloned()
+        {
+            bucket.remove(&oldest);
+        }
+        bucket.insert(record.job_id.clone(), record);
         Ok(())
     }
 
@@ -599,6 +685,43 @@ impl MediaConnector {
                 let otio = export_otio_v1(&project)?;
                 Ok(vec![otio])
             }
+            OP_MEDIA_LIST_PROVIDERS => {
+                let rows = self
+                    .inner
+                    .providers
+                    .values()
+                    .map(|p| {
+                        json!({
+                            "id": p.id(),
+                            "kind": p.kind(),
+                            "cost_per_second_micros": p.cost_per_second_micros(),
+                            "max_poll_attempts": p.max_poll_attempts(),
+                        })
+                    })
+                    .collect();
+                Ok(rows)
+            }
+            OP_MEDIA_JOB_STATUS => {
+                let job_id = required_str(args, "jobId")?;
+                let rec = self
+                    .inner
+                    .state
+                    .lock()
+                    .map_err(|_| MediaError::Internal("media state mutex poisoned".to_owned()))?
+                    .provider_jobs
+                    .get(tenant)
+                    .and_then(|b| b.get(job_id))
+                    .cloned()
+                    .ok_or_else(|| {
+                        MediaError::NotFound(format!("media job `{job_id}` not found"))
+                    })?;
+                let val = serde_json::to_value(rec)
+                    .map_err(|e| MediaError::Internal(format!("serialize media job: {e}")))?;
+                Ok(vec![val])
+            }
+            OP_MEDIA_GENERATE_CLIP => Err(MediaError::Forbidden(
+                "media_generate_clip must be invoked via Connector::mutate (MED-011)".to_owned(),
+            )),
             other => Err(MediaError::NotFound(format!(
                 "unknown media query operation `{other}`"
             ))),
@@ -778,6 +901,402 @@ impl MediaConnector {
                 });
                 wrap_mutate_response(result, false)
             }
+            OP_MEDIA_GENERATE_CLIP => {
+                let provider_id = required_str(&args, "providerId")?;
+                let prompt = required_str(&args, "prompt")?;
+                let duration_secs = args
+                    .get("durationSecs")
+                    .and_then(Value::as_u64)
+                    .filter(|d| (1..=300).contains(d))
+                    .ok_or_else(|| {
+                        MediaError::Validation(
+                            "durationSecs must be an integer within 1..=300".to_owned(),
+                        )
+                    })?;
+                let aspect_ratio = args
+                    .get("aspectRatio")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                let workflow_json = args.get("workflowJson").cloned().filter(|v| !v.is_null());
+                let dry_run =
+                    request.dry_run || args.get("dryRun").and_then(Value::as_bool).unwrap_or(false);
+                let provider = self
+                    .inner
+                    .providers
+                    .get(provider_id)
+                    .cloned()
+                    .ok_or_else(|| {
+                        MediaError::NotFound(format!(
+                            "media provider `{provider_id}` is not configured"
+                        ))
+                    })?;
+
+                let resume_cp: Option<MediaProgressCheckpoint> = match args.get("resumeCheckpoint")
+                {
+                    Some(Value::Null) | None => None,
+                    Some(v) => Some(serde_json::from_value(v.clone()).map_err(|err| {
+                        MediaError::Validation(format!("invalid resumeCheckpoint: {err}"))
+                    })?),
+                };
+                let prior_job = match resume_cp.as_ref() {
+                    Some(cp) => {
+                        let rec = self.load_checkpoint_record(tenant, cp)?;
+                        let job_rec = self
+                            .inner
+                            .state
+                            .lock()
+                            .map_err(|_| {
+                                MediaError::Internal("media state mutex poisoned".to_owned())
+                            })?
+                            .provider_jobs
+                            .get(tenant)
+                            .and_then(|b| b.get(&rec.last_checkpoint.job_id))
+                            .cloned();
+                        Some((rec.last_checkpoint, job_rec))
+                    }
+                    None => None,
+                };
+
+                let estimated_cost = provider
+                    .cost_per_second_micros()
+                    .checked_mul(duration_secs)
+                    .ok_or_else(|| {
+                        MediaError::BudgetExceeded("cost estimate overflow".to_owned())
+                    })?;
+                let prior_spent = prior_job
+                    .as_ref()
+                    .map_or(0_u64, |(cp, _)| cp.cost_spent_micros);
+                let cumulative_cost = prior_spent.checked_add(estimated_cost).ok_or_else(|| {
+                    MediaError::BudgetExceeded("cumulative cost overflow".to_owned())
+                })?;
+
+                if dry_run {
+                    let cap_ok = self.inner.cost_cap.check_cost(cumulative_cost);
+                    return wrap_mutate_response(
+                        json!({
+                            "dryRun": true,
+                            "providerId": provider.id(),
+                            "kind": provider.kind(),
+                            "estimated_cost_micros": estimated_cost,
+                            "cumulative_cost_micros": cumulative_cost,
+                            "max_cost_micros": self.inner.cost_cap.max_cost_micros,
+                            "require_approval_above_micros": self.inner.cost_cap.require_approval_above_micros,
+                            "withinBudget": cap_ok.is_ok(),
+                            "requiresApproval": matches!(cap_ok, Ok(gap_core::artifact::CostGateDecision::RequiresApproval)),
+                        }),
+                        true,
+                    );
+                }
+
+                let mut req_preimage = Vec::new();
+                req_preimage.extend_from_slice(provider_id.as_bytes());
+                req_preimage.push(0);
+                req_preimage.extend_from_slice(prompt.as_bytes());
+                req_preimage.push(0);
+                req_preimage.extend_from_slice(duration_secs.to_string().as_bytes());
+                req_preimage.push(0);
+                req_preimage.extend_from_slice(aspect_ratio.as_deref().unwrap_or("").as_bytes());
+                req_preimage.push(0);
+                // Bind canonicalized `workflow_json` (distinguishing None vs Some) into ApprovalProof digest (`H3`).
+                match workflow_json.as_ref() {
+                    None => req_preimage.push(0),
+                    Some(wf) => {
+                        req_preimage.push(1);
+                        encode_canonical_json(wf, &mut req_preimage);
+                    }
+                }
+                let req_hash = blake3_hash(&req_preimage);
+                let proto_proof = request
+                    .approval
+                    .as_ref()
+                    .map(MediaApprovalProof::from_proto)
+                    .transpose()?;
+                let arg_proof: Option<MediaApprovalProof> = match args.get("approvalProof") {
+                    Some(Value::Null) | None => None,
+                    Some(v) => Some(serde_json::from_value(v.clone()).map_err(|err| {
+                        MediaError::ApprovalRequired(format!("invalid approvalProof: {err}"))
+                    })?),
+                };
+                if let (Some(a), Some(b)) = (&proto_proof, &arg_proof)
+                    && a != b
+                {
+                    return Err(MediaError::ApprovalRequired(
+                        "conflicting ApprovalProof supplied".to_owned(),
+                    ));
+                }
+                let gate = enforce_cost_gate(
+                    &self.inner.cost_cap,
+                    tenant,
+                    provider_id,
+                    req_hash,
+                    cumulative_cost,
+                    proto_proof.as_ref().or(arg_proof.as_ref()),
+                    self.inner.approval_verifying_key.as_ref(),
+                    self.inner.max_approval_age_secs,
+                    now_unix_secs_i64(),
+                )?;
+                if let CostGateOutcome::ApprovedWithProof {
+                    ref approval_id, ..
+                } = gate
+                {
+                    self.check_and_record_approval_replay(tenant, approval_id)?;
+                }
+
+                let idem = request
+                    .ctx
+                    .as_ref()
+                    .map_or("", |c| c.idempotency_key.trim())
+                    .to_owned();
+                let (job_id, remote_job_id, resume_token) =
+                    if let Some((cp, Some(existing))) = prior_job {
+                        if existing.provider_id != provider_id {
+                            return Err(MediaError::Forbidden(
+                                "resumeCheckpoint provider mismatch (M3, MED-011)".to_owned(),
+                            ));
+                        }
+                        (cp.job_id, existing.remote_job_id, cp.resume_token)
+                    } else {
+                        let jid = format!("gen-{}-{}", provider_id, &hex_encode(&req_hash)[..12]);
+                        let token = hex_encode(&blake3_hash(
+                            format!("{tenant}\0{jid}\0{}", now_unix_secs_u64()).as_bytes(),
+                        ))[..32]
+                            .to_owned();
+                        let handle = provider
+                            .submit_job(&ProviderJobRequest {
+                                prompt: prompt.to_owned(),
+                                duration_secs,
+                                aspect_ratio,
+                                workflow_json,
+                                idempotency_key: if idem.is_empty() { jid.clone() } else { idem },
+                            })
+                            .await?;
+                        (jid, handle.remote_job_id, token)
+                    };
+
+                let mut last_cp = MediaProgressCheckpoint {
+                    job_id: job_id.clone(),
+                    stage: MediaStage::Rendering,
+                    completed_units: 0,
+                    total_units: Some(u64::from(provider.max_poll_attempts())),
+                    last_artifact_id: None,
+                    resume_token,
+                    cost_spent_micros: cumulative_cost,
+                };
+                self.save_checkpoint(tenant, &last_cp, &BTreeMap::new())?;
+                self.save_provider_job(
+                    tenant,
+                    ProviderJobRecord {
+                        job_id: job_id.clone(),
+                        provider_id: provider_id.to_owned(),
+                        remote_job_id: remote_job_id.clone(),
+                        status: "running".to_owned(),
+                        artifact: None,
+                        error: None,
+                        cost_spent_micros: cumulative_cost,
+                        checkpoint: last_cp.clone(),
+                    },
+                )?;
+
+                for attempt in 1..=provider.max_poll_attempts() {
+                    if scope.cancel.is_cancelled() {
+                        let _ = provider.cancel_job(&remote_job_id).await;
+                        last_cp.stage = MediaStage::Cancelled;
+                        let _ = self.save_checkpoint(tenant, &last_cp, &BTreeMap::new());
+                        let _ = self.save_provider_job(
+                            tenant,
+                            ProviderJobRecord {
+                                job_id: job_id.clone(),
+                                provider_id: provider_id.to_owned(),
+                                remote_job_id,
+                                status: "cancelled".to_owned(),
+                                artifact: None,
+                                error: None,
+                                cost_spent_micros: cumulative_cost,
+                                checkpoint: last_cp.clone(),
+                            },
+                        );
+                        return wrap_mutate_response(
+                            json!({
+                                "dryRun": false,
+                                "jobId": job_id,
+                                "status": "cancelled",
+                                "checkpoint": last_cp,
+                            }),
+                            false,
+                        );
+                    }
+                    match provider.poll_job(&remote_job_id).await? {
+                        ProviderJobState::Queued | ProviderJobState::Running { .. } => {
+                            last_cp.completed_units = u64::from(attempt);
+                            let _ = self.save_checkpoint(tenant, &last_cp, &BTreeMap::new());
+                            if attempt < provider.max_poll_attempts() {
+                                tokio::select! {
+                                    () = tokio::time::sleep(provider.poll_interval()) => {}
+                                    () = scope.cancel.cancelled() => {
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                        ProviderJobState::Cancelled => {
+                            last_cp.stage = MediaStage::Cancelled;
+                            self.save_checkpoint(tenant, &last_cp, &BTreeMap::new())?;
+                            self.save_provider_job(
+                                tenant,
+                                ProviderJobRecord {
+                                    job_id: job_id.clone(),
+                                    provider_id: provider_id.to_owned(),
+                                    remote_job_id,
+                                    status: "cancelled".to_owned(),
+                                    artifact: None,
+                                    error: None,
+                                    cost_spent_micros: cumulative_cost,
+                                    checkpoint: last_cp.clone(),
+                                },
+                            )?;
+                            return wrap_mutate_response(
+                                json!({
+                                    "dryRun": false,
+                                    "jobId": job_id,
+                                    "status": "cancelled",
+                                    "checkpoint": last_cp,
+                                }),
+                                false,
+                            );
+                        }
+                        ProviderJobState::Failed { reason } => {
+                            let safe_reason = spotlight_text(
+                                self.inner.trust_tier,
+                                provider_id,
+                                &self.inner.redactor.redact_error_message(&reason),
+                            );
+                            last_cp.stage = MediaStage::Failed;
+                            self.save_checkpoint(tenant, &last_cp, &BTreeMap::new())?;
+                            self.save_provider_job(
+                                tenant,
+                                ProviderJobRecord {
+                                    job_id: job_id.clone(),
+                                    provider_id: provider_id.to_owned(),
+                                    remote_job_id,
+                                    status: "failed".to_owned(),
+                                    artifact: None,
+                                    error: Some(safe_reason.clone()),
+                                    cost_spent_micros: cumulative_cost,
+                                    checkpoint: last_cp.clone(),
+                                },
+                            )?;
+                            return Err(MediaError::EngineFailed(format!(
+                                "provider job `{job_id}` failed: {safe_reason}"
+                            )));
+                        }
+                        ProviderJobState::Succeeded {
+                            download_url,
+                            mime_hint,
+                            cost_spent_micros,
+                        } => {
+                            let (bytes, hdr_mime) = provider.download_media(&download_url).await?;
+                            if u64::try_from(bytes.len()).unwrap_or(u64::MAX)
+                                > self.inner.max_artifact_bytes
+                            {
+                                return Err(MediaError::BudgetExceeded(
+                                    "downloaded provider artifact exceeds max_artifact_bytes (MED-013)"
+                                        .to_owned(),
+                                ));
+                            }
+                            let detected = detect_mime_from_bytes(&bytes);
+                            let Some(detected_mime) = detected else {
+                                return Err(MediaError::Validation(
+                                    "downloaded provider artifact failed magic-byte MIME verification (MED-013)"
+                                        .to_owned(),
+                                ));
+                            };
+                            let claimed = mime_hint
+                                .or(hdr_mime)
+                                .unwrap_or_else(|| detected_mime.to_owned());
+                            if !mime_types_compatible(&claimed, detected_mime) {
+                                return Err(MediaError::Validation(format!(
+                                    "provider artifact MIME mismatch: claimed `{claimed}`, detected `{detected_mime}` (MED-013)"
+                                )));
+                            }
+                            let ext = ext_for_mime(detected_mime);
+                            let tenant_seg = sanitize_tenant_segment(tenant);
+                            let digest = hex_encode(&blake3_hash(&bytes));
+                            let rel_dir = self
+                                .inner
+                                .runner
+                                .workspace_root()
+                                .join("renders")
+                                .join(&tenant_seg);
+                            tokio::fs::create_dir_all(&rel_dir).await.map_err(|e| {
+                                MediaError::Internal(format!("create render dir: {e}"))
+                            })?;
+                            let out_path =
+                                rel_dir.join(format!("{job_id}-{}.{ext}", &digest[..12]));
+                            write_file_atomic_exclusive(&out_path, &bytes)?;
+                            let artifact = compute_artifact_ref(
+                                self.inner.runner.workspace_root(),
+                                job_id.clone(),
+                                &out_path,
+                                detected_mime,
+                                None,
+                                None,
+                                None,
+                                None,
+                                self.inner.default_ttl_secs,
+                                self.inner.trust_tier,
+                                self.inner.max_artifact_bytes,
+                            )?;
+                            self.register_artifact(tenant, artifact.clone(), now_unix_secs_u64())?;
+                            let reported_spend = cost_spent_micros.unwrap_or(0);
+                            let final_spend = cumulative_cost.max(reported_spend);
+                            last_cp.stage = MediaStage::Completed;
+                            last_cp.completed_units =
+                                last_cp.total_units.unwrap_or(u64::from(attempt));
+                            last_cp.last_artifact_id = Some(artifact.artifact_id.clone());
+                            last_cp.cost_spent_micros = final_spend;
+                            self.save_checkpoint(tenant, &last_cp, &BTreeMap::new())?;
+                            self.save_provider_job(
+                                tenant,
+                                ProviderJobRecord {
+                                    job_id: job_id.clone(),
+                                    provider_id: provider_id.to_owned(),
+                                    remote_job_id,
+                                    status: "succeeded".to_owned(),
+                                    artifact: Some(artifact.clone()),
+                                    error: None,
+                                    cost_spent_micros: final_spend,
+                                    checkpoint: last_cp.clone(),
+                                },
+                            )?;
+                            return wrap_mutate_response(
+                                json!({
+                                    "dryRun": false,
+                                    "jobId": job_id,
+                                    "providerId": provider_id,
+                                    "status": "succeeded",
+                                    "artifact": artifact,
+                                    "cost_spent_micros": final_spend,
+                                    "checkpoint": last_cp,
+                                    "approvalGate": gate,
+                                }),
+                                false,
+                            );
+                        }
+                    }
+                }
+                last_cp.stage = MediaStage::Rendering;
+                self.save_checkpoint(tenant, &last_cp, &BTreeMap::new())?;
+                wrap_mutate_response(
+                    json!({
+                        "dryRun": false,
+                        "jobId": job_id,
+                        "providerId": provider_id,
+                        "status": "running",
+                        "checkpoint": last_cp,
+                    }),
+                    false,
+                )
+            }
             other => Err(MediaError::NotFound(format!(
                 "unknown media mutation operation `{other}`"
             ))),
@@ -887,6 +1406,27 @@ impl Connector for MediaConnector {
                     OP_MEDIA_RENDER_TIMELINE,
                     OpKind::Mutation,
                     "Render timeline via sandboxed ffmpeg/remotion with Cedar cost-cap, Ed25519 approval, and checkpoint resume.",
+                    SideEffectHint::SeReversible,
+                    false,
+                ),
+                op_desc(
+                    OP_MEDIA_LIST_PROVIDERS,
+                    OpKind::Query,
+                    "List configured AI video/film generation providers (ComfyUI, Veo, Kling, OmniStudio).",
+                    SideEffectHint::SeNone,
+                    true,
+                ),
+                op_desc(
+                    OP_MEDIA_JOB_STATUS,
+                    OpKind::Query,
+                    "Read tenant-scoped generative media job status and verified ArtifactRef.",
+                    SideEffectHint::SeNone,
+                    true,
+                ),
+                op_desc(
+                    OP_MEDIA_GENERATE_CLIP,
+                    OpKind::Mutation,
+                    "Generate a video clip via a configured provider with pre-dispatch cost-cap and approval gates.",
                     SideEffectHint::SeReversible,
                     false,
                 ),
@@ -1108,6 +1648,81 @@ fn trust_label(tier: TrustTier) -> &'static str {
     }
 }
 
+fn encode_canonical_json(value: &Value, out: &mut Vec<u8>) {
+    match value {
+        Value::Null => out.extend_from_slice(b"null"),
+        Value::Bool(true) => out.extend_from_slice(b"true"),
+        Value::Bool(false) => out.extend_from_slice(b"false"),
+        Value::Number(n) => out.extend_from_slice(n.to_string().as_bytes()),
+        Value::String(s) => {
+            if let Ok(enc) = serde_json::to_vec(s) {
+                out.extend_from_slice(&enc);
+            }
+        }
+        Value::Array(arr) => {
+            out.push(b'[');
+            for (i, item) in arr.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',');
+                }
+                encode_canonical_json(item, out);
+            }
+            out.push(b']');
+        }
+        Value::Object(obj) => {
+            let mut keys: Vec<&String> = obj.keys().collect();
+            keys.sort();
+            out.push(b'{');
+            for (i, k) in keys.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',');
+                }
+                if let Ok(enc) = serde_json::to_vec(k) {
+                    out.extend_from_slice(&enc);
+                }
+                out.push(b':');
+                if let Some(v) = obj.get(*k) {
+                    encode_canonical_json(v, out);
+                }
+            }
+            out.push(b'}');
+        }
+    }
+}
+
+fn write_file_atomic_exclusive(target: &std::path::Path, bytes: &[u8]) -> Result<(), MediaError> {
+    use std::io::Write as _;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let parent = target
+        .parent()
+        .ok_or_else(|| MediaError::Internal("artifact path missing parent".to_owned()))?;
+    let fname = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("artifact");
+    let tmp_path = parent.join(format!(".{fname}.{pid}.{seq}.tmp"));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp_path)
+        .map_err(|e| MediaError::Internal(format!("create artifact tmp: {e}")))?;
+    if let Err(e) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(MediaError::Internal(format!("write artifact tmp: {e}")));
+    }
+    drop(file);
+    if let Err(e) = std::fs::rename(&tmp_path, target) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(MediaError::Internal(format!("commit artifact: {e}")));
+    }
+    Ok(())
+}
+
 fn now_unix_secs_u64() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1116,4 +1731,18 @@ fn now_unix_secs_u64() -> u64 {
 
 fn now_unix_secs_i64() -> i64 {
     i64::try_from(now_unix_secs_u64()).unwrap_or(i64::MAX)
+}
+
+fn ext_for_mime(mime: &str) -> &'static str {
+    match mime {
+        "video/mp4" => "mp4",
+        "video/quicktime" => "mov",
+        "video/webm" => "webm",
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "audio/wav" | "audio/x-wav" => "wav",
+        "audio/mpeg" => "mp3",
+        _ => "bin",
+    }
 }

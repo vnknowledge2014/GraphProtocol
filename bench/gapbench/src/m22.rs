@@ -1726,6 +1726,7 @@ async fn run_g_m22_4_media_cost_guard() -> Result<GM22_4MediaCostGuard, BenchErr
         remotion_bin: None,
         max_cost_micros: 500_000,
         require_approval_above_micros: 50_000,
+        providers: Vec::new(),
     };
     let mut mcfg = MediaConnectorConfig::from_branch_spec("media_bench", canon_ws, spec);
     mcfg.approval_verifying_key = Some(verifying_key);

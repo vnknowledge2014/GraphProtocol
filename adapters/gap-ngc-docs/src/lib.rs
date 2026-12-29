@@ -17,6 +17,7 @@ pub mod obsidian;
 pub mod office;
 pub mod pdf;
 pub mod security;
+pub mod uno;
 
 /// Canonical `Protocol::Custom` tag for `BranchProtocol::Docs` (`DOC-001`).
 pub const DOCS_PROTOCOL_TAG: &str = "docs";
@@ -65,4 +66,8 @@ pub use security::{
     read_zip_entry_bounded, reject_xxe_and_dtd, resolve_abs_existing_confined,
     resolve_existing_confined, resolve_write_target_confined, sanitize_formula_injection,
     sha256_hex, spotlight_text, strip_hidden_unicode, validate_zip_bytes, verify_magic_bytes,
+};
+pub use uno::{
+    DEFAULT_UNO_TIMEOUT, LiveLibreOfficeClient, LiveLibreOfficeConfig, MAX_UNO_BODY_BYTES,
+    UNO_TOKEN_HEADER, UnoBridgeTransport,
 };

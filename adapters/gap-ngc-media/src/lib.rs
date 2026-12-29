@@ -13,6 +13,7 @@ pub mod artifact;
 pub mod budget;
 pub mod connector;
 pub mod error;
+pub mod providers;
 pub mod runner;
 pub mod timeline;
 
@@ -34,10 +35,16 @@ pub use budget::{
 };
 pub use connector::{
     MEDIA_OPERATIONS, MediaConnector, MediaConnectorConfig, OP_MEDIA_ESTIMATE_COST,
-    OP_MEDIA_EXPORT_OTIO, OP_MEDIA_EXTRACT_FRAMES, OP_MEDIA_IMPORT_OTIO, OP_MEDIA_PROBE,
-    OP_MEDIA_PROJECT, OP_MEDIA_RENDER_TIMELINE, OP_MEDIA_VERIFY_ARTIFACT, SCHEMA_SDL,
+    OP_MEDIA_EXPORT_OTIO, OP_MEDIA_EXTRACT_FRAMES, OP_MEDIA_GENERATE_CLIP, OP_MEDIA_IMPORT_OTIO,
+    OP_MEDIA_JOB_STATUS, OP_MEDIA_LIST_PROVIDERS, OP_MEDIA_PROBE, OP_MEDIA_PROJECT,
+    OP_MEDIA_RENDER_TIMELINE, OP_MEDIA_VERIFY_ARTIFACT, SCHEMA_SDL,
 };
 pub use error::MediaError;
+pub use providers::{
+    DEFAULT_MAX_POLL_ATTEMPTS, DEFAULT_POLL_INTERVAL_MS, DEFAULT_PROVIDER_TIMEOUT_MS,
+    MAX_PROVIDER_JSON_BYTES, MediaProvider, ProviderAuth, ProviderJobHandle, ProviderJobRequest,
+    ProviderJobState, ProviderRuntimeConfig, build_provider,
+};
 pub use runner::{
     DEFAULT_MAX_EXTRACT_FRAMES, DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_TIMEOUT_MS, RenderEngine,
     RenderFormat, RenderOutcome, SandboxedMediaRunner, validate_binary_path,

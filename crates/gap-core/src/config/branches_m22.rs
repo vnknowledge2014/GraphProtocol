@@ -3,11 +3,17 @@
 //! (`spec/21-agent-profiles.md`, `spec/22-knowledge-graph.md`, `spec/23-media-artifacts.md`,
 //! `ADR-060`..`ADR-064`).
 
+use std::collections::BTreeSet;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{ConfigError, invalid, is_hex64};
+use super::{
+    BranchAuthSpec, ConfigError, SecretRef, check_auth, has_embedded_userinfo, invalid,
+    is_cleartext_http_url, is_hex64, is_http_url, is_loopback_url,
+};
 use crate::snapshot::TrustTier;
+use crate::transport_mode::{EndpointScheme, EndpointUri};
 
 const fn default_true() -> bool {
     true
@@ -24,6 +30,26 @@ const fn default_media_max_cost_micros() -> u64 {
 const fn default_media_approval_threshold_micros() -> u64 {
     100_000
 }
+
+const fn default_wasm_max_fuel() -> u64 {
+    50_000_000
+}
+
+const fn default_wasm_max_memory_bytes() -> u64 {
+    16_777_216
+}
+
+/// Minimum allowed fuel budget for `WasmGrammarPluginSpec` (`KGR-015`).
+pub const MIN_WASM_GRAMMAR_FUEL: u64 = 1_000;
+
+/// Maximum allowed fuel budget for `WasmGrammarPluginSpec` (`KGR-015`).
+pub const MAX_WASM_GRAMMAR_FUEL: u64 = 500_000_000;
+
+/// Minimum allowed linear-memory limit for `WasmGrammarPluginSpec` (`64 KiB`, `KGR-015`).
+pub const MIN_WASM_GRAMMAR_MEMORY_BYTES: u64 = 65_536;
+
+/// Maximum allowed linear-memory limit for `WasmGrammarPluginSpec` (`128 MiB`, `KGR-015`).
+pub const MAX_WASM_GRAMMAR_MEMORY_BYTES: u64 = 134_217_728;
 
 /// Hard ceiling for `DocsBranchSpec::max_file_bytes` (`1 GiB`, `DOC-007`).
 pub const MAX_DOCS_FILE_BYTES: u64 = 1_073_741_824;
@@ -124,6 +150,27 @@ pub struct ExternalGrammarPluginSpec {
     pub args: Vec<String>,
 }
 
+/// Pinned opt-in pure-compute WASM grammar plugin (`gap_wasm_grammar_v1`, `KGR-014`..`KGR-016`, `ADR-067`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WasmGrammarPluginSpec {
+    /// Language slug handled by this WASM grammar module.
+    pub language: String,
+    /// Absolute canonical non-symlink path to the `.wasm` module (`<= 32 MiB`).
+    pub module_path: String,
+    /// Pinned 64-hex-character `sha256` digest verified before compilation.
+    pub sha256: String,
+    /// Deterministic fuel cap (`1_000..=500_000_000`, default `50_000_000`).
+    #[serde(default = "default_wasm_max_fuel")]
+    pub max_fuel: u64,
+    /// Linear memory cap in bytes (`65_536..=134_217_728`, default `16_777_216`).
+    #[serde(default = "default_wasm_max_memory_bytes")]
+    pub max_memory_bytes: u64,
+    /// Optional wall-clock execution timeout hint in milliseconds (`>= 1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+}
+
 /// Per-language server configuration inside `[branches.lsp]` (`LSP-002`, `LSP-003`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -203,7 +250,84 @@ pub enum DocsBranchKind {
     Office,
 }
 
-/// `[branches.docs]`: universal vectorless docs, Obsidian, 2-tier PDF & Office branch (`DOC-001`..`DOC-012`).
+/// Optional live desktop LibreOffice `.oxt` UNO bridge configuration (`DOC-013`..`DOC-015`, `ADR-065`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LibreOfficeUnoConfigSpec {
+    /// Strictly `unix:///abs/path.sock` or loopback HTTP (`127.0.0.1`, `[::1]`, `localhost`).
+    pub endpoint: String,
+    /// Secret reference supplying the `X-GAP-UNO-Token` credential (`INV-15`).
+    pub auth_secret: SecretRef,
+    /// Explicit opt-in for live mutating edits (also requires `allow_office_write = true`, default `false`).
+    #[serde(default)]
+    pub allow_live_write: bool,
+    /// Optional per-request timeout in milliseconds (`>= 1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    /// Explicit opt-in required when `endpoint` uses loopback `http://`.
+    #[serde(default)]
+    pub allow_loopback_http: bool,
+}
+
+/// Supported AI video/film generation provider wire protocols (`MED-009`, `ADR-066`).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaProviderKind {
+    /// Self-hosted ComfyUI HTTP API (`/prompt`, `/history/{id}`, `/interrupt`, `/view`).
+    Comfyui,
+    /// Google Veo long-running video generation API.
+    Veo,
+    /// Kling text-to-video API.
+    Kling,
+    /// OmniStudio render-job API.
+    Omnistudio,
+}
+
+/// Configured generative video/film provider entry under `[branches.media].providers` (`MED-009`..`MED-014`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MediaProviderSpec {
+    /// Unique provider slug inside the media branch.
+    pub id: String,
+    /// Wire protocol implementation.
+    pub kind: MediaProviderKind,
+    /// Base HTTP(S) URL without embedded credentials (`https://` required unless `allow_loopback = true` on loopback).
+    pub endpoint: String,
+    /// Outbound provider authentication (`SecretRef` only; caller bearer tokens are never forwarded).
+    #[serde(default)]
+    pub auth: BranchAuthSpec,
+    /// Permit cleartext `http://` strictly on loopback addresses (`127.0.0.1`, `[::1]`, `localhost`).
+    #[serde(default)]
+    pub allow_loopback: bool,
+    /// Explicit outbound egress allow-list (`SEC-075`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub egress_allow: Vec<String>,
+    /// Optional per-request HTTP timeout in milliseconds (`>= 1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    /// Optional polling interval in milliseconds (`>= 1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poll_interval_ms: Option<u64>,
+    /// Optional maximum poll attempts per job (`>= 1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_poll_attempts: Option<u32>,
+    /// Deterministic estimated cost per rendered second in micro-units (`MED-011`).
+    #[serde(default)]
+    pub cost_per_second_micros: u64,
+    /// Optional TLS CA certificate secret reference (`INV-15`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_ca_secret: Option<SecretRef>,
+    /// Optional mTLS client certificate secret reference (`INV-15`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_cert_secret: Option<SecretRef>,
+    /// Optional mTLS client private key secret reference (`INV-15`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_key_secret: Option<SecretRef>,
+}
+
+/// `[branches.docs]`: universal vectorless docs, Obsidian, 2-tier PDF & Office branch (`DOC-001`..`DOC-016`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DocsBranchSpec {
@@ -224,6 +348,9 @@ pub struct DocsBranchSpec {
     /// Enforce OS sandbox isolation when invoking `libreoffice_bin` (default `true`, mandatory in `prod`).
     #[serde(default = "default_true")]
     pub libreoffice_sandbox: bool,
+    /// Optional live desktop LibreOffice UNO bridge (`.oxt`) connection (`DOC-013`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uno_bridge: Option<LibreOfficeUnoConfigSpec>,
     /// Glob patterns excluded prior to indexing and linking (`DOC-008`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub denied_globs: Vec<String>,
@@ -238,7 +365,7 @@ pub struct DocsBranchSpec {
     pub max_zip_ratio: Option<u32>,
 }
 
-/// `[branches.media]`: `ArtifactRef`, resumable media jobs, and cost-capped timeline branch (`MED-001`..`MED-008`).
+/// `[branches.media]`: `ArtifactRef`, resumable media jobs, and cost-capped timeline branch (`MED-001`..`MED-014`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MediaBranchSpec {
@@ -259,6 +386,9 @@ pub struct MediaBranchSpec {
     /// Cost threshold above which `ApprovalProof` is required (`<= max_cost_micros`, `MED-005`).
     #[serde(default = "default_media_approval_threshold_micros")]
     pub require_approval_above_micros: u64,
+    /// Optional pluggable AI video/film generation providers (`MED-009`..`MED-014`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub providers: Vec<MediaProviderSpec>,
 }
 
 /// Dual-tier A2A runtime profile (`PROF-001`, `ADR-060`).
@@ -446,10 +576,180 @@ pub(super) fn check_lsp(path: &str, spec: &LspBranchSpec) -> Result<(), ConfigEr
     Ok(())
 }
 
+pub(super) fn check_wasm_grammar_plugins(
+    path: &str,
+    plugins: &[WasmGrammarPluginSpec],
+) -> Result<(), ConfigError> {
+    for (idx, plugin) in plugins.iter().enumerate() {
+        let p = format!("{path}.wasm_grammar_plugins[{idx}]");
+        if plugin.language.trim().is_empty()
+            || plugin
+                .language
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control())
+        {
+            return Err(invalid(
+                format!("{p}.language"),
+                "must be a non-empty language identifier without whitespace or control chars (KGR-014)",
+            ));
+        }
+        check_abs_binary_path(&format!("{p}.module_path"), &plugin.module_path)?;
+        if !is_hex64(&plugin.sha256) {
+            return Err(invalid(
+                format!("{p}.sha256"),
+                "WASM grammar plugin requires a 64-hex-character sha256 digest (KGR-015)",
+            ));
+        }
+        if !(MIN_WASM_GRAMMAR_FUEL..=MAX_WASM_GRAMMAR_FUEL).contains(&plugin.max_fuel) {
+            return Err(invalid(
+                format!("{p}.max_fuel"),
+                format!(
+                    "must be within {MIN_WASM_GRAMMAR_FUEL}..={MAX_WASM_GRAMMAR_FUEL} (KGR-015)"
+                ),
+            ));
+        }
+        if !(MIN_WASM_GRAMMAR_MEMORY_BYTES..=MAX_WASM_GRAMMAR_MEMORY_BYTES)
+            .contains(&plugin.max_memory_bytes)
+        {
+            return Err(invalid(
+                format!("{p}.max_memory_bytes"),
+                format!(
+                    "must be within {MIN_WASM_GRAMMAR_MEMORY_BYTES}..={MAX_WASM_GRAMMAR_MEMORY_BYTES} (KGR-015)"
+                ),
+            ));
+        }
+        if plugin.timeout_ms == Some(0) {
+            return Err(invalid(format!("{p}.timeout_ms"), "must be at least 1"));
+        }
+    }
+    Ok(())
+}
+
+fn check_uno_bridge(path: &str, spec: &LibreOfficeUnoConfigSpec) -> Result<(), ConfigError> {
+    let ep = spec.endpoint.trim();
+    if ep.is_empty() || ep.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(invalid(
+            format!("{path}.endpoint"),
+            "must be a non-empty unix:///abs/path.sock or loopback http:// URL (DOC-013)",
+        ));
+    }
+    if ep.starts_with("unix://") {
+        let parsed = EndpointUri::parse(ep)
+            .map_err(|err| invalid(format!("{path}.endpoint"), err.reason))?;
+        if parsed.scheme() != EndpointScheme::Unix
+            || parsed
+                .path()
+                .is_none_or(|p| !p.starts_with('/') || p.contains(".."))
+        {
+            return Err(invalid(
+                format!("{path}.endpoint"),
+                "unix UNO endpoint requires normalized unix:///abs/path.sock (DOC-013)",
+            ));
+        }
+    } else if is_cleartext_http_url(ep) {
+        if has_embedded_userinfo(ep) {
+            return Err(invalid(
+                format!("{path}.endpoint"),
+                "UNO endpoint must not embed credentials/userinfo (INV-15, DOC-013)",
+            ));
+        }
+        if !spec.allow_loopback_http || !is_loopback_url(ep) {
+            return Err(invalid(
+                format!("{path}.endpoint"),
+                "HTTP UNO endpoint must target loopback (127.0.0.1, [::1], or localhost) with allow_loopback_http = true (DOC-013)",
+            ));
+        }
+    } else {
+        return Err(invalid(
+            format!("{path}.endpoint"),
+            "UNO endpoint must use unix:///abs/path.sock or loopback http:// (DOC-013)",
+        ));
+    }
+    if spec.timeout_ms == Some(0) {
+        return Err(invalid(format!("{path}.timeout_ms"), "must be at least 1"));
+    }
+    Ok(())
+}
+
+fn check_media_providers(path: &str, providers: &[MediaProviderSpec]) -> Result<(), ConfigError> {
+    let mut seen_ids = BTreeSet::new();
+    for (idx, prov) in providers.iter().enumerate() {
+        let pp = format!("{path}.providers[{idx}]");
+        let id_ok = !prov.id.is_empty()
+            && prov.id.len() <= 64
+            && prov.id != "."
+            && prov.id != ".."
+            && prov
+                .id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+        if !id_ok {
+            return Err(invalid(
+                format!("{pp}.id"),
+                "must be 1..=64 characters of [A-Za-z0-9_.-] (MED-009)",
+            ));
+        }
+        if !seen_ids.insert(prov.id.as_str()) {
+            return Err(invalid(
+                format!("{pp}.id"),
+                "duplicate media provider id (MED-009)",
+            ));
+        }
+        if !is_http_url(&prov.endpoint) || has_embedded_userinfo(&prov.endpoint) {
+            return Err(invalid(
+                format!("{pp}.endpoint"),
+                "must be an http:// or https:// URL without embedded credentials (INV-15, MED-010)",
+            ));
+        }
+        if is_cleartext_http_url(&prov.endpoint)
+            && (!prov.allow_loopback || !is_loopback_url(&prov.endpoint))
+        {
+            return Err(invalid(
+                format!("{pp}.endpoint"),
+                "non-loopback media provider endpoints require https:// (cleartext http:// requires allow_loopback = true on loopback, MED-010)",
+            ));
+        }
+        for (eidx, entry) in prov.egress_allow.iter().enumerate() {
+            if entry.trim().is_empty() || entry.chars().any(char::is_whitespace) {
+                return Err(invalid(
+                    format!("{pp}.egress_allow[{eidx}]"),
+                    "egress_allow entries must be non-empty host[:port] values without whitespace",
+                ));
+            }
+        }
+        if prov.timeout_ms == Some(0) {
+            return Err(invalid(format!("{pp}.timeout_ms"), "must be at least 1"));
+        }
+        if prov.poll_interval_ms == Some(0) {
+            return Err(invalid(
+                format!("{pp}.poll_interval_ms"),
+                "must be at least 1",
+            ));
+        }
+        if prov.max_poll_attempts == Some(0) {
+            return Err(invalid(
+                format!("{pp}.max_poll_attempts"),
+                "must be at least 1",
+            ));
+        }
+        if prov.tls_cert_secret.is_some() != prov.tls_key_secret.is_some() {
+            return Err(invalid(
+                format!("{pp}.tls_cert_secret"),
+                "tls_cert_secret and tls_key_secret must either both be set or both omitted (INV-15, MED-010)",
+            ));
+        }
+        check_auth(&pp, &prov.auth)?;
+    }
+    Ok(())
+}
+
 pub(super) fn check_docs(path: &str, spec: &DocsBranchSpec) -> Result<(), ConfigError> {
     check_safe_rel_dir(&format!("{path}.root_dir"), &spec.root_dir)?;
     if let Some(ref bin) = spec.libreoffice_bin {
         check_abs_binary_path(&format!("{path}.libreoffice_bin"), bin)?;
+    }
+    if let Some(ref uno) = spec.uno_bridge {
+        check_uno_bridge(&format!("{path}.uno_bridge"), uno)?;
     }
     for (idx, g) in spec.denied_globs.iter().enumerate() {
         if g.trim().is_empty() || g.chars().any(char::is_control) {
@@ -503,5 +803,6 @@ pub(super) fn check_media(path: &str, spec: &MediaBranchSpec) -> Result<(), Conf
             "must be <= max_cost_micros (MED-005)",
         ));
     }
+    check_media_providers(path, &spec.providers)?;
     Ok(())
 }

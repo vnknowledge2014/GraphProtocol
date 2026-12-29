@@ -1713,6 +1713,90 @@ fn check_m22_branches_and_a2a(report: &mut DoctorReport, config_path: &Path, cfg
                 ),
                 fix: None,
             });
+            for wasm_plugin in &code.wasm_grammar_plugins {
+                let w_path = Path::new(&wasm_plugin.module_path);
+                let check_id = format!(
+                    "branches.{}.code.wasm_plugin.{}",
+                    branch.id, wasm_plugin.language
+                );
+                let max_bytes: u64 = 32 * 1024 * 1024;
+                let read_res = (|| -> Result<Vec<u8>, String> {
+                    use std::io::Read as _;
+                    let meta_pre =
+                        fs::symlink_metadata(w_path).map_err(|e| format!("stat failed: {e}"))?;
+                    if meta_pre.file_type().is_symlink() || !meta_pre.file_type().is_file() {
+                        return Err("must be a regular non-symlink file".to_owned());
+                    }
+                    let file = fs::File::open(w_path).map_err(|e| format!("open failed: {e}"))?;
+                    let meta = file.metadata().map_err(|e| format!("fstat failed: {e}"))?;
+                    if !meta.file_type().is_file() {
+                        return Err("must be a regular non-symlink file".to_owned());
+                    }
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::MetadataExt as _;
+                        if meta_pre.dev() != meta.dev() || meta_pre.ino() != meta.ino() {
+                            return Err(
+                                "file changed between lstat and open (TOCTOU rejected)".to_owned()
+                            );
+                        }
+                    }
+                    if meta.len() > max_bytes {
+                        return Err(format!("size {} exceeds 32 MiB cap", meta.len()));
+                    }
+                    let mut buf = Vec::new();
+                    file.take(max_bytes + 1)
+                        .read_to_end(&mut buf)
+                        .map_err(|e| format!("read failed: {e}"))?;
+                    if (buf.len() as u64) > max_bytes {
+                        return Err("module grew past 32 MiB cap during read".to_owned());
+                    }
+                    Ok(buf)
+                })();
+                match read_res {
+                    Ok(bytes) => {
+                        let actual_hex = gap_sec::authn::crypto::hex_encode(
+                            &gap_sec::authn::crypto::sha256(&bytes),
+                        );
+                        if gap_sec::authn::crypto::ct_eq(
+                            actual_hex.as_bytes(),
+                            wasm_plugin.sha256.to_ascii_lowercase().as_bytes(),
+                        ) {
+                            report.push(DoctorCheckEntry {
+                                id: check_id,
+                                status: DoctorStatus::Ok,
+                                message: format!(
+                                    "WASM grammar `{}` verified sha256={}... max_fuel={} max_memory_bytes={}",
+                                    wasm_plugin.module_path,
+                                    &actual_hex[..12],
+                                    wasm_plugin.max_fuel,
+                                    wasm_plugin.max_memory_bytes
+                                ),
+                                fix: None,
+                            });
+                        } else {
+                            report.push(DoctorCheckEntry {
+                                id: check_id,
+                                status: DoctorStatus::Fail,
+                                message: format!(
+                                    "WASM grammar `{}` sha256 mismatch (KGR-015, SEC-061)",
+                                    wasm_plugin.module_path
+                                ),
+                                fix: Some("update `sha256` to match the pinned `.wasm` digest".to_owned()),
+                            });
+                        }
+                    }
+                    Err(err) => report.push(DoctorCheckEntry {
+                        id: check_id,
+                        status: DoctorStatus::Fail,
+                        message: format!(
+                            "WASM grammar `{}` check failed: {err} (KGR-015)",
+                            wasm_plugin.module_path
+                        ),
+                        fix: Some("install a regular non-symlink `.wasm` <= 32 MiB matching pinned sha256".to_owned()),
+                    }),
+                }
+            }
         }
 
         if let Some(ref lsp) = branch.lsp {
@@ -1895,6 +1979,98 @@ fn check_m22_branches_and_a2a(report: &mut DoctorReport, config_path: &Path, cfg
                     fix: None,
                 });
             }
+            if let Some(ref uno) = docs.uno_bridge {
+                let check_id = format!("branches.{}.docs.uno_bridge", branch.id);
+                let ep = uno.endpoint.trim();
+                let effective_write = uno.allow_live_write && docs.allow_office_write;
+                if let Some(sock_path) = ep.strip_prefix("unix://") {
+                    let sp = Path::new(sock_path);
+                    let (status, msg, fix) = match fs::symlink_metadata(sp) {
+                        Err(_) => (
+                            DoctorStatus::Warn,
+                            format!(
+                                "transport=unix endpoint={ep} socket_present=false allow_live_write={} effective_write={effective_write} (DOC-013)",
+                                uno.allow_live_write
+                            ),
+                            Some(
+                                "start LibreOffice with the GAP UNO `.oxt` bridge extension"
+                                    .to_owned(),
+                            ),
+                        ),
+                        Ok(meta) => {
+                            #[cfg(unix)]
+                            {
+                                use std::os::unix::fs::{FileTypeExt as _, PermissionsExt as _};
+                                if meta.file_type().is_symlink() || !meta.file_type().is_socket() {
+                                    (
+                                        DoctorStatus::Fail,
+                                        format!(
+                                            "transport=unix endpoint={ep} is a symlink or non-socket (DOC-013, L3)"
+                                        ),
+                                        Some(
+                                            "remove non-socket file and restart UNO bridge"
+                                                .to_owned(),
+                                        ),
+                                    )
+                                } else if meta.permissions().mode() & 0o077 != 0 {
+                                    (
+                                        DoctorStatus::Fail,
+                                        format!(
+                                            "transport=unix endpoint={ep} permissions {:04o} exceed 0600 (SEC-040, L3)",
+                                            meta.permissions().mode() & 0o777
+                                        ),
+                                        Some("restrict UNO socket permissions to 0600".to_owned()),
+                                    )
+                                } else {
+                                    (
+                                        DoctorStatus::Ok,
+                                        format!(
+                                            "transport=unix endpoint={ep} socket_present=true mode=0600 allow_live_write={} effective_write={effective_write} (DOC-013)",
+                                            uno.allow_live_write
+                                        ),
+                                        None,
+                                    )
+                                }
+                            }
+                            #[cfg(not(unix))]
+                            {
+                                let _ = meta;
+                                (
+                                    DoctorStatus::Warn,
+                                    format!(
+                                        "transport=unix endpoint={ep} unsupported on non-Unix host (DOC-013)"
+                                    ),
+                                    Some("use loopback HTTP on Windows".to_owned()),
+                                )
+                            }
+                        }
+                    };
+                    report.push(DoctorCheckEntry {
+                        id: check_id,
+                        status,
+                        message: msg,
+                        fix,
+                    });
+                } else {
+                    report.push(DoctorCheckEntry {
+                        id: check_id,
+                        status: if uno.allow_loopback_http {
+                            DoctorStatus::Ok
+                        } else {
+                            DoctorStatus::Fail
+                        },
+                        message: format!(
+                            "transport=loopback_http endpoint={ep} allow_loopback_http={} allow_live_write={} effective_write={effective_write} (DOC-013)",
+                            uno.allow_loopback_http, uno.allow_live_write
+                        ),
+                        fix: if uno.allow_loopback_http {
+                            None
+                        } else {
+                            Some("set `allow_loopback_http = true` for loopback HTTP UNO endpoints".to_owned())
+                        },
+                    });
+                }
+            }
         }
 
         if let Some(ref media) = branch.media {
@@ -1953,6 +2129,35 @@ fn check_m22_branches_and_a2a(report: &mut DoctorReport, config_path: &Path, cfg
                     message: format!(
                         "max_cost_micros={} require_approval_above_micros={}",
                         media.max_cost_micros, media.require_approval_above_micros
+                    ),
+                    fix: None,
+                });
+            }
+            if !media.providers.is_empty() {
+                let mut https_count = 0usize;
+                let mut loopback_count = 0usize;
+                let mut auth_count = 0usize;
+                for prov in &media.providers {
+                    if prov.endpoint.len() >= 8
+                        && prov.endpoint[..8].eq_ignore_ascii_case("https://")
+                    {
+                        https_count += 1;
+                    } else {
+                        loopback_count += 1;
+                    }
+                    if prov.auth.secret.is_some() {
+                        auth_count += 1;
+                    }
+                }
+                report.push(DoctorCheckEntry {
+                    id: format!("branches.{}.media.providers", branch.id),
+                    status: DoctorStatus::Ok,
+                    message: format!(
+                        "count={} https={} loopback={} authenticated={} (MED-009, MED-010)",
+                        media.providers.len(),
+                        https_count,
+                        loopback_count,
+                        auth_count
                     ),
                     fix: None,
                 });
@@ -2227,6 +2432,36 @@ pub(crate) fn collect_all_secret_refs<'a>(cfg: &'a GapConfig) -> Vec<(String, &'
                 format!("branches.{bid}.surreal.tls_key_secret"),
                 &surreal.tls_key_secret,
             );
+        }
+        if let Some(ref media) = branch.media {
+            for (idx, prov) in media.providers.iter().enumerate() {
+                push(
+                    format!("branches.{bid}.media.providers[{idx}].auth.secret"),
+                    &prov.auth.secret,
+                );
+                push(
+                    format!("branches.{bid}.media.providers[{idx}].tls_ca_secret"),
+                    &prov.tls_ca_secret,
+                );
+                push(
+                    format!("branches.{bid}.media.providers[{idx}].tls_cert_secret"),
+                    &prov.tls_cert_secret,
+                );
+                push(
+                    format!("branches.{bid}.media.providers[{idx}].tls_key_secret"),
+                    &prov.tls_key_secret,
+                );
+            }
+        }
+    }
+    for branch in &cfg.branches {
+        if let Some(ref docs) = branch.docs
+            && let Some(ref uno) = docs.uno_bridge
+        {
+            refs.push((
+                format!("branches.{}.docs.uno_bridge.auth_secret", branch.id),
+                &uno.auth_secret,
+            ));
         }
     }
     refs
@@ -2735,6 +2970,14 @@ mod tests {
                 sha256: "0".repeat(64),
                 args: Vec::new(),
             }],
+            wasm_grammar_plugins: vec![gap_core::config::WasmGrammarPluginSpec {
+                language: "zig".to_owned(),
+                module_path: "/nonexistent/zig.wasm".to_owned(),
+                sha256: "0".repeat(64),
+                max_fuel: 50_000,
+                max_memory_bytes: 1_048_576,
+                timeout_ms: None,
+            }],
         });
         let mut b_lsp = mk_branch("lsp_m22", BranchProtocol::Lsp);
         b_lsp.lsp = Some(LspBranchSpec {
@@ -2762,6 +3005,13 @@ mod tests {
             allow_office_write: false,
             libreoffice_bin: Some("/nonexistent/soffice".to_owned()),
             libreoffice_sandbox: false,
+            uno_bridge: Some(gap_core::config::LibreOfficeUnoConfigSpec {
+                endpoint: "unix:///nonexistent/gap-uno.sock".to_owned(),
+                auth_secret: "env://GAP_UNO_TEST_TOKEN".parse().unwrap(),
+                allow_live_write: false,
+                timeout_ms: Some(5_000),
+                allow_loopback_http: false,
+            }),
             denied_globs: vec!["Private/**".to_owned()],
             denied_tags: vec!["secret".to_owned()],
             max_file_bytes: None,
@@ -2775,6 +3025,21 @@ mod tests {
             remotion_bin: None,
             max_cost_micros: 100,
             require_approval_above_micros: 200,
+            providers: vec![gap_core::config::MediaProviderSpec {
+                id: "local-comfy".to_owned(),
+                kind: gap_core::config::MediaProviderKind::Comfyui,
+                endpoint: "http://127.0.0.1:8188".to_owned(),
+                auth: gap_core::config::BranchAuthSpec::default(),
+                allow_loopback: true,
+                egress_allow: Vec::new(),
+                timeout_ms: Some(5_000),
+                poll_interval_ms: Some(250),
+                max_poll_attempts: Some(10),
+                cost_per_second_micros: 1_000,
+                tls_ca_secret: None,
+                tls_cert_secret: None,
+                tls_key_secret: None,
+            }],
         });
         cfg.branches = vec![b_code, b_lsp, b_docs, b_media];
 
@@ -2820,6 +3085,28 @@ mod tests {
                 .checks
                 .iter()
                 .any(|c| c.id == "a2a.fleet_introspection" && c.status == DoctorStatus::Warn)
+        );
+        // spec: KGR-015, DOC-013, MED-009
+        assert!(
+            report
+                .checks
+                .iter()
+                .any(|c| c.id == "branches.code_m22.code.wasm_plugin.zig"
+                    && c.status == DoctorStatus::Fail)
+        );
+        assert!(
+            report
+                .checks
+                .iter()
+                .any(|c| c.id == "branches.docs_m22.docs.uno_bridge"
+                    && c.status == DoctorStatus::Warn)
+        );
+        assert!(
+            report
+                .checks
+                .iter()
+                .any(|c| c.id == "branches.media_m22.media.providers"
+                    && c.status == DoctorStatus::Ok)
         );
 
         cfg.a2a.fleet_introspection.max_trust_tier = TrustTier::T2;

@@ -46,6 +46,16 @@ fn resolve_ts_language(lang: Language) -> Result<tree_sitter::Language, String> 
         Language::Html => Ok(tree_sitter_html::LANGUAGE.into()),
         #[cfg(feature = "lang-extended")]
         Language::Css => Ok(tree_sitter_css::LANGUAGE.into()),
+        #[cfg(feature = "lang-extended")]
+        Language::Swift => Ok(tree_sitter_swift::LANGUAGE.into()),
+        #[cfg(feature = "lang-extended")]
+        Language::Kotlin => Ok(tree_sitter_kotlin_ng::LANGUAGE.into()),
+        #[cfg(feature = "lang-extended")]
+        Language::Sql => Ok(tree_sitter_sequel::LANGUAGE.into()),
+        #[cfg(feature = "lang-extended")]
+        Language::Protobuf => Ok(tree_sitter_proto::LANGUAGE.into()),
+        #[cfg(feature = "lang-extended")]
+        Language::Graphql => Ok(tree_sitter_graphql::LANGUAGE.into()),
         other => Err(format!(
             "tree-sitter grammar for `{}` is not enabled in this build (KGR-001)",
             other.as_str()
@@ -103,6 +113,11 @@ pub(crate) fn extract_with_treesitter(
         Language::Bash => extract_bash(rel_path, src, bytes, root, &mut nodes, &mut refs),
         Language::Html => extract_html(rel_path, src, bytes, root, &mut nodes, &mut refs),
         Language::Css => extract_css(rel_path, src, bytes, root, &mut nodes, &mut refs),
+        Language::Swift => extract_swift(rel_path, src, bytes, root, &mut nodes, &mut refs),
+        Language::Kotlin => extract_kotlin(rel_path, src, bytes, root, &mut nodes, &mut refs),
+        Language::Sql => extract_sql(rel_path, src, bytes, root, &mut nodes, &mut refs),
+        Language::Protobuf => extract_protobuf(rel_path, src, bytes, root, &mut nodes, &mut refs),
+        Language::Graphql => extract_graphql(rel_path, src, bytes, root, &mut nodes, &mut refs),
         _ => {}
     }
 
@@ -2569,4 +2584,722 @@ fn extract_css(
             _ => {}
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// M23 Extended Grammars: Swift, Kotlin, SQL, Protobuf, GraphQL (`KGR-013`, `ADR-067`)
+// ---------------------------------------------------------------------------
+
+fn first_ident_text<'a>(node: Node<'_>, bytes: &'a [u8], field_names: &[&str]) -> Option<&'a str> {
+    for &fname in field_names {
+        if let Some(child) = node.child_by_field_name(fname) {
+            let txt = node_text(child, bytes).trim();
+            if !txt.is_empty() {
+                return Some(txt);
+            }
+        }
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        if matches!(
+            child.kind(),
+            "simple_identifier"
+                | "type_identifier"
+                | "identifier"
+                | "name"
+                | "object_reference"
+                | "field_identifier"
+                | "message_name"
+                | "enum_name"
+                | "service_name"
+                | "rpc_name"
+        ) {
+            let txt = node_text(child, bytes).trim();
+            if !txt.is_empty() {
+                return Some(txt);
+            }
+        }
+    }
+    None
+}
+
+fn collect_generic_calls(node: Node<'_>, bytes: &[u8], depth: usize, out: &mut BTreeSet<String>) {
+    if depth > MAX_AST_RECURSION_DEPTH || out.len() >= 128 {
+        return;
+    }
+    if matches!(
+        node.kind(),
+        "call_expression" | "navigation_expression" | "invocation"
+    ) && let Some(callee) = node.named_child(0)
+    {
+        let raw = node_text(callee, bytes).trim();
+        let name = raw
+            .split(['(', '<', '?'])
+            .next()
+            .unwrap_or(raw)
+            .rsplit(['.', ':'])
+            .next()
+            .unwrap_or(raw)
+            .trim();
+        if !name.is_empty()
+            && name.len() <= 64
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            out.insert(name.to_owned());
+        }
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        collect_generic_calls(child, bytes, depth + 1, out);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_simple_symbol(
+    nodes: &mut Vec<ExtractedNode>,
+    lang_tag: &str,
+    src: &str,
+    bytes: &[u8],
+    node: Node<'_>,
+    parent_key: &str,
+    label: String,
+    kind: SymbolKind,
+    collect_calls: bool,
+) -> String {
+    let (start_line, end_line, start_byte, end_byte) = span_of(node);
+    let local_key = format!(
+        "sym:{lang_tag}:{start_line}:{start_byte}:{}",
+        slugify(&label)
+    );
+    let mut calls = BTreeSet::new();
+    if collect_calls {
+        collect_generic_calls(node, bytes, 0, &mut calls);
+        calls.remove(&label);
+    }
+    nodes.push(ExtractedNode {
+        local_key: local_key.clone(),
+        node_type: if label.starts_with("test") || label.starts_with("Test") {
+            NODE_TEST
+        } else {
+            NODE_SYMBOL
+        },
+        label,
+        symbol_kind: Some(kind),
+        doc_kind: None,
+        parent_local_key: Some(parent_key.to_owned()),
+        signature: decl_signature(src, node),
+        doc_comment: prev_doc_comment(node, bytes),
+        start_line,
+        end_line,
+        start_byte,
+        end_byte,
+        signature_hash: String::new(),
+        body_hash: String::new(),
+        calls: calls.into_iter().collect(),
+        implements: Vec::new(),
+        extends: Vec::new(),
+    });
+    local_key
+}
+
+fn extract_swift(
+    rel_path: &str,
+    src: &str,
+    bytes: &[u8],
+    root: Node<'_>,
+    nodes: &mut Vec<ExtractedNode>,
+    refs: &mut Vec<ExtractedRef>,
+) {
+    let mod_key = push_module_node(
+        nodes,
+        default_module_name(rel_path),
+        leading_banner_comment(src),
+        format!("swift {rel_path}"),
+        src.lines().count(),
+        src.len(),
+    );
+    walk_swift(root, src, bytes, &mod_key, 0, nodes, refs);
+}
+
+fn walk_swift(
+    node: Node<'_>,
+    src: &str,
+    bytes: &[u8],
+    parent_key: &str,
+    depth: usize,
+    nodes: &mut Vec<ExtractedNode>,
+    refs: &mut Vec<ExtractedRef>,
+) {
+    if depth > MAX_AST_RECURSION_DEPTH {
+        return;
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        match child.kind() {
+            "import_declaration" => {
+                let target = node_text(child, bytes)
+                    .trim()
+                    .trim_start_matches("import")
+                    .trim()
+                    .to_owned();
+                if !target.is_empty() {
+                    refs.push(ExtractedRef {
+                        from_local_key: Some(parent_key.to_owned()),
+                        edge_type: EDGE_IMPORTS,
+                        target,
+                        exact_syntax: true,
+                    });
+                }
+            }
+            "class_declaration" | "protocol_declaration" => {
+                let kw_kind = if child.kind() == "protocol_declaration" {
+                    SymbolKind::Interface
+                } else {
+                    let head = node_text(child, bytes);
+                    let header = head.split('{').next().unwrap_or(head);
+                    if header.contains("struct ") {
+                        SymbolKind::Struct
+                    } else if header.contains("enum ") {
+                        SymbolKind::Enum
+                    } else {
+                        SymbolKind::Class
+                    }
+                };
+                if let Some(name) = first_ident_text(child, bytes, &["name"]) {
+                    let key = push_simple_symbol(
+                        nodes,
+                        "swift",
+                        src,
+                        bytes,
+                        child,
+                        parent_key,
+                        name.to_owned(),
+                        kw_kind,
+                        false,
+                    );
+                    if let Some(body) = child.child_by_field_name("body") {
+                        walk_swift(body, src, bytes, &key, depth + 1, nodes, refs);
+                    }
+                }
+            }
+            "function_declaration" | "protocol_function_declaration" => {
+                if let Some(name) = first_ident_text(child, bytes, &["name"]) {
+                    let kind = if parent_key.starts_with("sym:") {
+                        SymbolKind::Method
+                    } else {
+                        SymbolKind::Function
+                    };
+                    let _ = push_simple_symbol(
+                        nodes,
+                        "swift",
+                        src,
+                        bytes,
+                        child,
+                        parent_key,
+                        name.to_owned(),
+                        kind,
+                        true,
+                    );
+                }
+            }
+            "typealias_declaration" => {
+                if let Some(name) = first_ident_text(child, bytes, &["name"]) {
+                    let _ = push_simple_symbol(
+                        nodes,
+                        "swift",
+                        src,
+                        bytes,
+                        child,
+                        parent_key,
+                        name.to_owned(),
+                        SymbolKind::Type,
+                        false,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn extract_kotlin(
+    rel_path: &str,
+    src: &str,
+    bytes: &[u8],
+    root: Node<'_>,
+    nodes: &mut Vec<ExtractedNode>,
+    refs: &mut Vec<ExtractedRef>,
+) {
+    let mod_key = push_module_node(
+        nodes,
+        default_module_name(rel_path),
+        leading_banner_comment(src),
+        format!("kotlin {rel_path}"),
+        src.lines().count(),
+        src.len(),
+    );
+    walk_kotlin(root, src, bytes, &mod_key, 0, nodes, refs);
+}
+
+fn walk_kotlin(
+    node: Node<'_>,
+    src: &str,
+    bytes: &[u8],
+    parent_key: &str,
+    depth: usize,
+    nodes: &mut Vec<ExtractedNode>,
+    refs: &mut Vec<ExtractedRef>,
+) {
+    if depth > MAX_AST_RECURSION_DEPTH {
+        return;
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        match child.kind() {
+            "import_list" => {
+                walk_kotlin(child, src, bytes, parent_key, depth + 1, nodes, refs);
+            }
+            "import_header" | "import" => {
+                let target = node_text(child, bytes)
+                    .trim()
+                    .trim_start_matches("import")
+                    .trim()
+                    .to_owned();
+                if !target.is_empty() {
+                    refs.push(ExtractedRef {
+                        from_local_key: Some(parent_key.to_owned()),
+                        edge_type: EDGE_IMPORTS,
+                        target,
+                        exact_syntax: true,
+                    });
+                }
+            }
+            "class_declaration" | "object_declaration" => {
+                let head = node_text(child, bytes);
+                let header = head.split('{').next().unwrap_or(head);
+                let kind = if header.contains("interface ") {
+                    SymbolKind::Interface
+                } else if header.contains("enum ") {
+                    SymbolKind::Enum
+                } else {
+                    SymbolKind::Class
+                };
+                if let Some(name) = first_ident_text(child, bytes, &["name"]) {
+                    let key = push_simple_symbol(
+                        nodes,
+                        "kotlin",
+                        src,
+                        bytes,
+                        child,
+                        parent_key,
+                        name.to_owned(),
+                        kind,
+                        false,
+                    );
+                    if let Some(body) = child.child_by_field_name("body") {
+                        walk_kotlin(body, src, bytes, &key, depth + 1, nodes, refs);
+                    }
+                }
+            }
+            "function_declaration" => {
+                if let Some(name) = first_ident_text(child, bytes, &["name"]) {
+                    let kind = if parent_key.starts_with("sym:") {
+                        SymbolKind::Method
+                    } else {
+                        SymbolKind::Function
+                    };
+                    let _ = push_simple_symbol(
+                        nodes,
+                        "kotlin",
+                        src,
+                        bytes,
+                        child,
+                        parent_key,
+                        name.to_owned(),
+                        kind,
+                        true,
+                    );
+                }
+            }
+            "type_alias" => {
+                if let Some(name) = first_ident_text(child, bytes, &["type"]) {
+                    let _ = push_simple_symbol(
+                        nodes,
+                        "kotlin",
+                        src,
+                        bytes,
+                        child,
+                        parent_key,
+                        name.to_owned(),
+                        SymbolKind::Type,
+                        false,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn extract_sql(
+    rel_path: &str,
+    src: &str,
+    bytes: &[u8],
+    root: Node<'_>,
+    nodes: &mut Vec<ExtractedNode>,
+    refs: &mut Vec<ExtractedRef>,
+) {
+    let mod_key = push_module_node(
+        nodes,
+        default_module_name(rel_path),
+        leading_banner_comment(src),
+        format!("sql {rel_path}"),
+        src.lines().count(),
+        src.len(),
+    );
+    walk_sql(root, src, bytes, &mod_key, 0, nodes, refs);
+}
+
+fn walk_sql(
+    node: Node<'_>,
+    src: &str,
+    bytes: &[u8],
+    parent_key: &str,
+    depth: usize,
+    nodes: &mut Vec<ExtractedNode>,
+    refs: &mut Vec<ExtractedRef>,
+) {
+    if depth > MAX_AST_RECURSION_DEPTH {
+        return;
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        match child.kind() {
+            "statement" => walk_sql(child, src, bytes, parent_key, depth + 1, nodes, refs),
+            "create_table"
+            | "create_view"
+            | "create_materialized_view"
+            | "create_type"
+            | "create_index"
+            | "create_function" => {
+                let kind = if child.kind() == "create_function" {
+                    SymbolKind::Function
+                } else {
+                    SymbolKind::Type
+                };
+                if let Some(name) = find_sql_object_name(child, bytes) {
+                    let _ = push_simple_symbol(
+                        nodes, "sql", src, bytes, child, parent_key, name, kind, false,
+                    );
+                }
+            }
+            "relation" => {
+                if let Some(name) = find_sql_object_name(child, bytes) {
+                    refs.push(ExtractedRef {
+                        from_local_key: Some(parent_key.to_owned()),
+                        edge_type: EDGE_DEPENDS_ON,
+                        target: name,
+                        exact_syntax: true,
+                    });
+                }
+            }
+            _ => {
+                if child.named_child_count() > 0 {
+                    walk_sql(child, src, bytes, parent_key, depth + 1, nodes, refs);
+                }
+            }
+        }
+    }
+}
+
+fn find_sql_object_name(node: Node<'_>, bytes: &[u8]) -> Option<String> {
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        if child.kind() == "object_reference" {
+            let txt = node_text(child, bytes).trim().trim_matches('"').to_owned();
+            if !txt.is_empty() {
+                return Some(txt);
+            }
+        }
+    }
+    first_ident_text(node, bytes, &["name"]).map(|s| s.trim_matches('"').to_owned())
+}
+
+fn extract_protobuf(
+    rel_path: &str,
+    src: &str,
+    bytes: &[u8],
+    root: Node<'_>,
+    nodes: &mut Vec<ExtractedNode>,
+    refs: &mut Vec<ExtractedRef>,
+) {
+    let mod_key = push_module_node(
+        nodes,
+        default_module_name(rel_path),
+        leading_banner_comment(src),
+        format!("protobuf {rel_path}"),
+        src.lines().count(),
+        src.len(),
+    );
+    walk_protobuf(root, src, bytes, &mod_key, 0, nodes, refs);
+}
+
+fn walk_protobuf(
+    node: Node<'_>,
+    src: &str,
+    bytes: &[u8],
+    parent_key: &str,
+    depth: usize,
+    nodes: &mut Vec<ExtractedNode>,
+    refs: &mut Vec<ExtractedRef>,
+) {
+    if depth > MAX_AST_RECURSION_DEPTH {
+        return;
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        match child.kind() {
+            "import" => {
+                let mut ic = child.walk();
+                for sub in child.named_children(&mut ic) {
+                    if sub.kind() == "string" {
+                        let target = strip_quotes(node_text(sub, bytes));
+                        if !target.is_empty() {
+                            refs.push(ExtractedRef {
+                                from_local_key: Some(parent_key.to_owned()),
+                                edge_type: EDGE_IMPORTS,
+                                target,
+                                exact_syntax: true,
+                            });
+                        }
+                    }
+                }
+            }
+            "message" => {
+                if let Some(name) = first_ident_text(child, bytes, &["name"]) {
+                    let key = push_simple_symbol(
+                        nodes,
+                        "protobuf",
+                        src,
+                        bytes,
+                        child,
+                        parent_key,
+                        name.to_owned(),
+                        SymbolKind::Struct,
+                        false,
+                    );
+                    if let Some(body) = child.child_by_field_name("body") {
+                        walk_protobuf(body, src, bytes, &key, depth + 1, nodes, refs);
+                    }
+                }
+            }
+            "enum" => {
+                if let Some(name) = first_ident_text(child, bytes, &["name"]) {
+                    let _ = push_simple_symbol(
+                        nodes,
+                        "protobuf",
+                        src,
+                        bytes,
+                        child,
+                        parent_key,
+                        name.to_owned(),
+                        SymbolKind::Enum,
+                        false,
+                    );
+                }
+            }
+            "service" => {
+                if let Some(name) = first_ident_text(child, bytes, &["name"]) {
+                    let key = push_simple_symbol(
+                        nodes,
+                        "protobuf",
+                        src,
+                        bytes,
+                        child,
+                        parent_key,
+                        name.to_owned(),
+                        SymbolKind::Interface,
+                        false,
+                    );
+                    walk_protobuf(child, src, bytes, &key, depth + 1, nodes, refs);
+                }
+            }
+            "rpc" => {
+                if let Some(name) = first_ident_text(child, bytes, &["name"]) {
+                    let _ = push_simple_symbol(
+                        nodes,
+                        "protobuf",
+                        src,
+                        bytes,
+                        child,
+                        parent_key,
+                        name.to_owned(),
+                        SymbolKind::Method,
+                        false,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn extract_graphql(
+    rel_path: &str,
+    src: &str,
+    bytes: &[u8],
+    root: Node<'_>,
+    nodes: &mut Vec<ExtractedNode>,
+    refs: &mut Vec<ExtractedRef>,
+) {
+    let mod_key = push_module_node(
+        nodes,
+        default_module_name(rel_path),
+        leading_banner_comment(src),
+        format!("graphql {rel_path}"),
+        src.lines().count(),
+        src.len(),
+    );
+    walk_graphql(root, src, bytes, &mod_key, 0, nodes, refs);
+}
+
+fn walk_graphql(
+    node: Node<'_>,
+    src: &str,
+    bytes: &[u8],
+    parent_key: &str,
+    depth: usize,
+    nodes: &mut Vec<ExtractedNode>,
+    refs: &mut Vec<ExtractedRef>,
+) {
+    if depth > MAX_AST_RECURSION_DEPTH {
+        return;
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        match child.kind() {
+            "document"
+            | "definition"
+            | "type_system_definition"
+            | "type_definition"
+            | "executable_definition" => {
+                walk_graphql(child, src, bytes, parent_key, depth + 1, nodes, refs);
+            }
+            "object_type_definition" | "input_object_type_definition" => {
+                if let Some(name) = find_graphql_name(child, bytes) {
+                    let key = push_simple_symbol(
+                        nodes,
+                        "graphql",
+                        src,
+                        bytes,
+                        child,
+                        parent_key,
+                        name,
+                        SymbolKind::Struct,
+                        false,
+                    );
+                    walk_graphql(child, src, bytes, &key, depth + 1, nodes, refs);
+                }
+            }
+            "interface_type_definition" => {
+                if let Some(name) = find_graphql_name(child, bytes) {
+                    let key = push_simple_symbol(
+                        nodes,
+                        "graphql",
+                        src,
+                        bytes,
+                        child,
+                        parent_key,
+                        name,
+                        SymbolKind::Interface,
+                        false,
+                    );
+                    walk_graphql(child, src, bytes, &key, depth + 1, nodes, refs);
+                }
+            }
+            "enum_type_definition" | "union_type_definition" => {
+                if let Some(name) = find_graphql_name(child, bytes) {
+                    let key = push_simple_symbol(
+                        nodes,
+                        "graphql",
+                        src,
+                        bytes,
+                        child,
+                        parent_key,
+                        name,
+                        SymbolKind::Enum,
+                        false,
+                    );
+                    walk_graphql(child, src, bytes, &key, depth + 1, nodes, refs);
+                }
+            }
+            "scalar_type_definition" => {
+                if let Some(name) = find_graphql_name(child, bytes) {
+                    let _ = push_simple_symbol(
+                        nodes,
+                        "graphql",
+                        src,
+                        bytes,
+                        child,
+                        parent_key,
+                        name,
+                        SymbolKind::Type,
+                        false,
+                    );
+                }
+            }
+            "operation_definition" | "fragment_definition" => {
+                if let Some(name) = find_graphql_name(child, bytes) {
+                    let key = push_simple_symbol(
+                        nodes,
+                        "graphql",
+                        src,
+                        bytes,
+                        child,
+                        parent_key,
+                        name,
+                        SymbolKind::Function,
+                        false,
+                    );
+                    walk_graphql(child, src, bytes, &key, depth + 1, nodes, refs);
+                }
+            }
+            "fields_definition"
+            | "field_definition"
+            | "input_fields_definition"
+            | "input_value_definition"
+            | "arguments_definition"
+            | "type"
+            | "list_type"
+            | "non_null_type"
+            | "union_member_types"
+            | "implements_interfaces" => {
+                walk_graphql(child, src, bytes, parent_key, depth + 1, nodes, refs);
+            }
+            "named_type" => {
+                if let Some(name) = find_graphql_name(child, bytes) {
+                    refs.push(ExtractedRef {
+                        from_local_key: Some(parent_key.to_owned()),
+                        edge_type: EDGE_DEPENDS_ON,
+                        target: name,
+                        exact_syntax: true,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn find_graphql_name(node: Node<'_>, bytes: &[u8]) -> Option<String> {
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        if child.kind() == "name" {
+            let txt = node_text(child, bytes).trim().to_owned();
+            if !txt.is_empty() {
+                return Some(txt);
+            }
+        }
+    }
+    None
 }

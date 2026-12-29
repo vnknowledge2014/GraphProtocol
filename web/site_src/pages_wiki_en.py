@@ -1,4 +1,4 @@
-"""English Deep-Wiki pages: Knowledge Hub (Concepts & 64 ADRs) + Error Codes & Crates Matrix."""
+"""English Deep-Wiki pages: Knowledge Hub (Concepts & 67 ADRs) + Error Codes & Crates Matrix."""
 from __future__ import annotations
 
 from .nav import link_to_page
@@ -44,7 +44,7 @@ def build_wiki_en() -> dict[str, dict]:
             },
             {
                 "id": "adr-ledger",
-                "h2": "3. Complete Ledger: All 64 ADRs (ADR-001..ADR-064)",
+                "h2": "3. Complete Ledger: All 67 ADRs (ADR-001..ADR-067)",
                 "subheadings": [],
                 "html": """<p>Parsed live from <code>docs/01-DECISIONS.md</code> during static site generation—zero manual summaries that can drift from repository truth:</p>"""
                 + render_adr_ledger_table("en")
@@ -55,7 +55,7 @@ def build_wiki_en() -> dict[str, dict]:
                 ),
             },
         ],
-        "markdown": """# GAP Wiki — Concepts & All 64 ADRs
+        "markdown": """# GAP Wiki — Concepts & All 67 ADRs
 
 Interactive bilingual encyclopedia generated from `docs/01-DECISIONS.md`, `spec/00..23`, and `tools/layers.toml`:
 
@@ -87,14 +87,14 @@ Interactive bilingual encyclopedia generated from `docs/01-DECISIONS.md`, `spec/
                 "id": "protocol-matrix",
                 "h2": "2. 18 Unified Protocols across 16 NGC Adapters + MCP & A2A",
                 "subheadings": [],
-                "html": f"""<p>Sixteen standalone Native Graph Connector crates (<code>adapters/gap-ngc-*</code>, including <code>lsp</code>, <code>docs</code>, and <code>media</code> in <code>v2.1.1</code>) plus <code>gap-mcp</code> and <code>gap-a2a</code> deliver all 18 runtime <code>BranchProtocol</code> variants declared in <code>gap-core</code>. See <a href="{esc(u_err('connectors-overview'))}">Connectors Overview</a> for configuration walkthroughs.</p>"""
+                "html": f"""<p>Sixteen standalone Native Graph Connector crates (<code>adapters/gap-ngc-*</code>, including <code>lsp</code>, <code>docs</code>, and <code>media</code> in <code>v2.2.0</code>) plus <code>gap-mcp</code> and <code>gap-a2a</code> deliver all 18 runtime <code>BranchProtocol</code> variants declared in <code>gap-core</code>. See <a href="{esc(u_err('connectors-overview'))}">Connectors Overview</a> for configuration walkthroughs.</p>"""
                 + prot_html,
             },
             {
                 "id": "crate-matrix",
                 "h2": "3. 43 Layered Workspace Crates (`ARC-001` & `ARC-002`)",
                 "subheadings": [],
-                "html": f"""<p>Enforced on every PR by <code>python3 tools/check_layers.py</code> reading <code>tools/layers.toml</code>: crates may depend strictly on lower layers, and <code>no_ml</code> execution-plane crates never link ML or discovery weights transitively. Back to <a href="{esc(u_err('wiki-hub'))}">GAP Wiki Concepts &amp; 64 ADRs</a>.</p>"""
+                "html": f"""<p>Enforced on every PR by <code>python3 tools/check_layers.py</code> reading <code>tools/layers.toml</code>: crates may depend strictly on lower layers, and <code>no_ml</code> execution-plane crates never link ML or discovery weights transitively. Back to <a href="{esc(u_err('wiki-hub'))}">GAP Wiki Concepts &amp; 67 ADRs</a>.</p>"""
                 + crate_html,
             },
         ],

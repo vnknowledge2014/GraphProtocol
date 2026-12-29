@@ -68,7 +68,7 @@ jobs:
           esac
 
           if [ "${HAVE_DIFF}" = "true" ]; then
-            if printf '%s\n' "${CHANGED_FILES}" | grep -Eq '^(crates/|adapters/|bench/|proto/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|rust-toolchain\.toml$|\.github/workflows/|conformance/|tests/|dist/)'; then
+            if printf '%s\n' "${CHANGED_FILES}" | grep -Eq '^(crates/|adapters/|bench/|proto/|extensions/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|rust-toolchain\.toml$|\.github/workflows/|conformance/|tests/|dist/)'; then
               CODE_CHANGED=true
             else
               CODE_CHANGED=false
@@ -98,6 +98,8 @@ jobs:
       - name: Run Python tools unit tests (zero-skip enforced)
         run: |
           python3 -c "import sys, unittest; s = unittest.defaultTestLoader.discover('tools', pattern='test_*.py'); r = unittest.TextTestRunner(verbosity=2).run(s); print(f'ran={r.testsRun} skipped={len(r.skipped)}'); sys.exit(0 if (r.wasSuccessful() and len(r.skipped) == 0 and r.testsRun > 0) else 1)"
+      - name: Run LibreOffice UNO bridge extension unit tests
+        run: python3 -m unittest discover -s extensions/gap-libreoffice-uno/tests -v
       - name: Validate work packages
         run: python3 tools/wp.py validate
       - name: Check crate layering and ARC-002
@@ -190,6 +192,8 @@ jobs:
           promtool check rules ops/prometheus/alerts.yml
       - name: Run clippy across workspace targets
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run clippy on gap-ngc-code extended grammars and WASM loader
+        run: cargo clippy -p gap-ngc-code --features lang-extended,wasm-grammars --all-targets -- -D warnings
       - name: Build workspace targets
         run: cargo build --workspace --all-targets
       - name: Verify macOS Apple Silicon cross-compile (aarch64-apple-darwin)
@@ -201,6 +205,8 @@ jobs:
           cargo check --locked --target aarch64-apple-darwin -p gap-cli --bin gap
       - name: Run workspace test suite (excluding stress, conformance, and release-latency gates)
         run: cargo nextest run --workspace -E 'not package(gap-snapshot) and not package(gap-conformance) and not package(gapbench) and not test(e2e_typed_path_overhead_p99_under_10ms_with_zero_io_mocks)'
+      - name: Run gap-ngc-code extended grammars and WASM sandbox suite
+        run: cargo nextest run -p gap-ngc-code --features lang-extended,wasm-grammars
       - name: Run gap-conformance suite serially
         run: CI=1 cargo nextest run --no-pager -j 1 --workspace -E 'package(gap-conformance)'
       - name: Run gap-snapshot composition and handle tests

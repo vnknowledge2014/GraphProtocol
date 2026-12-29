@@ -27,7 +27,13 @@ lang-extended = [
     "dep:tree-sitter-html",
     "dep:tree-sitter-php",
     "dep:tree-sitter-ruby",
+    "dep:tree-sitter-graphql",
+    "dep:tree-sitter-kotlin-ng",
+    "dep:tree-sitter-proto",
+    "dep:tree-sitter-sequel",
+    "dep:tree-sitter-swift",
 ]
+wasm-grammars = ["dep:wasmi"]
 
 [dependencies]
 blake3.workspace = true
@@ -54,17 +60,24 @@ tree-sitter-c-sharp = { workspace = true, optional = true }
 tree-sitter-cpp = { workspace = true, optional = true }
 tree-sitter-css = { workspace = true, optional = true }
 tree-sitter-go = { workspace = true, optional = true }
+tree-sitter-graphql = { workspace = true, optional = true }
 tree-sitter-html = { workspace = true, optional = true }
 tree-sitter-java = { workspace = true, optional = true }
 tree-sitter-javascript = { workspace = true, optional = true }
+tree-sitter-kotlin-ng = { workspace = true, optional = true }
 tree-sitter-php = { workspace = true, optional = true }
+tree-sitter-proto = { workspace = true, optional = true }
 tree-sitter-python = { workspace = true, optional = true }
 tree-sitter-ruby = { workspace = true, optional = true }
 tree-sitter-rust = { workspace = true, optional = true }
+tree-sitter-sequel = { workspace = true, optional = true }
+tree-sitter-swift = { workspace = true, optional = true }
 tree-sitter-typescript = { workspace = true, optional = true }
 uuid = { workspace = true, features = ["v4", "v7"] }
+wasmi = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util", "time"] }
+wat.workspace = true

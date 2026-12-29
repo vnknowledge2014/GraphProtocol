@@ -75,6 +75,41 @@ workspace_dir = "workspace"
 max_cost_micros = 5000000
 require_approval_above_micros = 500000
 
+# Optional pluggable AI video/film providers routed through gap-net (MED-009..MED-014, ADR-066)
+[[branches.media.providers]]
+id = "local-comfy"
+kind = "comfyui"
+endpoint = "http://127.0.0.1:8188"
+allow_loopback = true
+cost_per_second_micros = 5000
+poll_interval_ms = 500
+max_poll_attempts = 120
+
+[[branches.media.providers]]
+id = "cloud-veo"
+kind = "veo"
+endpoint = "https://generativelanguage.googleapis.com"
+cost_per_second_micros = 25000
+[branches.media.providers.auth]
+kind = "bearer"
+secret = "env://VEO_API_KEY"
+
+[[branches.media.providers]]
+id = "cloud-kling"
+kind = "kling"
+endpoint = "https://api.klingai.com"
+cost_per_second_micros = 15000
+[branches.media.providers.auth]
+kind = "bearer"
+secret = "env://KLING_API_KEY"
+
+[[branches.media.providers]]
+id = "studio-omni"
+kind = "omnistudio"
+endpoint = "http://127.0.0.1:8190"
+allow_loopback = true
+cost_per_second_micros = 10000
+
 [[api_keys]]
 id = "film-director-agent"
 # Replace with blake3("gap_dev_film_key_01") in local dev:

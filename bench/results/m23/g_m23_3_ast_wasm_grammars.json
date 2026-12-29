@@ -1,0 +1,47 @@
+{
+  "schema_version": "gapbench-m23/v1",
+  "grammar_rows": [
+    {
+      "language": "swift",
+      "nodes_extracted": 3,
+      "extract_ms": 0.42042,
+      "passed": true
+    },
+    {
+      "language": "kotlin",
+      "nodes_extracted": 2,
+      "extract_ms": 0.223883,
+      "passed": true
+    },
+    {
+      "language": "sql",
+      "nodes_extracted": 3,
+      "extract_ms": 0.26143,
+      "passed": true
+    },
+    {
+      "language": "protobuf",
+      "nodes_extracted": 4,
+      "extract_ms": 0.075994,
+      "passed": true
+    },
+    {
+      "language": "graphql",
+      "nodes_extracted": 4,
+      "extract_ms": 0.080798,
+      "passed": true
+    }
+  ],
+  "expanded_languages_total": 5,
+  "expanded_languages_passed": 5,
+  "wasm_extract_latency": {
+    "samples": 15,
+    "p50_ms": 0.031373,
+    "p95_ms": 0.434467,
+    "p99_ms": 0.434467,
+    "max_ms": 0.434467
+  },
+  "wasm_traps_total": 5,
+  "wasm_traps_blocked": 5,
+  "passed": true
+}

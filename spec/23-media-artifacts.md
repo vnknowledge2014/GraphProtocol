@@ -43,3 +43,25 @@ Normative IDs `MED-001`..`MED-008`. Rationale: `ADR-064`. Related: `ADR-002`, `A
 - **MED-008 (Deterministic Timeline Graph & Untrusted Metadata — `SEC-083`, `ARC-003`).**
   - Timeline compositions (`track -> clip -> effect/caption`) MUST be represented as a deterministic DAG/graph with validated finite timestamps and bounded clip counts, spotlighting untrusted embedded media metadata/captions (`SEC-083`).
   - `gap-ngc-media` MUST declare `#![forbid(unsafe_code)]` and `#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo, clippy::unimplemented)]`.
+
+---
+
+## 4. Pluggable AI Video/Film Provider Connectors (`MED-009`..`MED-014`)
+
+- **MED-009 (`MediaProvider` Trait & 4 Provider Connectors — `ADR-066`).**
+  - `gap-ngc-media` MUST define a `MediaProvider` trait (`submit_job`, `poll_job`, `cancel_job`, `download_media`) and implement connectors for `ComfyUI`, `Veo`, `Kling`, and `OmniStudio` configured via `MediaBranchSpec.providers` with unique provider IDs.
+
+- **MED-010 (Unified `gap-net` Egress & Zero Caller Token Passthrough — `ADR-066`, `SEC-075`, `INV-15`, `FED-008`).**
+  - All outbound provider HTTP requests MUST use `gap_net::HttpClient` with explicit `egress_allow`, `https://` required unless `allow_loopback && is_loopback_url`, complete optional TLS cert/key pairs, and `SecretRef`-sourced provider auth. Caller bearer tokens MUST NEVER be forwarded to providers.
+
+- **MED-011 (Pre-Dispatch Cost-Cap Reservation & Approval Gate — `ADR-066`, `INV-04`, `ADR-015`).**
+  - `media_generate_clip` MUST execute strictly via `Connector::mutate`, compute deterministic estimated cost from `cost_per_second_micros * duration_secs`, enforce `max_cost_micros`, and verify Ed25519 `ApprovalProof` above `require_approval_above_micros` BEFORE issuing any outbound HTTP request (`0` remote calls on denial).
+
+- **MED-012 (Resumable Provider Checkpoints & Cooperative Cancel — `ADR-066`, `INV-12`).**
+  - Long-running provider jobs MUST persist tenant-scoped `MediaProgressCheckpoint` state with server-authoritative `cost_spent_micros`, constant-time `resume_token` checks, bounded `poll_interval_ms`/`max_poll_attempts`, and cooperative cancellation forwarding `cancel_job` to the upstream provider.
+
+- **MED-013 (Verified Tenant-Scoped `ArtifactRef` Downloads — `ADR-066`, `INV-09`).**
+  - Downloaded generated media MUST be written into tenant-isolated `renders/t-<blake3[..16]>/` directories, validated for bounded `byte_size`, magic-byte MIME agreement, and `BLAKE3` digest, and returned strictly as `ArtifactRef` (zero inline base64 payloads).
+
+- **MED-014 (Untrusted Provider Payloads & Secret Redaction — `ADR-066`, `SEC-083`, `INV-15`).**
+  - Provider status messages, error strings, and media metadata returned via `media_job_status` / `media_generate_clip` MUST be scrubbed through the shared `Arc<Redactor>` and spotlighted with `<gap:untrusted>`.

@@ -4175,3 +4175,201 @@ acceptance = [
   "python3 tools/check_egress.py",
   "python3 tools/check_refs.py",
 ]
+
+[[wp]]
+id = "WP-M23-01"
+title = "M23 dependencies, ADR-065..067, specs, and gap-core config schemas"
+milestone = "M23"
+role = "analyzer"
+size = "M"
+depends_on = ["WP-M22-10"]
+owns = [
+  "Cargo.toml",
+  "Cargo.lock",
+  "docs/01-DECISIONS.md",
+  "docs/evidence/crate-versions.md",
+  "docs/config.schema.json",
+  "spec/22-knowledge-graph.md",
+  "spec/23-media-artifacts.md",
+  "crates/gap-core/src/config/**",
+  "crates/gap-core/src/config.rs",
+]
+spec_refs = ["ADR-065", "ADR-066", "ADR-067", "KGR-013", "KGR-014", "KGR-015", "KGR-016", "DOC-013", "DOC-014", "DOC-015", "DOC-016", "MED-009", "MED-010", "MED-011", "MED-012", "MED-013", "MED-014"]
+deliverables = [
+  "Vendored tree-sitter-swift/kotlin-ng/sequel/proto/graphql, wasmi, and wat crates passing cargo-deny",
+  "ADR-065..067, KGR-013..016, DOC-013..016, MED-009..014, and gap-core config structs/validators/schema",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "python3 tools/check_refs.py",
+  "cargo test --offline -p gap-core config_schema_file_is_up_to_date",
+]
+
+[[wp]]
+id = "WP-M23-02"
+title = "Live LibreOffice UNO bridge client and reproducible .oxt extension"
+milestone = "M23"
+role = "coder"
+size = "M"
+depends_on = ["WP-M23-01"]
+owns = [
+  "adapters/gap-ngc-docs/Cargo.toml",
+  "adapters/gap-ngc-docs/src/**",
+  "adapters/gap-ngc-docs/tests/**",
+  "extensions/gap-libreoffice-uno/**",
+]
+spec_refs = ["ADR-065", "DOC-013", "DOC-014", "DOC-015", "DOC-016"]
+deliverables = [
+  "LiveLibreOfficeClient over unix:/// and loopback gap_net::HttpClient with office_live_status/read/apply",
+  "Installable Writer/Calc/Impress Python UNO .oxt extension, deterministic packager, and unittest suite",
+]
+acceptance = [
+  "cargo test --offline -p gap-ngc-docs",
+  "python3 -m unittest discover -s extensions/gap-libreoffice-uno/tests -v",
+]
+
+[[wp]]
+id = "WP-M23-03"
+title = "AI video/film provider connectors (ComfyUI, Veo, Kling, OmniStudio)"
+milestone = "M23"
+role = "coder"
+size = "M"
+depends_on = ["WP-M23-01"]
+owns = [
+  "adapters/gap-ngc-media/Cargo.toml",
+  "adapters/gap-ngc-media/src/**",
+  "adapters/gap-ngc-media/tests/**",
+  "examples/film-pipeline/**",
+]
+spec_refs = ["ADR-066", "MED-009", "MED-010", "MED-011", "MED-012", "MED-013", "MED-014"]
+deliverables = [
+  "MediaProvider trait and ComfyUI/Veo/Kling/OmniStudio connectors over gap-net with cost pre-reservation",
+  "media_list_providers, media_job_status, media_generate_clip, updated film-pipeline example, and mock tests",
+]
+acceptance = [
+  "cargo test --offline -p gap-ngc-media",
+  "python3 tools/check_egress.py",
+]
+
+[[wp]]
+id = "WP-M23-04"
+title = "Expanded lang-extended AST grammars and sandboxed wasmi grammar loader"
+milestone = "M23"
+role = "coder"
+size = "L"
+depends_on = ["WP-M23-01"]
+owns = [
+  "adapters/gap-ngc-code/Cargo.toml",
+  "adapters/gap-ngc-code/src/**",
+  "adapters/gap-ngc-code/tests/**",
+]
+spec_refs = ["ADR-067", "KGR-013", "KGR-014", "KGR-015", "KGR-016"]
+deliverables = [
+  "Swift, Kotlin, SQL, Protobuf, and GraphQL Tree-sitter extractors under lang-extended",
+  "Safe-Rust wasmi gap_wasm_grammar_v1 runner wired into CodeIndexer with fuel/memory/import traps",
+]
+acceptance = [
+  "cargo test --offline -p gap-ngc-code --features lang-extended,wasm-grammars",
+  "cargo clippy --offline -p gap-ngc-code --features lang-extended,wasm-grammars --all-targets -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M23-05"
+title = "gap-server/gap-cli wiring, doctor checks, and gapbench M23 suite"
+milestone = "M23"
+role = "coder"
+size = "M"
+depends_on = ["WP-M23-02", "WP-M23-03", "WP-M23-04"]
+owns = [
+  "crates/gap-server/src/**",
+  "crates/gap-server/tests/**",
+  "crates/gap-cli/src/**",
+  "bench/gapbench/**",
+  "bench/results/m23/**",
+]
+spec_refs = ["ADR-065", "ADR-066", "ADR-067", "DOC-013", "MED-009", "KGR-013", "KGR-015"]
+deliverables = [
+  "Runtime wiring for uno_bridge, media providers, and wasm_grammar_plugins plus gap doctor checks",
+  "Measured release benchmark bundle bench/results/m23/ verifying G-M23-1..4",
+]
+acceptance = [
+  "cargo test --offline -p gap-server --test m23_wiring",
+  "cargo run --offline --release -p gapbench -- --verify-m23 bench/results/m23",
+]
+
+[[wp]]
+id = "WP-M23-06"
+title = "M23 adversarial audit, CI extended-feature coverage, gate and handoff"
+milestone = "M23"
+role = "reviewer"
+size = "M"
+depends_on = ["WP-M23-05"]
+owns = [
+  ".github/workflows/ci.yml",
+  "docs/gates/M23.md",
+  "work/handoffs/M23.md",
+]
+spec_refs = ["ADR-065", "ADR-066", "ADR-067", "DOC-015", "MED-011", "KGR-014", "KGR-015"]
+deliverables = [
+  "Independent security audit resolution, CI checks for lang-extended+wasm-grammars and .oxt tests, M23 gate report",
+]
+acceptance = [
+  "python3 tools/spec_trace.py --strict",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+]
+
+[[wp]]
+id = "WP-M23-07"
+title = "Human-fluent EN (Kokoro-82M) and VI (VieNeu v3 Turbo) Hyperframes launch videos"
+milestone = "M23"
+role = "coder"
+size = "M"
+depends_on = ["WP-M23-05"]
+owns = [
+  "web/media/gap-promo-en.mp4",
+  "web/media/gap-promo-vi.mp4",
+]
+spec_refs = ["ADR-021"]
+deliverables = [
+  "Auditioned single-voice natural keynote narration EN (Kokoro-82M ONNX) + VI (VieNeu-TTS v3 Turbo 48kHz) with Hyperframes GSAP 1080p motion graphics",
+]
+acceptance = [
+  "test -s web/media/gap-promo-en.mp4",
+  "test -s web/media/gap-promo-vi.mp4",
+]
+
+[[wp]]
+id = "WP-M23-08"
+title = "GAP v2.2.0 full sync, verification gates, gh-pages, CI/Nightly, and cross-platform release"
+milestone = "M23"
+role = "reviewer"
+size = "M"
+depends_on = ["WP-M23-06", "WP-M23-07"]
+owns = [
+  "Cargo.toml",
+  "Cargo.lock",
+  "fuzz/Cargo.toml",
+  "sdks/**",
+  "CITATION.cff",
+  "CHANGELOG.md",
+  "README.md",
+  "README.vi.md",
+  "book/**",
+  "skills/**",
+  "docs/paper/**",
+  "paper/**",
+  "web/**",
+  "docs/traceability.md",
+  "work/status.toml",
+]
+spec_refs = ["ADR-065", "ADR-066", "ADR-067", "ADR-021"]
+deliverables = [
+  "GAP v2.2.0 synced across manifests, SDKs, skill, paper, book, bilingual portal, gh-pages, and signed 20-asset GitHub Release v2.2.0",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+  "python3 tools/check_refs.py",
+]

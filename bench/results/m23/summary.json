@@ -1,0 +1,8 @@
+{
+  "schema_version": "gapbench-m23/v1",
+  "git_commit": "ef50c87",
+  "g_m23_1_pass": true,
+  "g_m23_2_pass": true,
+  "g_m23_3_pass": true,
+  "all_m23_gates_pass": true
+}

@@ -27,6 +27,14 @@ script_docs (docs, vectorless)
   - Passing `resumeCheckpoint` skips verified already-completed scenes and rejects tampered cached outputs.
 - **Untrusted Metadata Spotlighting (`MED-008`, `SEC-083`):** Project titles, captions, metadata, and storyboard prompts are wrapped in `<gap:untrusted>` tags on `T1`/`T2` branches.
 
+## Optional AI Video/Film Providers (`ADR-066`, `MED-009`..`MED-014`)
+
+`gap.toml` also declares four optional `[[branches.media.providers]]` entries routed through `gap-net` L2 behind pre-dispatch `CostBudgetCap`, Ed25519 approval, resumable checkpoints, magic-byte MIME verification, and tenant-scoped `ArtifactRef` envelopes:
+- `local-comfy` (`comfyui`, loopback `http://127.0.0.1:8188`)
+- `cloud-veo` (`veo`, `https://generativelanguage.googleapis.com`, `env://VEO_API_KEY`)
+- `cloud-kling` (`kling`, `https://api.klingai.com`, `env://KLING_API_KEY`)
+- `studio-omni` (`omnistudio`, loopback `http://127.0.0.1:8190`)
+
 ## Files
 
 - [`gap.toml`](gap.toml) — Multi-branch GAP config (`script_docs`, `audio_gen`, `video_gen`, `media`).

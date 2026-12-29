@@ -21,7 +21,7 @@ gap-core.workspace = true
 gap-exec.workspace = true
 gap-index.workspace = true
 gap-mcp.workspace = true
-gap-ngc-code.workspace = true
+gap-ngc-code = { workspace = true, features = ["lang-core", "lang-extended", "wasm-grammars"] }
 gap-ngc-docs.workspace = true
 gap-ngc-graphql.workspace = true
 gap-ngc-media.workspace = true
@@ -46,3 +46,4 @@ serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+wat.workspace = true

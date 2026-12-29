@@ -962,7 +962,7 @@ dependencies = [
 
 [[package]]
 name = "enrichment-bench"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "gap-core",
  "gap-ingest",
@@ -1190,7 +1190,7 @@ dependencies = [
 
 [[package]]
 name = "gap-a2a"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "gap-core",
  "gap-ngc-sdk",
@@ -1202,7 +1202,7 @@ dependencies = [
 
 [[package]]
 name = "gap-agui"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "apollo-compiler",
  "bytes",
@@ -1220,7 +1220,7 @@ dependencies = [
 
 [[package]]
 name = "gap-balance"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "arc-swap",
  "criterion",
@@ -1237,7 +1237,7 @@ dependencies = [
 
 [[package]]
 name = "gap-cli"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "clap",
  "gap-core",
@@ -1258,7 +1258,7 @@ dependencies = [
 
 [[package]]
 name = "gap-conformance"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "anyhow",
  "apollo-compiler",
@@ -1311,7 +1311,7 @@ dependencies = [
 
 [[package]]
 name = "gap-core"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "apollo-compiler",
  "arc-swap",
@@ -1334,7 +1334,7 @@ dependencies = [
 
 [[package]]
 name = "gap-exec"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "apollo-compiler",
  "arc-swap",
@@ -1361,14 +1361,14 @@ dependencies = [
 
 [[package]]
 name = "gap-index"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "gap-core",
 ]
 
 [[package]]
 name = "gap-ingest"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "gap-core",
  "gap-index",
@@ -1381,7 +1381,7 @@ dependencies = [
 
 [[package]]
 name = "gap-mcp"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "apollo-compiler",
  "axum",
@@ -1413,7 +1413,7 @@ dependencies = [
 
 [[package]]
 name = "gap-models"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "gap-core",
  "serde",
@@ -1422,7 +1422,7 @@ dependencies = [
 
 [[package]]
 name = "gap-net"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "axum",
  "bytes",
@@ -1450,7 +1450,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-browser"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "futures-util",
  "gap-core",
@@ -1468,7 +1468,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-cli"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "gap-core",
  "gap-ngc-sdk",
@@ -1478,7 +1478,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-code"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "blake3",
  "futures-util",
@@ -1506,20 +1506,27 @@ dependencies = [
  "tree-sitter-cpp",
  "tree-sitter-css",
  "tree-sitter-go",
+ "tree-sitter-graphql",
  "tree-sitter-html",
  "tree-sitter-java",
  "tree-sitter-javascript",
+ "tree-sitter-kotlin-ng",
  "tree-sitter-php",
+ "tree-sitter-proto",
  "tree-sitter-python",
  "tree-sitter-ruby",
  "tree-sitter-rust",
+ "tree-sitter-sequel",
+ "tree-sitter-swift",
  "tree-sitter-typescript",
  "uuid",
+ "wasmi",
+ "wat",
 ]
 
 [[package]]
 name = "gap-ngc-computer"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "futures-util",
  "gap-core",
@@ -1534,7 +1541,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-docs"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "blake3",
  "calamine",
@@ -1542,10 +1549,12 @@ dependencies = [
  "futures-util",
  "gap-core",
  "gap-index",
+ "gap-net",
  "gap-ngc-sdk",
  "gap-proto",
  "gap-sec",
  "gap-store",
+ "http",
  "lopdf",
  "prost-types",
  "pulldown-cmark",
@@ -1564,7 +1573,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-graphql"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "apollo-compiler",
  "apollo-parser",
@@ -1594,7 +1603,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-grpc"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "blake3",
  "bytes",
@@ -1625,7 +1634,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-lsp"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "futures-util",
  "gap-core",
@@ -1645,13 +1654,17 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-media"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
+ "bytes",
  "futures-util",
  "gap-core",
+ "gap-net",
  "gap-ngc-sdk",
  "gap-proto",
  "gap-sec",
+ "http",
+ "percent-encoding",
  "prost-types",
  "serde",
  "serde_json",
@@ -1659,11 +1672,12 @@ dependencies = [
  "thiserror 2.0.27",
  "tokio",
  "tokio-util",
+ "url",
 ]
 
 [[package]]
 name = "gap-ngc-ndc"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "blake3",
  "bytes",
@@ -1687,7 +1701,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-olap"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "axum",
  "blake3",
@@ -1715,7 +1729,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-openapi"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "axum",
  "blake3",
@@ -1742,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-peer"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "bytes",
  "criterion",
@@ -1762,7 +1776,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-sdk"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "axum",
  "bytes",
@@ -1791,7 +1805,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-sql"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "blake3",
  "futures-util",
@@ -1810,7 +1824,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-surreal"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "axum",
  "blake3",
@@ -1838,7 +1852,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-vector"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "bytes",
  "criterion",
@@ -1858,7 +1872,7 @@ dependencies = [
 
 [[package]]
 name = "gap-plan"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "apollo-compiler",
  "blake3",
@@ -1875,7 +1889,7 @@ dependencies = [
 
 [[package]]
 name = "gap-proto"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "bytes",
  "gap-core",
@@ -1892,7 +1906,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ql"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "apollo-compiler",
  "gap-core",
@@ -1905,7 +1919,7 @@ dependencies = [
 
 [[package]]
 name = "gap-route"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "gap-core",
  "gap-index",
@@ -1914,7 +1928,7 @@ dependencies = [
 
 [[package]]
 name = "gap-s1"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "gap-core",
  "gap-net",
@@ -1925,7 +1939,7 @@ dependencies = [
 
 [[package]]
 name = "gap-sec"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "criterion",
  "fips203",
@@ -1938,7 +1952,7 @@ dependencies = [
 
 [[package]]
 name = "gap-server"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "apollo-compiler",
  "arc-swap",
@@ -2004,7 +2018,7 @@ dependencies = [
 
 [[package]]
 name = "gap-snapshot"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "apollo-compiler",
  "arc-swap",
@@ -2024,7 +2038,7 @@ dependencies = [
 
 [[package]]
 name = "gap-store"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "blake3",
  "gap-core",
@@ -2042,7 +2056,7 @@ dependencies = [
 
 [[package]]
 name = "gap-testkit"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "bytes",
  "futures-util",
@@ -2068,7 +2082,7 @@ dependencies = [
 
 [[package]]
 name = "gap-transport"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "apollo-compiler",
  "arc-swap",
@@ -2111,7 +2125,7 @@ dependencies = [
 
 [[package]]
 name = "gapbench"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "apollo-compiler",
  "axum",
@@ -2147,6 +2161,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.27",
  "tokio",
+ "wat",
 ]
 
 [[package]]
@@ -2655,6 +2670,12 @@ name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
+name = "leb128fmt"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
 name = "libc"
@@ -3788,7 +3809,7 @@ dependencies = [
 
 [[package]]
 name = "routebench"
-version = "2.1.1"
+version = "2.2.0"
 dependencies = [
  "blake3",
  "gap-core",
@@ -3989,6 +4010,12 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "semver"
+version = "1.0.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "serde"
@@ -4268,6 +4295,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "spin"
+version = "0.9.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
+
+[[package]]
 name = "sqlite-wasm-rs"
 version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4301,6 +4334,16 @@ name = "streaming-iterator"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520"
+
+[[package]]
+name = "string-interner"
+version = "0.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23de088478b31c349c9ba67816fa55d9355232d63c3afea8bf513e31f0f1d2c0"
+dependencies = [
+ "hashbrown 0.15.5",
+ "serde",
+]
 
 [[package]]
 name = "stringprep"
@@ -4921,6 +4964,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-sitter-graphql"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e3628190860fa4d04703babffb9d70f4da8ee934b8f79423c86ce8f3c6214b6"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "tree-sitter-html"
 version = "0.23.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4951,6 +5004,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-sitter-kotlin-ng"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b70e48bc1bce57a98eb6d0e6463dfcd12e56788e03b7a0e914df8d59ea3d4701"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "tree-sitter-language"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4961,6 +5024,16 @@ name = "tree-sitter-php"
 version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fe289445372ee2671ec665866ea497f0677826bc1ab3221923d45a44c6b79b5"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-proto"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "968b11baece8316bb26363c0c2c54900c35b71d4e85e5617dda2687bc4368c2d"
 dependencies = [
  "cc",
  "tree-sitter-language",
@@ -4991,6 +5064,26 @@ name = "tree-sitter-rust"
 version = "0.24.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "439e577dbe07423ec2582ac62c7531120dbfccfa6e5f92406f93dd271a120e45"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-sequel"
+version = "0.3.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "711e236e1ae0708f911d8413c3b5656f522416cba683ea91589aebc49eda1b5a"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-swift"
+version = "0.7.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b1189cdad97549bf91142e96acc8f2fcebdb88a7ce6f3fd791031534028b0c1"
 dependencies = [
  "cc",
  "tree-sitter-language",
@@ -5254,6 +5347,99 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23f0c9c52aa7cd7d77769a4cfe2a9adb1b331f489a41d912ce14513d5ab995c6"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "wasm-encoder"
+version = "0.264.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "574848c680febb315739f766586b322da8ef271572c495ff5504c780d5de40ad"
+dependencies = [
+ "leb128fmt",
+ "wasmparser 0.264.0",
+]
+
+[[package]]
+name = "wasmi"
+version = "2.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f3f534336d3e3b8dbb46536709482591cfecfc1efa060424242c2a7b0ad1a5ce"
+dependencies = [
+ "spin",
+ "wasmi_collections",
+ "wasmi_core",
+ "wasmi_ir",
+ "wasmparser 0.228.0",
+]
+
+[[package]]
+name = "wasmi_collections"
+version = "2.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b07dc3cdaeec8e0502b5fb00e92dbf1db10ee8c5324972b7045e68f896289f3"
+dependencies = [
+ "string-interner",
+]
+
+[[package]]
+name = "wasmi_core"
+version = "2.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "330754f7444461731da70bfb6f675be079745f1489effa33050907dda71a0a4e"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "wasmi_ir"
+version = "2.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1087dd09108e51ea829e584f80443c1c424b811898eda4a832c660294051a3b0"
+dependencies = [
+ "wasmi_core",
+]
+
+[[package]]
+name = "wasmparser"
+version = "0.228.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4abf1132c1fdf747d56bbc1bb52152400c70f336870f968b85e89ea422198ae3"
+dependencies = [
+ "bitflags 2.13.2",
+ "indexmap",
+]
+
+[[package]]
+name = "wasmparser"
+version = "0.264.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fef67d509e777f18cd3854c71b8ed194dec928860e306f620077d9b7c9b32224"
+dependencies = [
+ "bitflags 2.13.2",
+ "indexmap",
+ "semver",
+]
+
+[[package]]
+name = "wast"
+version = "264.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "398d8ec24feb170a7225c6111ed41b3a25ed592c1fdd12671669036570352ef5"
+dependencies = [
+ "bumpalo",
+ "leb128fmt",
+ "memchr",
+ "unicode-width 0.2.2",
+ "wasm-encoder",
+]
+
+[[package]]
+name = "wat"
+version = "1.264.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "503b6b35edf5f4dd672a2a3104a377744f340d65d10d4214546fe6892f956f93"
+dependencies = [
+ "wast",
 ]
 
 [[package]]

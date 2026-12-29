@@ -19,6 +19,10 @@ pub use extract::plugin::{
     ExternalGrammarPluginRunner, PluginExtractRequest, PluginExtractedFileGraph,
     PluginExtractedNode, PluginExtractedRef, validate_plugin_spec, verify_binary_sha256,
 };
+pub use extract::wasm::{
+    MAX_WASM_MODULE_BYTES, MAX_WASM_TABLE_ELEMENTS, WasmGrammarRunner, validate_wasm_plugin_spec,
+    wasm_unsupported_error,
+};
 pub use gap_index::{
     HierarchicalTreeIndex, OutlineEntry, StructuralQueryHooks, StructuralSearchHit, TextSpan,
     TreeEdge, TreeNode,

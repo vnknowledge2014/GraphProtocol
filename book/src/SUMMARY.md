@@ -93,6 +93,7 @@
 - [M19 Release Gate Report](../../docs/gates/M19.md)
 - [M21 Release Gate Report (`v2.0.0`)](../../docs/gates/M21.md)
 - [M22 Release Gate Report (`v2.1.0`)](../../docs/gates/M22.md)
+- [M23 Release Gate Report (`v2.2.0`)](../../docs/gates/M23.md)
 - [Known Issues Register](../../docs/known-issues.md)
 - [GAP Architecture Paper](../../docs/paper/GAP-PAPER.md)
 

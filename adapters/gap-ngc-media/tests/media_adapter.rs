@@ -776,6 +776,7 @@ printf '\000\000\000\030ftypisom\000\000\002\000isomiso2mp41moov' > "$out"
         remotion_bin: Some(remotion_bin.to_string_lossy().into_owned()),
         max_cost_micros: est.estimated_cost_micros * 4,
         require_approval_above_micros: est.estimated_cost_micros - 1,
+        providers: Vec::new(),
     };
     let mut cfg = MediaConnectorConfig::from_branch_spec("media-1", ws.clone(), spec);
     cfg.approval_verifying_key = Some(vk);
@@ -1064,6 +1065,7 @@ printf '\000\000\000\030ftypisom\000\000\002\000isomiso2mp41moov' > "$out"
         remotion_bin: Some(remotion_bin.to_string_lossy().into_owned()),
         max_cost_micros: rem_est.estimated_cost_micros * 2,
         require_approval_above_micros: rem_est.estimated_cost_micros * 2,
+        providers: Vec::new(),
     };
     let rem_conn = MediaConnector::new(MediaConnectorConfig::from_branch_spec(
         "rem-1",
@@ -1216,6 +1218,7 @@ async fn connector_rejects_over_budget_render_with_gap_budget_exceeded() {
         remotion_bin: None,
         max_cost_micros: 100,
         require_approval_above_micros: 50,
+        providers: Vec::new(),
     };
     let conn = MediaConnector::new(MediaConnectorConfig::from_branch_spec("media-b", ws, spec))
         .expect("conn");
@@ -1434,6 +1437,7 @@ async fn spoofed_resume_cost_cannot_bypass_budget_or_approval_and_forged_token_r
         remotion_bin: None,
         max_cost_micros: server_prior + est.estimated_cost_micros - 1,
         require_approval_above_micros: server_prior + est.estimated_cost_micros - 1,
+        providers: Vec::new(),
     };
     let cap_conn = MediaConnector::new(MediaConnectorConfig::from_branch_spec(
         "media-cap",
@@ -1504,6 +1508,7 @@ async fn spoofed_resume_cost_cannot_bypass_budget_or_approval_and_forged_token_r
         remotion_bin: None,
         max_cost_micros: server_prior + est.estimated_cost_micros * 2,
         require_approval_above_micros: est.estimated_cost_micros,
+        providers: Vec::new(),
     };
     let mut appr_cfg = MediaConnectorConfig::from_branch_spec("media-appr", ws, appr_spec);
     appr_cfg.approval_verifying_key = Some(vk);
@@ -1678,6 +1683,7 @@ async fn unregistered_cross_tenant_uri_swapped_and_expired_artifacts_fail_closed
         remotion_bin: None,
         max_cost_micros: 100_000,
         require_approval_above_micros: 100_000,
+        providers: Vec::new(),
     };
     let conn = MediaConnector::new(MediaConnectorConfig::from_branch_spec(
         "media-art",

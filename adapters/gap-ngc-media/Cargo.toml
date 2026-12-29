@@ -7,17 +7,22 @@ license.workspace = true
 description = "ArtifactRef, resumable async media pipeline, and cost-capped timeline graph NGC adapter (L4, spec/23-media-artifacts.md)."
 
 [dependencies]
+bytes.workspace = true
 futures-util.workspace = true
 gap-core.workspace = true
+gap-net.workspace = true
 gap-ngc-sdk.workspace = true
 gap-proto.workspace = true
 gap-sec.workspace = true
+http.workspace = true
+percent-encoding.workspace = true
 prost-types.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "process", "rt", "sync", "time"] }
 tokio-util.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

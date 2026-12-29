@@ -38,15 +38,18 @@ pub use branches::{
     DEFAULT_CUA_MAX_ACTIONS_PER_SESSION, DEFAULT_CUA_MAX_SCREENSHOT_BYTES,
     DEFAULT_CUA_SESSION_TIMEOUT_MS, DocsBranchKind, DocsBranchSpec, ExternalGrammarPluginSpec,
     FleetIntrospectionConfig, GraphqlAuthBranchKind, GraphqlAuthBranchSpec, GraphqlBatchKind,
-    GraphqlBranchSpec, GrpcBranchSpec, HasuraJwtAlgSpec, LspBranchSpec, LspServerSpec,
-    MAX_CUA_MAX_ACTIONS_PER_SESSION, MAX_CUA_MAX_SCREENSHOT_BYTES, MAX_CUA_SESSION_TIMEOUT_MS,
-    MAX_DOCS_FILE_BYTES, MAX_DOCS_ZIP_RATIO, MAX_LSP_FRAME_BYTES, MIN_CUA_SESSION_TIMEOUT_MS,
-    McpBranchSpec, McpTransportKind, MediaBranchSpec, NdcBranchSpec, OlapAuthBranchKind,
+    GraphqlBranchSpec, GrpcBranchSpec, HasuraJwtAlgSpec, LibreOfficeUnoConfigSpec, LspBranchSpec,
+    LspServerSpec, MAX_CUA_MAX_ACTIONS_PER_SESSION, MAX_CUA_MAX_SCREENSHOT_BYTES,
+    MAX_CUA_SESSION_TIMEOUT_MS, MAX_DOCS_FILE_BYTES, MAX_DOCS_ZIP_RATIO, MAX_LSP_FRAME_BYTES,
+    MAX_WASM_GRAMMAR_FUEL, MAX_WASM_GRAMMAR_MEMORY_BYTES, MIN_CUA_SESSION_TIMEOUT_MS,
+    MIN_WASM_GRAMMAR_FUEL, MIN_WASM_GRAMMAR_MEMORY_BYTES, McpBranchSpec, McpTransportKind,
+    MediaBranchSpec, MediaProviderKind, MediaProviderSpec, NdcBranchSpec, OlapAuthBranchKind,
     OlapAuthBranchSpec, OlapBranchSpec, OlapColumnBranchSpec, OlapEngineKind, OlapScalarBranchKind,
     OlapTableBranchSpec, OpenApiBranchSpec, PeerBranchSpec, PeerTransportKind, RetrievalMode,
     SqlBranchSpec, SqlColumnSpec, SqlColumnTypeKind, SqlDialectKind, SqlOpKind, SqlOperationSpec,
     SurrealAuthBranchKind, SurrealAuthBranchSpec, SurrealBranchSpec, SurrealSqlEndpointModeConfig,
-    VectorBackendKind, VectorBranchSpec, has_forbidden_cua_scheme, validate_branches_and_keys,
+    VectorBackendKind, VectorBranchSpec, WasmGrammarPluginSpec, has_forbidden_cua_scheme,
+    validate_branches_and_keys,
 };
 use branches::{
     PeerTransportFields, has_embedded_userinfo, is_cleartext_http_url, is_http_url,
@@ -2600,6 +2603,23 @@ max_cost_units = 10000
             assert!(
                 committed.contains(m22_tok),
                 "docs/config.schema.json missing M22 schema token {m22_tok}"
+            );
+        }
+        for m23_tok in [
+            "\"wasm_grammar_plugins\"",
+            "\"max_fuel\"",
+            "\"max_memory_bytes\"",
+            "\"uno_bridge\"",
+            "\"allow_loopback_http\"",
+            "\"allow_live_write\"",
+            "\"providers\"",
+            "\"comfyui\"",
+            "\"omnistudio\"",
+            "\"cost_per_second_micros\"",
+        ] {
+            assert!(
+                committed.contains(m23_tok),
+                "docs/config.schema.json missing M23 schema token {m23_tok}"
             );
         }
     }

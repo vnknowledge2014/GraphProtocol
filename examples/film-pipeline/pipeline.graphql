@@ -80,3 +80,30 @@ mutation RenderFilm(
 query ReviewKeyframes($renderedRef: JSON!, $timestampsMs: [Int!]!) {
   media_extract_frames(artifactRef: $renderedRef, timestampsMs: $timestampsMs)
 }
+
+# ---------------------------------------------------------------------------
+# Stage 7: Pluggable AI Video Providers (MED-009..MED-014, ADR-066)
+# ---------------------------------------------------------------------------
+query ListProviders {
+  media_list_providers
+}
+
+mutation GenerateSceneClip(
+  $providerId: ID!
+  $prompt: String!
+  $durationSecs: Int!
+  $approvalProof: JSON
+) {
+  media_generate_clip(
+    providerId: $providerId
+    prompt: $prompt
+    durationSecs: $durationSecs
+    aspectRatio: "16:9"
+    dryRun: false
+    approvalProof: $approvalProof
+  )
+}
+
+query CheckGeneratedJob($jobId: ID!) {
+  media_job_status(jobId: $jobId)
+}

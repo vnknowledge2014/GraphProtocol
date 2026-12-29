@@ -13,6 +13,7 @@ pub mod m16;
 pub mod m17;
 pub mod m21;
 pub mod m22;
+pub mod m23;
 pub mod m8;
 pub mod m9;
 pub mod metrics;
@@ -45,6 +46,8 @@ struct CliArgs {
     verify_m21: Option<PathBuf>,
     m22_out: Option<PathBuf>,
     verify_m22: Option<PathBuf>,
+    m23_out: Option<PathBuf>,
+    verify_m23: Option<PathBuf>,
     help: bool,
 }
 
@@ -68,6 +71,8 @@ impl Default for CliArgs {
             verify_m21: None,
             m22_out: None,
             verify_m22: None,
+            m23_out: None,
+            verify_m23: None,
             help: false,
         }
     }
@@ -197,6 +202,18 @@ fn parse_cli(args: impl Iterator<Item = String>) -> Result<CliArgs, BenchError> 
                 })?;
                 cfg.verify_m22 = Some(PathBuf::from(val));
             }
+            "--m23-out" => {
+                let val = it.next().ok_or_else(|| {
+                    BenchError::Cli("missing directory after `--m23-out`".to_owned())
+                })?;
+                cfg.m23_out = Some(PathBuf::from(val));
+            }
+            "--verify-m23" => {
+                let val = it.next().ok_or_else(|| {
+                    BenchError::Cli("missing directory after `--verify-m23`".to_owned())
+                })?;
+                cfg.verify_m23 = Some(PathBuf::from(val));
+            }
             other => {
                 return Err(BenchError::Cli(format!(
                     "unrecognized argument `{other}` (pass `--help` for usage)"
@@ -255,6 +272,8 @@ fn print_usage() {
          \t--verify-m21 <dir>                                       Validate existing M21 bundle\n\
          \t--m22-out <dir>                                          Run M22 knowledge-graph/profiles/docs/media suites and write JSON bundle\n\
          \t--verify-m22 <dir>                                       Validate existing M22 bundle\n\
+         \t--m23-out <dir>                                          Run M23 live-UNO/video-providers/AST+WASM suites and write JSON bundle\n\
+         \t--verify-m23 <dir>                                       Validate existing M23 bundle\n\
          \t-h, --help                                               Print help\n"
     );
 }
@@ -658,6 +677,42 @@ async fn async_main(cfg: CliArgs) -> Result<(), BenchError> {
         if !bundle.summary.all_m22_gates_pass {
             return Err(BenchError::Cli(
                 "one or more M22 capability gates failed".to_owned(),
+            ));
+        }
+        return Ok(());
+    }
+
+    if let Some(dir) = &cfg.verify_m23 {
+        let bundle = m23::verify_m23_bundle(dir)?;
+        println!(
+            "GAP-Bench M23 verified: dir={}, uno_p95={:.3}ms, media_red={:.2}%, wasm_traps={}/{}, all_m23_gates={}",
+            dir.display(),
+            bundle.g_m23_1.roundtrip_latency.p95_ms,
+            bundle.g_m23_2.artifact_byte_reduction_pct,
+            bundle.g_m23_3.wasm_traps_blocked,
+            bundle.g_m23_3.wasm_traps_total,
+            bundle.summary.all_m23_gates_pass,
+        );
+        return Ok(());
+    }
+
+    if let Some(dir) = &cfg.m23_out {
+        let bundle = m23::run_m23_suites().await?;
+        m23::write_m23_bundle(dir, &bundle)?;
+        println!(
+            "GAP-Bench M23 complete: out={}, uno_p95={:.3}ms, media_red={:.2}%, langs={}/{}, wasm_traps={}/{}, all_m23_gates={}",
+            dir.display(),
+            bundle.g_m23_1.roundtrip_latency.p95_ms,
+            bundle.g_m23_2.artifact_byte_reduction_pct,
+            bundle.g_m23_3.expanded_languages_passed,
+            bundle.g_m23_3.expanded_languages_total,
+            bundle.g_m23_3.wasm_traps_blocked,
+            bundle.g_m23_3.wasm_traps_total,
+            bundle.summary.all_m23_gates_pass,
+        );
+        if !bundle.summary.all_m23_gates_pass {
+            return Err(BenchError::Cli(
+                "one or more M23 capability gates failed".to_owned(),
             ));
         }
         return Ok(());

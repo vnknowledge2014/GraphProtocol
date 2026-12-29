@@ -5,6 +5,7 @@ pub mod plugin;
 mod structured;
 #[cfg(any(feature = "lang-core", feature = "lang-extended"))]
 mod treesitter;
+pub mod wasm;
 
 use std::path::Path;
 

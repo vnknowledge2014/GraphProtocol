@@ -49,7 +49,7 @@ def build_en_part1() -> dict[str, dict]:
         ],
         "home_hero_html": f"""<header class="home-hero">
   <div class="home-hero-top">
-    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.1.1 · 18 Protocols, Vectorless AST/Docs &amp; Media</span>
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.2.0 · 18 Protocols, Vectorless AST/Docs &amp; Media</span>
     __COPY_MD_SLOT__
   </div>
   <h1 id="article-title" tabindex="-1">One typed supergraph for every AI tool.</h1>
@@ -69,7 +69,7 @@ def build_en_part1() -> dict[str, dict]:
     <div class="hero-console-bar">
       <div class="hero-console-left">
         <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>gap-cli v2.1.1</span>
+        <span>gap-cli v2.2.0</span>
       </div>
       <span>M22 Vectorless · 18 Protocols</span>
     </div>
@@ -111,7 +111,7 @@ def build_en_part1() -> dict[str, dict]:
     <p>Master GAP-QL with an interactive 1:1 Query Builder and 4 guided ShopOps courses.</p>
   </a>
   <a class="track-card bento-card track-card--expert" href="{esc(u('install-and-rust-sdk'))}">
-    <div class="bento-card-head"><span class="track-badge track-badge--expert">v2.1.1 · Dev &amp; Ops</span>{chevron_svg}</div>
+    <div class="bento-card-head"><span class="track-badge track-badge--expert">v2.2.0 · Dev &amp; Ops</span>{chevron_svg}</div>
     <h3>CLI Hub, Embed SDK &amp; Multi-Mode</h3>
     <p>Configure <code>embed-ipc</code>, local UDS or PQC LAN hubs, caches, and Cedar policies.</p>
   </a>
@@ -349,16 +349,18 @@ def build_en_part1() -> dict[str, dict]:
   </a>
   <a class="pillar-card" href="{esc(u('releases-and-benchmarks'))}">
     <h3>Releases &amp; Benchmarks</h3>
-    <p>v1.1–v2.1.1 changelog, M22 Vectorless AST/LSP/Docs/Media &amp; M21 Adaptive Engine.</p>
+    <p>v1.1–v2.2.0 changelog, M22 Vectorless AST/LSP/Docs/Media &amp; M21 Adaptive Engine.</p>
   </a>
 </div>""",
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Latest Release: GAP v2.1.1 (M22 A2A Profiles, Vectorless AST/LSP/Docs & Media)",
+                "h2": "Latest Release: GAP v2.2.0 (M23 Live LibreOffice UNO, AI Video Providers & 24-Lang AST/WASM)",
                 "subheadings": [],
                 "html": f"""<ul>
-  <li><strong>GAP <code>v2.1.1</code> (<code>M22</code>, <code>2026-12-28</code>, <code>18</code> protocols, <code>43/43</code> <code>#![forbid(unsafe_code)]</code>, <code>64</code> ADRs, <code>190/190</code> WPs):</strong> Adds <strong>A2A Dual-Tier Profiles &amp; opt-in <code>T0/T1</code> Fleet Introspection</strong> (<code>ADR-060</code>, <code>PROF-001</code>..<code>008</code>), <strong>Tree-sitter <code>0.27.1</code> AST + <code>BLAKE3</code> delta + Vectorless <code>HierarchicalTreeIndex</code></strong> (<code>ADR-061</code>, <code>KGR-001</code>..<code>012</code>), <strong><code>gap-ngc-lsp</code></strong> lazy sandboxed LSP bridge with <code>gap-approval-v2</code> replay guard (<code>ADR-062</code>), <strong><code>gap-ngc-docs</code></strong> Obsidian / 2-tier pure-Rust PDF &amp; Office adapter (<code>ADR-063</code>), and <strong><code>ArtifactRef</code> + <code>gap-ngc-media</code></strong> resumable cost-capped timelines (<code>ADR-064</code>).</li>
+  <li><strong>GAP <code>v2.2.0</code> (<code>M23</code>, <code>2026-12-30</code>, <code>18</code> protocols, <code>43/43</code> <code>#![forbid(unsafe_code)]</code>, <code>67</code> ADRs, <code>198/198</code> WPs, <code>24</code> AST languages):</strong> Adds <strong>Live LibreOffice UNO <code>.oxt</code> Extension &amp; Bridge Client</strong> (<code>ADR-065</code>, <code>DOC-013</code>..<code>016</code>), <strong>AI Video/Film Provider Connectors</strong> (<code>ComfyUI</code>, <code>Veo</code>, <code>Kling</code>, <code>OmniStudio</code> over <code>gap-net</code> L2, <code>ADR-066</code>, <code>MED-009</code>..<code>014</code>), and <strong><code>Swift</code>/<code>Kotlin</code>/<code>SQL</code>/<code>Protobuf</code>/<code>GraphQL</code> grammars + safe-Rust <code>wasmi</code> WASM grammar sandbox</strong> (<code>ADR-067</code>, <code>KGR-013</code>..<code>016</code>).</li>
+  <li><strong>Measured M23 Release Benchmarks (<code>bench/results/m23/</code>, <code>3/3 PASS</code>):</strong> <code>G-M23-1</code> UNO <code>p50 = 0.202 ms / p95 = 0.681 ms</code> (<code>3/3</code> approval/replay, <code>spotlighting_ok = true</code>); <code>G-M23-2</code> <strong>4/4</strong> media providers (<code>0</code> unauthorized, <strong>99.99%</strong> byte reduction <code>296 B</code> vs <code>5,592,536 B</code>, <code>p50 = 20.855 ms</code>); <code>G-M23-3</code> <strong>5/5</strong> grammars + cached <code>wasmi</code> <code>p50 = 0.031 ms</code> (cold <code>p95 = 0.434 ms</code>, <strong>5/5</strong> traps blocked).</li>
+  <li><strong>GAP <code>v2.1.1</code> (<code>M22</code>, <code>2026-12-29</code>, <code>64</code> ADRs, <code>190/190</code> WPs):</strong> Adds <strong>A2A Dual-Tier Profiles &amp; opt-in <code>T0/T1</code> Fleet Introspection</strong> (<code>ADR-060</code>, <code>PROF-001</code>..<code>008</code>), <strong>Tree-sitter <code>0.27.1</code> AST + <code>BLAKE3</code> delta + Vectorless <code>HierarchicalTreeIndex</code></strong> (<code>ADR-061</code>, <code>KGR-001</code>..<code>012</code>), <strong><code>gap-ngc-lsp</code></strong> lazy sandboxed LSP bridge with <code>gap-approval-v2</code> replay guard (<code>ADR-062</code>), <strong><code>gap-ngc-docs</code></strong> Obsidian / 2-tier pure-Rust PDF &amp; Office adapter (<code>ADR-063</code>), and <strong><code>ArtifactRef</code> + <code>gap-ngc-media</code></strong> resumable cost-capped timelines (<code>ADR-064</code>).</li>
   <li><strong>Measured M22 Release Benchmarks (<code>bench/results/m22/</code>, <code>4/4 PASS</code>):</strong> <code>G-M22-1</code> <strong>91.27%</strong> token reduction (<code>48</code> files, <code>57,718 &rarr; 5,037</code> tokens, <code>max_dirty = 0</code>, <code>p50 = 4.93 ms</code>, <code>p99 = 5.78 ms &lt; 15.0 ms</code>); <code>G-M22-2</code> <strong>59/59</strong> adversarial rejected &amp; <strong>4/4 (100.0%)</strong> fleet denials (<code>0</code> leaks, <code>p50 = 0.015 ms</code>, <code>p99 = 0.037 ms</code>); <code>G-M22-3</code> <strong>0</strong> Obsidian/<code>.canvas</code> leaks (<code>full_index = 5.16 ms</code>, <code>p50 = 2.08 ms</code>, <code>p99 = 2.59 ms</code>); <code>G-M22-4</code> <strong>99.92%</strong> byte reduction vs base64 (<code>349,592 &rarr; 284 B</code>, <code>p99 = 1.36 ms</code>, <strong>6/6</strong> cost/approval matrix exact).</li>
   <li><strong>Security Patch <code>v2.0.1</code> (<code>M20 r7–r12</code>) &amp; Adaptive Engine <code>v2.0.0</code> (<code>M21</code>, <code>ADR-057</code>..<code>059</code>, <code>OPT-001</code>..<code>016</code>):</strong> Zero-<code>unsafe</code> workspace, fragment/<code>submitTask</code>/<code>@skip</code> hardening (<code>m20_security_hardening</code> <code>14/14</code>), Aho-Corasick <code>Redactor</code> <strong>8.19x</strong>, Cedar eq-class bitsets <strong>61.51x</strong> (20 pol.), Block-Max WAND BM25 <strong>58.11x</strong>, CSR-HNSW <strong>90.4 us</strong> (<code>R@10 1.0000</code>), Bloom semi-join <strong>-94.24%</strong> wire, SoA <strong>-70.49%</strong> RAM, SQLite shield <strong>100.00%</strong> bypass, and <code>SlotPoolRing</code> <strong>4.8 M ops/s</strong>.</li>
   <li><strong>Hardening, Computer Use &amp; System-1 v2 (<code>M20</code> <code>v1.5.1</code> / <code>M19</code> <code>v1.5.0</code> / <code>M18</code> <code>v1.4.1</code>, <code>ADR-054</code>..<code>056</code>):</strong> Zero <code>unsafe</code> across 100% of production crates, <code>gap-approval-v2</code>, <code>gap-ngc-browser</code> &amp; <code>gap-ngc-computer</code> (<code>15</code> protocols, W3C WebMCP, <code>typeSecret</code>, <code>KillSwitch</code>), plus <code>gemini_decisions</code> (<code>gemini-decision-2</code>), TypeSafe <code>Jev 1.16.0 LTSafe</code>, and <code>laya_serve</code> (Laya <code>0.6.0</code> / <code>Vega-U</code>) over native <code>gap-net</code> <code>https://</code> TLS.</li>
@@ -384,10 +386,10 @@ def build_en_part1() -> dict[str, dict]:
                 "id": "launch-videos",
                 "h2": "Product Launch Overview Videos (1080p)",
                 "subheadings": [],
-                "html": f"""<p>Watch the 1080p launch overview videos for <strong>GAP v2.1.1 (M22)</strong> — covering 18 unified protocols, 43/43 zero-unsafe Rust crates, Vectorless Tree-sitter AST/LSP/Docs, A2A Dual-Tier Profiles, and Media <code>ArtifactRef</code> (see <a href="{esc(u('releases-and-benchmarks'))}">Releases &amp; Benchmarks</a> for full tables):</p>
+                "html": f"""<p>Watch the human-fluent 1080p launch overview videos for <strong>GAP v2.2.0 (M23)</strong> — narrated locally with <code>Kokoro-82M af_heart</code> (EN, 87s) and <code>VieNeu-TTS v3 Turbo Hải Đăng</code> (VI, 70s), covering 18 unified protocols, 43/43 zero-unsafe Rust crates, 24 AST languages + <code>wasmi</code> WASM sandbox, Obsidian + live LibreOffice UNO <code>.oxt</code>, and 4 AI video providers (see <a href="{esc(u('releases-and-benchmarks'))}">Releases &amp; Benchmarks</a> for full tables):</p>
 <div class="lab-grid videos-grid heavy-section-deferred">
   <div class="subcard">
-    <h3 class="video-heading">GAP v2.1.1 Product Launch Overview (English · 1080p)</h3>
+    <h3 class="video-heading">GAP v2.2.0 Product Launch Overview (English · 1080p)</h3>
     <video class="promo-video" controls preload="none" playsinline width="1920" height="1080">
       <source src="{esc(a('media/gap-promo-en.mp4'))}" type="video/mp4" />
       Your browser does not support MP4 playback (<a href="{esc(a('media/gap-promo-en.mp4'))}">download English MP4</a>).
@@ -395,7 +397,7 @@ def build_en_part1() -> dict[str, dict]:
     <p class="diagram-caption">18 Protocols · Vectorless AST/LSP/Docs · A2A Profiles · Media <code>ArtifactRef</code> · 43/43 Zero-Unsafe Rust.</p>
   </div>
   <div class="subcard">
-    <h3 class="video-heading">GAP v2.1.1 Product Launch Overview (Vietnamese · 1080p)</h3>
+    <h3 class="video-heading">GAP v2.2.0 Product Launch Overview (Vietnamese · 1080p)</h3>
     <video class="promo-video" controls preload="none" playsinline width="1920" height="1080">
       <source src="{esc(a('media/gap-promo-vi.mp4'))}" type="video/mp4" />
       Your browser does not support MP4 playback (<a href="{esc(a('media/gap-promo-vi.mp4'))}">download Vietnamese MP4</a>).
@@ -407,7 +409,7 @@ def build_en_part1() -> dict[str, dict]:
         ],
         "markdown": """# GAP Documentation Hub
 
-Graph Agent Protocol (GAP v2.1.1 / M22) gives AI agents one safe, typed GraphQL-profile gateway unifying 18 backend protocols across 43/43 zero-unsafe Rust crates (64 ADRs, 190/190 WPs): A2A dual-tier profiles & opt-in T0/T1 fleet introspection, Tree-sitter 0.27.1 vectorless AST (91.27% token savings, p99 5.78 ms), gap-ngc-lsp, gap-ngc-docs (Obsidian/PDF/Office, 0 leaks), ArtifactRef + gap-ngc-media (99.92% byte reduction, 6/6 cost matrix), M21 Adaptive Engine, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, and 0-3 hot-toggle transport modes.
+Graph Agent Protocol (GAP v2.2.0 / M23) gives AI agents one safe, typed GraphQL-profile gateway unifying 18 backend protocols across 43/43 zero-unsafe Rust crates (67 ADRs, 198/198 WPs, 24 built-in AST languages + wasmi WASM sandbox): live LibreOffice UNO .oxt bridge (p50 0.202 ms), ComfyUI/Veo/Kling/OmniStudio AI video providers (0 unauthorized, 99.99% byte reduction), A2A dual-tier profiles, Tree-sitter 0.27.1 vectorless AST (91.27% token savings), gap-ngc-lsp, gap-ngc-docs (Obsidian/PDF/Office, 0 leaks), ArtifactRef + gap-ngc-media, M21 Adaptive Engine, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, and 0-3 hot-toggle transport modes.
 
 - **Visual Primers:** See all 5 interactive flows in `getting-started/visual-primers.html`.
 - **Tour of GAP:** Run ShopOps queries in `getting-started/tour-of-gap.html`.
@@ -536,7 +538,7 @@ Graph Agent Protocol (GAP v2.1.1 / M22) gives AI agents one safe, typed GraphQL-
                 ),
             },
         ],
-        "markdown": """# Install, Embed Mesh & SDKs (GAP v2.1.1)
+        "markdown": """# Install, Embed Mesh & SDKs (GAP v2.2.0)
 
 1. **CLI Install (`22` subcommands):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
 2. **Rust Embed Mesh (`embed-minimal` / `embed-ipc`):** Embed `EmbeddedGatewayBuilder` with `routes_explicit()`, direct `execute()` / `decide()`, hot `register_branch()`, hot-toggle `enable_local_ipc()` / `set_transport_modes()`, and warm `SnapshotCache`.

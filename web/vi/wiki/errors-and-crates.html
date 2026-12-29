@@ -39,7 +39,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu</span></span>
-          <span class="badge-ver">v2.1.1 (M22)</span>
+          <span class="badge-ver">v2.2.0 (M22)</span>
         </a>
       </div>
 
@@ -127,7 +127,7 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="drawer-wiki">Bách khoa Wiki</p>
   <ul aria-labelledby="drawer-wiki">
-    <li><a class="nav-link" href="index.html">GAP Wiki — Khái niệm &amp; 64 ADR</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Mã lỗi &amp; 43 Crates</a></li>
+    <li><a class="nav-link" href="index.html">GAP Wiki — Khái niệm &amp; 67 ADR</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Mã lỗi &amp; 43 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
@@ -194,7 +194,7 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="side-wiki">Bách khoa Wiki</p>
   <ul aria-labelledby="side-wiki">
-    <li><a class="nav-link" href="index.html">GAP Wiki — Khái niệm &amp; 64 ADR</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Mã lỗi &amp; 43 Crates</a></li>
+    <li><a class="nav-link" href="index.html">GAP Wiki — Khái niệm &amp; 67 ADR</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Mã lỗi &amp; 43 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
@@ -263,7 +263,7 @@
 </div>
 </section><section id="protocol-matrix" tabindex="-1" class="doc-section">
   <h2>2. 18 Giao Thức Hợp Nhất Trên 16 Adapter NGC + MCP &amp; A2A</h2>
-  <p>16 crate adapter độc lập (<code>adapters/gap-ngc-*</code>, bổ sung <code>lsp</code>, <code>docs</code> và <code>media</code> ở bản <code>v2.1.1</code>) kết hợp cùng <code>gap-mcp</code> và <code>gap-a2a</code> cung cấp đầy đủ 18 giao thức <code>BranchProtocol</code> trong <code>gap-core</code>. Xem hướng dẫn tích hợp tại <a href="../connectors/overview.html">Tổng quan Kết nối Dữ liệu</a>.</p><div tabindex="0" role="region" aria-labelledby="cap-1624241d" class="table-wrapper">
+  <p>16 crate adapter độc lập (<code>adapters/gap-ngc-*</code>, bổ sung <code>lsp</code>, <code>docs</code> và <code>media</code> ở bản <code>v2.2.0</code>) kết hợp cùng <code>gap-mcp</code> và <code>gap-a2a</code> cung cấp đầy đủ 18 giao thức <code>BranchProtocol</code> trong <code>gap-core</code>. Xem hướng dẫn tích hợp tại <a href="../connectors/overview.html">Tổng quan Kết nối Dữ liệu</a>.</p><div tabindex="0" role="region" aria-labelledby="cap-1624241d" class="table-wrapper">
   <table class="data-table" style="--col-2: &quot;Mã Cấu hình&quot;; --col-3: &quot;Crate Adapter&quot;; --col-4: &quot;Mức Tin cậy&quot;; --col-5: &quot;Năng lực Chính&quot;;">
     <caption id="cap-1624241d">18 Giao thức Hợp nhất Trên 16 Adapter NGC, MCP &amp; A2A</caption>
     <thead><tr><th scope="col">Giao thức</th><th scope="col">Mã Cấu hình</th><th scope="col">Crate Adapter</th><th scope="col">Mức Tin cậy</th><th scope="col">Năng lực Chính</th></tr></thead>
@@ -289,7 +289,7 @@
 </div>
 </section><section id="crate-matrix" tabindex="-1" class="doc-section">
   <h2>3. Ma Trận Phân Tầng 43 Crate Rust (<code>ARC-001</code> &amp; <code>ARC-002</code>)</h2>
-  <p>Được CI kiểm tra tự động qua <code>python3 tools/check_layers.py</code> trên <code>tools/layers.toml</code>: mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng <code>no_ml</code> tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại <a href="index.html">GAP Wiki Khái niệm &amp; 64 ADR</a>.</p><div id="wiki-layer-chips" class="wiki-chip-row" role="group" aria-label="Ma trận Phân tầng 43 Crate Rust Trong Workspace (tools/layers.toml)">
+  <p>Được CI kiểm tra tự động qua <code>python3 tools/check_layers.py</code> trên <code>tools/layers.toml</code>: mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng <code>no_ml</code> tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại <a href="index.html">GAP Wiki Khái niệm &amp; 67 ADR</a>.</p><div id="wiki-layer-chips" class="wiki-chip-row" role="group" aria-label="Ma trận Phân tầng 43 Crate Rust Trong Workspace (tools/layers.toml)">
   <button type="button" class="chip wiki-layer-chip is-active" data-crate-filter="all" aria-pressed="true">Cả 43 Crates</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L0" aria-pressed="false">L0</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L1" aria-pressed="false">L1</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L2" aria-pressed="false">L2</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L3" aria-pressed="false">L3</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L4" aria-pressed="false">L4</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L5" aria-pressed="false">L5/L6</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="no_ml" aria-pressed="false">0-ML Hot-Path</button>
 </div>
 <div tabindex="0" role="region" aria-labelledby="cap-crates-38" class="table-wrapper">
@@ -301,7 +301,7 @@
 </div>
 </section>
 
-        <nav class="doc-pager" aria-label="Chuyển bài trước / tiếp"><a class="pager-card pager-prev" href="index.html"><span class="pager-dir">&larr; Bài trước</span><span class="pager-title">GAP Wiki — Khái niệm &amp; 64 ADR</span></a><a class="pager-card pager-next" href="../reference/cli-and-ops.html"><span class="pager-dir">Tiếp theo &rarr;</span><span class="pager-title">Tra cứu CLI, Runbooks &amp; 43 Crates</span></a></nav>
+        <nav class="doc-pager" aria-label="Chuyển bài trước / tiếp"><a class="pager-card pager-prev" href="index.html"><span class="pager-dir">&larr; Bài trước</span><span class="pager-title">GAP Wiki — Khái niệm &amp; 67 ADR</span></a><a class="pager-card pager-next" href="../reference/cli-and-ops.html"><span class="pager-dir">Tiếp theo &rarr;</span><span class="pager-title">Tra cứu CLI, Runbooks &amp; 43 Crates</span></a></nav>
       </article>
 
       <footer class="doc-footer">

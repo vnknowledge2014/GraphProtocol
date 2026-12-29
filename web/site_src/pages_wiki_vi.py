@@ -1,4 +1,4 @@
-"""Vietnamese Deep-Wiki pages: Knowledge Hub (Concepts & 64 ADRs) + Error Codes & Crates Matrix."""
+"""Vietnamese Deep-Wiki pages: Knowledge Hub (Concepts & 67 ADRs) + Error Codes & Crates Matrix."""
 from __future__ import annotations
 
 from .nav import link_to_page
@@ -25,14 +25,14 @@ def build_wiki_vi() -> dict[str, dict]:
         "learn_bullets": [
             "Nhấn từng khối trên Đồ thị Tri thức SVG để lọc đồng thời mục khái niệm và các ADR liên quan.",
             "Đọc bộ thẻ khái niệm A-Z kèm liên kết ngược (backlinks) trỏ thẳng tới bài hướng dẫn và phòng Lab.",
-            "Tra cứu đầy đủ 64 ADR trích xuất tự động từ docs/01-DECISIONS.md mỗi lần build tài liệu.",
+            "Tra cứu đầy đủ 67 ADR trích xuất tự động từ docs/01-DECISIONS.md mỗi lần build tài liệu.",
         ],
         "sections": [
             {
                 "id": "knowledge-graph",
                 "h2": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác",
                 "subheadings": [],
-                "html": """<p>Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 64 ADR theo đúng trụ cột đó:</p>"""
+                "html": """<p>Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 67 ADR theo đúng trụ cột đó:</p>"""
                 + render_wiki_graph_svg("vi"),
             },
             {
@@ -44,7 +44,7 @@ def build_wiki_vi() -> dict[str, dict]:
             },
             {
                 "id": "adr-ledger",
-                "h2": "3. Bảng Tra Toàn Bộ 64 ADR (ADR-001..ADR-064)",
+                "h2": "3. Bảng Tra Toàn Bộ 67 ADR (ADR-001..ADR-067)",
                 "subheadings": [],
                 "html": """<p>Phân tích trực tiếp từ tệp gốc <code>docs/01-DECISIONS.md</code> khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại:</p>"""
                 + render_adr_ledger_table("vi")
@@ -55,13 +55,13 @@ def build_wiki_vi() -> dict[str, dict]:
                 ),
             },
         ],
-        "markdown": """# GAP Wiki — Khái Niệm & 64 ADR
+        "markdown": """# GAP Wiki — Khái Niệm & 67 ADR
 
 Bách khoa tương tác song ngữ trích xuất trực tiếp từ `docs/01-DECISIONS.md`, `spec/00..23` và `tools/layers.toml`:
 
 - **Mục 1:** Đồ thị Tri thức Tương tác (`#wiki-graph-svg`).
 - **Mục 2:** Bộ thẻ Khái niệm A-Z kèm liên kết ngược (backlinks) tới mọi trang hướng dẫn (gồm `OPT-001..016` và `ADR-060..064`).
-- **Mục 3:** Đầy đủ 64 ADR từ `ADR-001` tới `ADR-064`.
+- **Mục 3:** Đầy đủ 67 ADR từ `ADR-001` tới `ADR-064`.
 - **Trang song hành:** `vi/wiki/errors-and-crates.html` (49 mã lỗi `GAP_*`, 18 giao thức, 43 crate Rust).
 """,
     }
@@ -87,14 +87,14 @@ Bách khoa tương tác song ngữ trích xuất trực tiếp từ `docs/01-DEC
                 "id": "protocol-matrix",
                 "h2": "2. 18 Giao Thức Hợp Nhất Trên 16 Adapter NGC + MCP & A2A",
                 "subheadings": [],
-                "html": f"""<p>16 crate adapter độc lập (<code>adapters/gap-ngc-*</code>, bổ sung <code>lsp</code>, <code>docs</code> và <code>media</code> ở bản <code>v2.1.1</code>) kết hợp cùng <code>gap-mcp</code> và <code>gap-a2a</code> cung cấp đầy đủ 18 giao thức <code>BranchProtocol</code> trong <code>gap-core</code>. Xem hướng dẫn tích hợp tại <a href="{esc(u_err('connectors-overview'))}">Tổng quan Kết nối Dữ liệu</a>.</p>"""
+                "html": f"""<p>16 crate adapter độc lập (<code>adapters/gap-ngc-*</code>, bổ sung <code>lsp</code>, <code>docs</code> và <code>media</code> ở bản <code>v2.2.0</code>) kết hợp cùng <code>gap-mcp</code> và <code>gap-a2a</code> cung cấp đầy đủ 18 giao thức <code>BranchProtocol</code> trong <code>gap-core</code>. Xem hướng dẫn tích hợp tại <a href="{esc(u_err('connectors-overview'))}">Tổng quan Kết nối Dữ liệu</a>.</p>"""
                 + prot_html,
             },
             {
                 "id": "crate-matrix",
                 "h2": "3. Ma Trận Phân Tầng 43 Crate Rust (`ARC-001` & `ARC-002`)",
                 "subheadings": [],
-                "html": f"""<p>Được CI kiểm tra tự động qua <code>python3 tools/check_layers.py</code> trên <code>tools/layers.toml</code>: mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng <code>no_ml</code> tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại <a href="{esc(u_err('wiki-hub'))}">GAP Wiki Khái niệm &amp; 64 ADR</a>.</p>"""
+                "html": f"""<p>Được CI kiểm tra tự động qua <code>python3 tools/check_layers.py</code> trên <code>tools/layers.toml</code>: mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng <code>no_ml</code> tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại <a href="{esc(u_err('wiki-hub'))}">GAP Wiki Khái niệm &amp; 67 ADR</a>.</p>"""
                 + crate_html,
             },
         ],

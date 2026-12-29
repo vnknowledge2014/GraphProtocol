@@ -161,3 +161,17 @@ Verified on host `rustc 1.100.1` / `cargo 1.100.1` (`edition = "2024"`, workspac
 
 - **Already vendored structured doc/config parsers (no new crate needed):** `serde_json 1.0.157`, `toml 1.1.8+spec-1.1.0`, `pulldown-cmark 0.13.6` (YAML/frontmatter parsed in pure Rust inside `gap-ngc-code` / `gap-ngc-docs`).
 - **Dropped / deferred grammars:** None — all 8 `lang-core` and all 6 `lang-extended` grammars passed SPDX license and ABI-14/15 checks. Additional languages remain opt-in Tier-3 external plugins via `CodeBranchSpec.external_grammar_plugins` (`KGR-010`).
+
+## M23 Expansion (`WP-M23-01`, `ADR-067`, 2026-12-30)
+
+Verified in isolated scratch workspace against `Cargo.lock` (`lock_removed: []`, `vendor_removed: []`, `cargo deny check advisories bans licenses sources`: `advisories ok, bans ok, licenses ok, sources ok`; single-version `axum 0.8.9`, `hyper 1.13.1`, `prost 0.14.6`, `tower 0.5.3`):
+
+| Feature / Crate | Package | Pinned Version | License | Notes |
+|---|---|---|---|---|
+| `lang-extended` | `tree-sitter-swift` | `0.7.6` | `MIT` | ABI-14/15 via `tree-sitter-language ^0.1.0` |
+| `lang-extended` | `tree-sitter-kotlin-ng` | `1.2.0` | `MIT` | ABI-14/15 via `tree-sitter-language ^0.1` |
+| `lang-extended` | `tree-sitter-sequel` | `0.3.13` | `MIT` | SQL grammar via `tree-sitter-language ^0.1` |
+| `lang-extended` | `tree-sitter-proto` | `0.6.1` | `MIT` | Protobuf grammar via `tree-sitter-language ^0.1` |
+| `lang-extended` | `tree-sitter-graphql` | `0.3.0` | `MIT` | MSRV `1.90`, via `tree-sitter-language ^0.1.8` |
+| `wasm-grammars` | `wasmi` | `2.0.6` | `MIT OR Apache-2.0` | `default-features = false, features = ["std", "validate", "stable", "auto-dispatch"]`; pure safe Rust preserving `#![forbid(unsafe_code)]`, MSRV `1.86` |
+| `dev-dependencies` | `wat` | `1.228.0` (locked `1.264.0`) | `Apache-2.0 WITH LLVM-exception` | Test-only WAT-to-WASM assembler for `gap-ngc-code` sandbox tests |

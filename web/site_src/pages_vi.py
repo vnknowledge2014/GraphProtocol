@@ -39,7 +39,7 @@ def build_vi_part1() -> dict[str, dict]:
         ],
         "home_hero_html": f"""<header class="home-hero">
   <div class="home-hero-top">
-    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.1.1 · 18 Giao thức, Tri thức Vectorless &amp; Media</span>
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.2.0 · 18 Giao thức, Tri thức Vectorless &amp; Media</span>
     __COPY_MD_SLOT__
   </div>
   <h1 id="article-title" tabindex="-1">Một siêu đồ thị cho mọi công cụ AI.</h1>
@@ -59,7 +59,7 @@ def build_vi_part1() -> dict[str, dict]:
     <div class="hero-console-bar">
       <div class="hero-console-left">
         <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>gap-cli v2.1.1</span>
+        <span>gap-cli v2.2.0</span>
       </div>
       <span>M22 Vectorless · 18 Giao thức</span>
     </div>
@@ -101,7 +101,7 @@ def build_vi_part1() -> dict[str, dict]:
     <p>Bộ dựng Query 1:1 trực quan cùng 4 khóa thực hành ShopOps từ cơ bản tới zero-trust.</p>
   </a>
   <a class="track-card bento-card track-card--expert" href="{esc(u('install-and-rust-sdk'))}">
-    <div class="bento-card-head"><span class="track-badge track-badge--expert">v2.1.1 · Dev &amp; Ops</span>{chevron_svg}</div>
+    <div class="bento-card-head"><span class="track-badge track-badge--expert">v2.2.0 · Dev &amp; Ops</span>{chevron_svg}</div>
     <h3>CLI Hub, Embed SDK &amp; Đa Chế độ</h3>
     <p>Triển khai <code>embed-ipc</code>, hub UDS cục bộ, LAN PQC, cache ấm &amp; luật Cedar.</p>
   </a>
@@ -338,16 +338,18 @@ def build_vi_part1() -> dict[str, dict]:
   </a>
   <a class="pillar-card" href="{esc(u('releases-and-benchmarks'))}">
     <h3>Phát hành &amp; Benchmark</h3>
-    <p>Lịch sử v1.1–v2.1.1, M22 Vectorless AST/LSP/Docs/Media &amp; M21 Động cơ Thích ứng.</p>
+    <p>Lịch sử v1.1–v2.2.0, M22 Vectorless AST/LSP/Docs/Media &amp; M21 Động cơ Thích ứng.</p>
   </a>
 </div>""",
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Bản Mới: GAP v2.1.1 (M22 Hồ sơ A2A, AST/LSP/Docs Vectorless & Media)",
+                "h2": "Bản Mới: GAP v2.2.0 (M23 LibreOffice UNO, Video AI & 24 Ngôn ngữ AST/WASM)",
                 "subheadings": [],
                 "html": f"""<ul>
-  <li><strong>GAP <code>v2.1.1</code> (<code>M22</code>, <code>2026-12-28</code>, <code>18</code> giao thức, <code>43/43</code> <code>#![forbid(unsafe_code)]</code>, <code>64</code> ADR, <code>190/190</code> WP):</strong> Bổ sung <strong>hồ sơ A2A hai tầng &amp; Fleet Introspection <code>T0/T1</code></strong> (<code>ADR-060</code>, <code>PROF-001</code>..<code>008</code>), <strong>Tree-sitter <code>0.27.1</code> AST + delta <code>BLAKE3</code> + <code>HierarchicalTreeIndex</code> vectorless</strong> (<code>ADR-061</code>, <code>KGR-001</code>..<code>012</code>), <strong><code>gap-ngc-lsp</code></strong> cầu nối LSP lười kèm <code>gap-approval-v2</code> (<code>ADR-062</code>), <strong><code>gap-ngc-docs</code></strong> Obsidian / PDF &amp; Office 2 tầng (<code>ADR-063</code>), và <strong><code>ArtifactRef</code> + <code>gap-ngc-media</code></strong> giới hạn chi phí (<code>ADR-064</code>).</li>
+  <li><strong>GAP <code>v2.2.0</code> (<code>M23</code>, <code>2026-12-30</code>, <code>18</code> giao thức, <code>43/43</code> <code>#![forbid(unsafe_code)]</code>, <code>67</code> ADR, <code>198/198</code> WP, <code>24</code> ngôn ngữ AST):</strong> Bổ sung <strong>tiện ích <code>.oxt</code> &amp; cầu nối LibreOffice UNO trực tiếp</strong> (<code>ADR-065</code>, <code>DOC-013</code>..<code>016</code>), <strong>connector video/phim AI</strong> (<code>ComfyUI</code>, <code>Veo</code>, <code>Kling</code>, <code>OmniStudio</code> qua <code>gap-net</code> L2, <code>ADR-066</code>, <code>MED-009</code>..<code>014</code>) và <strong>5 ngôn ngữ <code>Swift</code>/<code>Kotlin</code>/<code>SQL</code>/<code>Protobuf</code>/<code>GraphQL</code> + sandbox <code>wasmi</code> WASM</strong> (<code>ADR-067</code>, <code>KGR-013</code>..<code>016</code>).</li>
+  <li><strong>Số liệu Đo thực tế M23 (<code>bench/results/m23/</code>, <code>3/3 PASS</code>):</strong> <code>G-M23-1</code> UNO <code>p50 = 0,202 ms / p95 = 0,681 ms</code> (ma trận <code>3/3</code>, <code>spotlighting_ok = true</code>); <code>G-M23-2</code> <strong>4/4</strong> provider (<code>0</code> trái phép, giảm <strong>99,99%</strong> byte <code>296 B</code> vs <code>5.592.536 B</code>, <code>p50 = 20,855 ms</code>); <code>G-M23-3</code> <strong>5/5</strong> ngôn ngữ + <code>wasmi</code> cache <code>p50 = 0,031 ms</code> (lạnh <code>p95 = 0,434 ms</code>, chặn <strong>5/5</strong> bẫy).</li>
+  <li><strong>GAP <code>v2.1.1</code> (<code>M22</code>, <code>2026-12-29</code>, <code>64</code> ADR, <code>190/190</code> WP):</strong> Bổ sung <strong>hồ sơ A2A hai tầng &amp; Fleet Introspection <code>T0/T1</code></strong> (<code>ADR-060</code>, <code>PROF-001</code>..<code>008</code>), <strong>Tree-sitter <code>0.27.1</code> AST + delta <code>BLAKE3</code> + <code>HierarchicalTreeIndex</code> vectorless</strong> (<code>ADR-061</code>, <code>KGR-001</code>..<code>012</code>), <strong><code>gap-ngc-lsp</code></strong> cầu nối LSP lười kèm <code>gap-approval-v2</code> (<code>ADR-062</code>), <strong><code>gap-ngc-docs</code></strong> Obsidian / PDF &amp; Office 2 tầng (<code>ADR-063</code>), và <strong><code>ArtifactRef</code> + <code>gap-ngc-media</code></strong> giới hạn chi phí (<code>ADR-064</code>).</li>
   <li><strong>Số liệu Đo thực tế M22 (<code>bench/results/m22/</code>, <code>4/4 PASS</code>):</strong> <code>G-M22-1</code> giảm <strong>91,27%</strong> token (<code>48</code> file, <code>57.718 &rarr; 5.037</code> tokens, <code>max_dirty = 0</code>, <code>p50 = 4,93 ms</code>, <code>p99 = 5,78 ms &lt; 15,0 ms</code>); <code>G-M22-2</code> chặn <strong>59/59</strong> ca đối kháng &amp; <strong>4/4 (100,0%)</strong> từ chối fleet (<code>0</code> rò rỉ, <code>p50 = 0,015 ms</code>, <code>p99 = 0,037 ms</code>); <code>G-M22-3</code> <strong>0</strong> rò rỉ Obsidian/<code>.canvas</code> (<code>full_index = 5,16 ms</code>, <code>p50 = 2,08 ms</code>, <code>p99 = 2,59 ms</code>); <code>G-M22-4</code> giảm <strong>99,92%</strong> byte so với base64 (<code>349.592 &rarr; 284 B</code>, <code>p99 = 1,36 ms</code>, <strong>6/6</strong> ma trận chi phí/duyệt khớp).</li>
   <li><strong>Bản vá Bảo mật <code>v2.0.1</code> (<code>M20 r7–r12</code>) &amp; Động cơ Thích ứng <code>v2.0.0</code> (<code>M21</code>, <code>ADR-057</code>..<code>059</code>, <code>OPT-001</code>..<code>016</code>):</strong> Không <code>unsafe</code> trên toàn bộ crate, cứng hóa fragment/<code>submitTask</code>/<code>@skip</code> (<code>m20_security_hardening</code> <code>14/14</code>), <code>Redactor</code> Aho-Corasick <strong>8,19x</strong>, bitset Cedar <strong>61,51x</strong> (20 pol.), Block-Max WAND BM25 <strong>58,11x</strong>, CSR-HNSW <strong>90,4 us</strong> (<code>R@10 1.0000</code>), Bloom semi-join <strong>-94,24%</strong> wire, SoA <strong>-70,49%</strong> RAM, lá chắn SQLite <strong>100,00%</strong> bỏ qua DB và <code>SlotPoolRing</code> <strong>4,8 M ops/s</strong>.</li>
   <li><strong>Cứng hóa, Computer Use &amp; System-1 v2 (<code>M20</code> <code>v1.5.1</code> / <code>M19</code> <code>v1.5.0</code> / <code>M18</code> <code>v1.4.1</code>, <code>ADR-054</code>..<code>056</code>):</strong> 0 <code>unsafe</code> trên 100% crate sản xuất, <code>gap-approval-v2</code>, <code>gap-ngc-browser</code> &amp; <code>gap-ngc-computer</code> (<code>15</code> giao thức, W3C WebMCP, <code>typeSecret</code>, <code>KillSwitch</code>), cùng <code>gemini_decisions</code> (<code>gemini-decision-2</code>), TypeSafe <code>Jev 1.16.0 LTSafe</code> và <code>laya_serve</code> (Laya <code>0.6.0</code> / <code>Vega-U</code>) qua TLS <code>https://</code> bản địa <code>gap-net</code>.</li>
@@ -373,10 +375,10 @@ def build_vi_part1() -> dict[str, dict]:
                 "id": "launch-videos",
                 "h2": "Video Tổng quan Ra mắt (1080p)",
                 "subheadings": [],
-                "html": f"""<p>Xem video ra mắt chuẩn 1080p cho <strong>GAP v2.1.1 (M22)</strong> — tổng quan 18 giao thức hợp nhất, 43/43 crate Rust không <code>unsafe</code>, AST/LSP/Docs Vectorless, hồ sơ A2A hai tầng và Media <code>ArtifactRef</code> (xem <a href="{esc(u('releases-and-benchmarks'))}">Phát hành &amp; Benchmark</a> cho bảng số liệu đầy đủ):</p>
+                "html": f"""<p>Xem video ra mắt chuẩn 1080p giọng đọc tự nhiên cho <strong>GAP v2.2.0 (M23)</strong> — thuyết minh bằng <code>VieNeu-TTS v3 Turbo Hải Đăng</code> (VI, 70s) và <code>Kokoro-82M af_heart</code> (EN, 87s), tổng quan 18 giao thức hợp nhất, 43/43 crate Rust không <code>unsafe</code>, 24 ngôn ngữ AST + sandbox WASM <code>wasmi</code>, Obsidian + cầu nối LibreOffice UNO <code>.oxt</code> và 4 nhà cung cấp video AI (xem <a href="{esc(u('releases-and-benchmarks'))}">Phát hành &amp; Benchmark</a> cho bảng số liệu đầy đủ):</p>
 <div class="lab-grid videos-grid heavy-section-deferred">
   <div class="subcard">
-    <h3 class="video-heading">GAP v2.1.1 Product Launch Overview (Thuyết minh Tiếng Việt · 1080p)</h3>
+    <h3 class="video-heading">GAP v2.2.0 Product Launch Overview (Thuyết minh Tiếng Việt · 1080p)</h3>
     <video class="promo-video" controls preload="none" playsinline width="1920" height="1080">
       <source src="{esc(a('media/gap-promo-vi.mp4'))}" type="video/mp4" />
       Trình duyệt không hỗ trợ phát MP4 (<a href="{esc(a('media/gap-promo-vi.mp4'))}">tải video Tiếng Việt</a>).
@@ -384,7 +386,7 @@ def build_vi_part1() -> dict[str, dict]:
     <p class="diagram-caption">18 giao thức · AST/LSP/Docs Vectorless · Hồ sơ A2A · Media <code>ArtifactRef</code> · 43/43 crate không <code>unsafe</code>.</p>
   </div>
   <div class="subcard">
-    <h3 class="video-heading">GAP v2.1.1 Product Launch Overview (Thuyết minh Tiếng Anh · 1080p)</h3>
+    <h3 class="video-heading">GAP v2.2.0 Product Launch Overview (Thuyết minh Tiếng Anh · 1080p)</h3>
     <video class="promo-video" controls preload="none" playsinline width="1920" height="1080">
       <source src="{esc(a('media/gap-promo-en.mp4'))}" type="video/mp4" />
       Trình duyệt không hỗ trợ phát MP4 (<a href="{esc(a('media/gap-promo-en.mp4'))}">tải video Tiếng Anh</a>).
@@ -396,7 +398,7 @@ def build_vi_part1() -> dict[str, dict]:
         ],
         "markdown": """# Trang chủ Tài liệu GAP
 
-GAP v2.1.1 (M22) hợp nhất 18 giao thức backend trên 43/43 crate Rust không `unsafe` (64 ADR, 190/190 WP): hồ sơ A2A hai tầng & fleet introspection `T0/T1`, Tree-sitter `0.27.1` AST vectorless (giảm `91,27%` token, `p99 5,78 ms`), `gap-ngc-lsp`, `gap-ngc-docs` (Obsidian/PDF/Office, `0` rò rỉ), `ArtifactRef` + `gap-ngc-media` (giảm `99,92%` byte, ma trận `6/6`), Động cơ Thích ứng M21, System-1 Decision v2, vòng đệm LMAX Disruptor, khung nhị phân `GAPB` v1 và 0-3 chế độ truyền tải động.
+GAP v2.2.0 (M23) hợp nhất 18 giao thức backend trên 43/43 crate Rust không `unsafe` (67 ADR, 198/198 WP, 24 ngôn ngữ AST + sandbox WASM `wasmi`): cầu nối LibreOffice UNO `.oxt` trực tiếp (`p50 0,202 ms`), 4 provider video AI `ComfyUI`/`Veo`/`Kling`/`OmniStudio` (`0` trái phép, giảm `99,99%` byte), hồ sơ A2A hai tầng, Tree-sitter `0.27.1` AST vectorless (giảm `91,27%` token), `gap-ngc-lsp`, `gap-ngc-docs` (Obsidian/PDF/Office, `0` rò rỉ), `ArtifactRef` + `gap-ngc-media`, Động cơ Thích ứng M21, System-1 Decision v2, vòng đệm LMAX Disruptor, khung nhị phân `GAPB` v1 và 0-3 chế độ truyền tải động.
 
 ## Số liệu Thực nghiệm Chính
 - Động cơ Thích ứng Phần cứng (`M21`): `Redactor` Aho-Corasick **8,19x** (**108,65 MiB/s**), Block-Max WAND BM25 **58,11x**, bitset Cedar **61,51x** (**54,9 ns/res**, 20 policy; `13,25x` / `53,3 ns/res` trên 3 policy), CSR-HNSW **90,4 us** (**10.912,5 QPS**, `R@10 1.0000`), `sq8_int8` **28,13%** / `binary_1bit` **3,13%** f32, Bloom semi-join **-94,24%** wire, `ColumnarSoaTable` **-70,49%** RAM, lá chắn SQLite **100,00%** bỏ qua DB (**163,0 ns** p50)
@@ -475,7 +477,7 @@ GAP v2.1.1 (M22) hợp nhất 18 giao thức backend trên 43/43 crate Rust khô
                 "id": "embed-mesh-v2",
                 "h2": "3. Nhúng Mesh Trong Tiến trình (`embed-minimal` / `embed-ipc` & Đa Chế độ)",
                 "subheadings": [],
-                "html": """<p>GAP v2.1.1 cho phép ứng dụng Rust chỉ nhúng phần lõi qua <code>embed-minimal</code> (hoặc thêm <code>embed-ipc</code> cho <code>unix://</code>, <code>npipe://</code>, <code>stdio://</code> không kéo HTTP/3 hay adapter WAN), bật/tắt nóng <code>0</code>–<code>3</code> chế độ truyền tải qua <code>TransportModeController</code>, tận dụng <code>SnapshotCache</code> ấm, hoán đổi connector qua <code>ArcSwap</code> và chạy CLI cục bộ <code>gap {exec, ls, search, schema, decide, hub}</code>:</p>"""
+                "html": """<p>GAP v2.2.0 cho phép ứng dụng Rust chỉ nhúng phần lõi qua <code>embed-minimal</code> (hoặc thêm <code>embed-ipc</code> cho <code>unix://</code>, <code>npipe://</code>, <code>stdio://</code> không kéo HTTP/3 hay adapter WAN), bật/tắt nóng <code>0</code>–<code>3</code> chế độ truyền tải qua <code>TransportModeController</code>, tận dụng <code>SnapshotCache</code> ấm, hoán đổi connector qua <code>ArcSwap</code> và chạy CLI cục bộ <code>gap {exec, ls, search, schema, decide, hub}</code>:</p>"""
                 + code_block(
                     'gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-minimal", "embed-ipc"] }\n\nlet gw = EmbeddedGatewayBuilder::from_config(cfg)\n    .with_branch("catalog", TrustTier::T1, catalog_connector)?\n    .with_a2a_text_agent(agent_handler)\n    .build().await?;\nlet _modes = gw.enable_local_ipc(local_ipc_cfg).await?;\nlet next_gen = gw.register_branch("notes", notes_connector, TrustTier::T1).await?;\nlet resp = gw.execute(ctx.clone(), "{ catalog_items { id } }", serde_json::Value::Null, None).await;\nlet app = Router::new().merge(gw.into_routes_explicit()).fallback(host_spa);',
                     "rust",
@@ -516,7 +518,7 @@ GAP v2.1.1 (M22) hợp nhất 18 giao thức backend trên 43/43 crate Rust khô
                 ),
             },
         ],
-        "markdown": f"""# Cài đặt CLI & Rust SDK (GAP v2.1.1)
+        "markdown": f"""# Cài đặt CLI & Rust SDK (GAP v2.2.0)
 
 1. **Cài CLI (`22` lệnh con):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
 2. **Crate Rust & Mesh Nhúng (`embed-minimal` / `embed-ipc`):** Nhúng `EmbeddedGatewayBuilder` với `routes_explicit()`, gọi trực tiếp `execute()` / `decide()`, bật/tắt nóng `0`–`3` chế độ (`enable_local_ipc()` / `set_transport_modes()`), và tăng tốc khởi động bằng `SnapshotCache`.

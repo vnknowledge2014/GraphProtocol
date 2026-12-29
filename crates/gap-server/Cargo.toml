@@ -29,6 +29,8 @@ adapter-computer = ["dep:gap-ngc-computer"]
 adapter-lsp = ["dep:gap-ngc-lsp"]
 adapter-docs = ["dep:gap-ngc-docs"]
 adapter-media = ["dep:gap-ngc-media"]
+code-lang-extended = ["adapter-code", "gap-ngc-code/lang-extended"]
+code-wasm-grammars = ["adapter-code", "gap-ngc-code/wasm-grammars"]
 adapters-all = [
     "adapter-openapi",
     "adapter-grpc",
@@ -172,6 +174,10 @@ required-features = ["full"]
 
 [[test]]
 name = "m22_wiring"
+required-features = ["full"]
+
+[[test]]
+name = "m23_wiring"
 required-features = ["full"]
 
 [[test]]

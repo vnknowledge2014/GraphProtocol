@@ -1,0 +1,22 @@
+{
+  "schema_version": "gapbench-m23/v1",
+  "providers_tested": [
+    "comfyui",
+    "veo",
+    "kling",
+    "omnistudio"
+  ],
+  "providers_succeeded": 4,
+  "unauthorized_dispatches": 0,
+  "simulated_inline_base64_bytes": 5592536,
+  "artifact_ref_bytes": 296,
+  "artifact_byte_reduction_pct": 99.9947072312096,
+  "dispatch_latency": {
+    "samples": 4,
+    "p50_ms": 20.854622,
+    "p95_ms": 23.485487,
+    "p99_ms": 23.485487,
+    "max_ms": 23.485487
+  },
+  "passed": true
+}

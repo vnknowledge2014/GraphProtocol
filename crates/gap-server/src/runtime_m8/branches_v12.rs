@@ -45,7 +45,8 @@ use gap_ngc_cli::{
 use gap_ngc_code::{CodeGraphConnector, CodeIndexConfig, CodeIndexer};
 #[cfg(feature = "adapter-docs")]
 use gap_ngc_docs::{
-    DocsConnector, DocsIndexer, DocsIndexerConfig, LibreOfficeBridge, LibreOfficeConfig,
+    DEFAULT_UNO_TIMEOUT, DocsConnector, DocsIndexer, DocsIndexerConfig, LibreOfficeBridge,
+    LibreOfficeConfig, LiveLibreOfficeClient, LiveLibreOfficeConfig,
 };
 #[cfg(feature = "adapter-graphql")]
 use gap_ngc_graphql::{
@@ -60,7 +61,7 @@ use gap_ngc_grpc::{
 #[cfg(feature = "adapter-lsp")]
 use gap_ngc_lsp::LspConnector;
 #[cfg(feature = "adapter-media")]
-use gap_ngc_media::{MediaConnector, MediaConnectorConfig};
+use gap_ngc_media::{MediaConnector, MediaConnectorConfig, ProviderAuth, ProviderRuntimeConfig};
 #[cfg(feature = "adapter-ndc")]
 use gap_ngc_ndc::{NdcAuthConfig, NdcConfig, NdcConnector};
 #[cfg(feature = "adapter-olap")]
@@ -787,6 +788,9 @@ pub async fn build_default_code_branch(
     if !spec.external_grammar_plugins.is_empty() {
         idx_cfg = idx_cfg.with_external_grammar_plugins(spec.external_grammar_plugins.clone());
     }
+    if !spec.wasm_grammar_plugins.is_empty() {
+        idx_cfg = idx_cfg.with_wasm_grammar_plugins(spec.wasm_grammar_plugins.clone());
+    }
     let mut indexer = CodeIndexer::new(
         idx_cfg,
         Arc::clone(&store),
@@ -1507,9 +1511,41 @@ pub async fn build_default_docs_branch(
             format!("docs index failed: {}", e.message()),
         )
     })?;
-    let mut connector = DocsConnector::new(branch_id.as_str(), indexer).with_strict_tenant(true);
+    let approval_vk =
+        super::vault_and_branches::load_approval_verifying_key(server_file, branch_id, &redactor)?;
+    let mut connector = DocsConnector::new(branch_id.as_str(), indexer)
+        .with_strict_tenant(true)
+        .with_approval_verifying_key(approval_vk);
     if let Some(lo) = libreoffice {
         connector = connector.with_libreoffice(lo);
+    }
+    if let Some(ref uno) = spec.uno_bridge {
+        let secret = server_file.resolve_secret(
+            &uno.auth_secret,
+            &format!("branches.{branch_id}.docs.uno_bridge.auth_secret"),
+        )?;
+        let token = secret.expose_secret().to_owned();
+        redactor.register_secret(&gap_sec::vault::SecretString::from_slice(&token));
+        let uno_cfg = LiveLibreOfficeConfig {
+            endpoint: uno.endpoint.clone(),
+            auth_token: token,
+            allow_live_write: uno.allow_live_write && spec.allow_office_write,
+            allow_loopback_http: uno.allow_loopback_http,
+            timeout: uno
+                .timeout_ms
+                .map(Duration::from_millis)
+                .unwrap_or(DEFAULT_UNO_TIMEOUT),
+            redactor: Arc::clone(&redactor),
+            ..LiveLibreOfficeConfig::new(&uno.endpoint, "placeholder")
+        };
+        let uno_client = LiveLibreOfficeClient::new(uno_cfg).map_err(|e| {
+            init_err(
+                branch_id,
+                &redactor,
+                format!("UNO client init failed: {}", e.message()),
+            )
+        })?;
+        connector = connector.with_uno_client(Arc::new(uno_client));
     }
     wrap_connector_with_redactor(branch_id, connector, &redactor).await
 }
@@ -1548,6 +1584,87 @@ pub async fn build_default_media_branch(
     mcfg.trust_tier = trust_tier;
     mcfg.approval_verifying_key = Some(approval_vk);
     mcfg.redactor = Arc::clone(&redactor);
+    for (idx, prov) in spec.providers.iter().enumerate() {
+        let field_prefix = format!("branches.{branch_id}.media.providers[{idx}]");
+        let auth = match prov.auth.kind {
+            BranchAuthKind::None => ProviderAuth::None,
+            BranchAuthKind::Bearer => {
+                let sref = prov.auth.secret.as_ref().ok_or_else(|| {
+                    init_err(
+                        branch_id,
+                        &redactor,
+                        format!("missing {field_prefix}.auth.secret"),
+                    )
+                })?;
+                let sec =
+                    server_file.resolve_secret(sref, &format!("{field_prefix}.auth.secret"))?;
+                let val = sec.expose_secret().to_owned();
+                redactor.register_secret(&gap_sec::vault::SecretString::from_slice(&val));
+                ProviderAuth::Bearer(val)
+            }
+            BranchAuthKind::ApiKey => {
+                let sref = prov.auth.secret.as_ref().ok_or_else(|| {
+                    init_err(
+                        branch_id,
+                        &redactor,
+                        format!("missing {field_prefix}.auth.secret"),
+                    )
+                })?;
+                let hdr = prov.auth.name.as_ref().ok_or_else(|| {
+                    init_err(
+                        branch_id,
+                        &redactor,
+                        format!("missing {field_prefix}.auth.name"),
+                    )
+                })?;
+                let sec =
+                    server_file.resolve_secret(sref, &format!("{field_prefix}.auth.secret"))?;
+                let val = sec.expose_secret().to_owned();
+                redactor.register_secret(&gap_sec::vault::SecretString::from_slice(&val));
+                ProviderAuth::ApiKey {
+                    name: hdr.clone(),
+                    value: val,
+                }
+            }
+        };
+        let tls = if prov.tls_ca_secret.is_some()
+            || prov.tls_cert_secret.is_some()
+            || prov.tls_key_secret.is_some()
+        {
+            build_optional_tls_from_refs(
+                server_file,
+                &field_prefix,
+                prov.tls_ca_secret.as_ref(),
+                prov.tls_cert_secret.as_ref(),
+                prov.tls_key_secret.as_ref(),
+                branch_id,
+                &redactor,
+            )?
+        } else if prov.endpoint.len() >= 8 && prov.endpoint[..8].eq_ignore_ascii_case("https://") {
+            let pem = crate::enrich_wiring::resolve_system_ca_bundle_pem().ok_or_else(|| {
+                init_err(
+                    branch_id,
+                    &redactor,
+                    format!(
+                        "{field_prefix} https:// endpoint requires `tls_ca_secret` or a readable system CA bundle (SEC-075, MED-010)"
+                    ),
+                )
+            })?;
+            Some(
+                TlsClientConfig::from_pem(&pem, None, None)
+                    .map_err(|e| init_err(branch_id, &redactor, e.to_string()))?,
+            )
+        } else {
+            None
+        };
+        mcfg.providers.push(ProviderRuntimeConfig {
+            spec: prov.clone(),
+            auth,
+            tls,
+            redactor: Arc::clone(&redactor),
+            max_artifact_bytes: mcfg.max_artifact_bytes,
+        });
+    }
     let connector =
         MediaConnector::new(mcfg).map_err(|e| init_err(branch_id, &redactor, e.to_string()))?;
     wrap_connector_with_redactor(branch_id, connector, &redactor).await

@@ -10,6 +10,23 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-30
+
+### Added & Changed — GAP `v2.2.0` (`Milestone M23`, `WP-M23-01`..`WP-M23-08`, `ADR-065`..`ADR-067`)
+
+- **Live LibreOffice UNO `.oxt` Extension & Bridge Client (`WP-M23-02`, `ADR-065`, `DOC-013`..`016`):**
+  - Added Python UNO extension package (`extensions/gap-libreoffice-uno/`, 5/5 unit tests) enforcing loopback-only bind, token authentication, `read_only` default, host/ops validation, and immutable runtime config.
+  - Added loopback-HTTP / Unix-socket (`0600` symlink-rejected under `#[cfg(unix)]`) client (`adapters/gap-ngc-docs/src/uno.rs`, 3/3 integration tests) with `gap-approval-v2` verification, replay guard, and `<gap:untrusted>` spotlighting on document titles, sheet names, blocks, and upstream error details (`G-M23-1`: `p50 = 0.202 ms`, `p95 = 0.681 ms`, `3/3` approval/replay matrix, `spotlighting_ok = true`).
+- **AI Video/Film Provider Connectors (`WP-M23-03`, `ADR-066`, `MED-009`..`014`):**
+  - Added `ComfyUI`, `Veo`, `Kling`, and `OmniStudio` providers over `gap-net` L2 inside `adapters/gap-ngc-media/src/providers/` (13/13 media tests) with pre-dispatch `CostBudgetCap`, Ed25519 approval, resumable checkpoints, cancellation, magic-byte MIME validation, and tenant-scoped `ArtifactRef` envelopes (`G-M23-2`: `4/4` providers, `0` unauthorized dispatches, `99.99%` byte reduction `296 B` vs `5,592,536 B` inline base64, `p50 = 20.855 ms`).
+- **Expanded AST Grammars & Safe-Rust `wasmi` WASM Sandbox (`WP-M23-04`, `ADR-067`, `KGR-013`..`016`):**
+  - Added `Swift`, `Kotlin`, `SQL`, `Protobuf`, and `GraphQL` under `lang-extended` (bringing GAP to **`24` built-in languages**: `19` Tree-sitter crates / `20` language variants + `4` pure-Rust structured extractors).
+  - Added safe-Rust `wasmi` `gap_wasm_grammar_v1` loader (`adapters/gap-ngc-code/src/extract/wasm.rs`) with `symlink_metadata` + `dev`/`ino` TOCTOU guard, bounded 64-entry `(Engine, Module)` cache, fuel/memory/timeout/output caps, `sha256` pin, and `no_wasi` (`G-M23-3`: `5/5` expanded languages, cached `p50 = 0.031 ms`, cold `p95 = 0.434 ms`, `5/5` adversarial traps blocked).
+- **Wiring, Security Audit, Benchmarks, Launch Videos & Docs (`WP-M23-05`..`WP-M23-08`):**
+  - Wired `uno_bridge`, `approval_vk`, `media.providers`, and `wasm_grammar_plugins` in `gap-server` (`m23_wiring` 2/2), added `gap doctor` checks (`doctor_full` 4/4), and extended `.github/workflows/ci.yml` (`extensions/` tests + `gap-ngc-code --features lang-extended,wasm-grammars`).
+  - Independent security audit resolved `3/3` HIGH, `11/11` MEDIUM, and `L2`–`L8` (`0` CRITICAL, `0` unsafe, `0` egress violations, `L1` mitigated in `gap-server`).
+  - Regenerated [`bench/results/m23/`](bench/results/m23/README.md) (`all_m23_gates_pass = true`), [`docs/gates/M23.md`](docs/gates/M23.md), [`work/handoffs/M23.md`](work/handoffs/M23.md), [`docs/traceability.md`](docs/traceability.md) (`596` requirements, `297` `MUST`, `5,878` markers, `0` uncovered `MUST`s), `work/status.toml` (`198/198` `done`), `CITATION.cff`, `skills/gap-protocol/` (`web/skills/gap-protocol.zip`), `README(.vi).md`, `book/`, paper HTML/PDF, bilingual portal (`web/`), and human-fluent 1080p@30fps launch videos (`Kokoro-82M af_heart` EN + `VieNeu-TTS v3 Turbo Hải Đăng` VI).
+
 ## [2.1.1] - 2026-12-29
 
 ### Added & Changed — GAP `v2.1.1` (SOTA Cross-Platform Release & CI Adaptation)

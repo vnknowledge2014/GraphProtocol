@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<description xmlns="http://openoffice.org/extensions/description/2006"
+             xmlns:xlink="http://www.w3.org/1999/xlink"
+             xmlns:d="http://openoffice.org/extensions/description/2006">
+  <identifier value="org.graphprotocol.gap.libreoffice-uno"/>
+  <version value="2.2.0"/>
+  <display-name>
+    <name lang="en">GAP Live LibreOffice UNO Bridge</name>
+  </display-name>
+  <publisher>
+    <name xlink:href="https://github.com/vnknowledge2014/GraphProtocol" lang="en">Graph Agent Protocol</name>
+  </publisher>
+  <extension-description>
+    <src xlink:href="README.md" lang="en"/>
+  </extension-description>
+  <dependencies>
+    <OpenOffice.org-minimal-version value="4.1" d:name="LibreOffice / OpenOffice 4.1+"/>
+  </dependencies>
+</description>

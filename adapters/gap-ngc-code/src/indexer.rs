@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue, json};
 
 use crate::extract::plugin::{ExternalGrammarPluginRunner, PluginExtractedFileGraph};
+use crate::extract::wasm::WasmGrammarRunner;
 use crate::extract::{self, ExtractedFileGraph, ExtractedNode, ExtractedRef, slugify};
 use crate::model::{
     CodeNgcError, EDGE_CALLS, EDGE_CONTAINS, EDGE_DEFINES, EDGE_DEPENDS_ON, EDGE_DOCUMENTS,
@@ -96,6 +97,8 @@ pub struct CodeIndexConfig {
     pub enabled_languages: Vec<String>,
     /// Optional pinned Tier-3 external grammar plugins (`KGR-010`).
     pub external_grammar_plugins: Vec<ExternalGrammarPluginSpec>,
+    /// Optional pinned in-process pure-compute WASM grammar plugins (`KGR-014`..`KGR-016`).
+    pub wasm_grammar_plugins: Vec<gap_core::config::WasmGrammarPluginSpec>,
 }
 
 impl CodeIndexConfig {
@@ -111,6 +114,7 @@ impl CodeIndexConfig {
             retrieval_mode: RetrievalMode::Vectorless,
             enabled_languages: Vec::new(),
             external_grammar_plugins: Vec::new(),
+            wasm_grammar_plugins: Vec::new(),
         }
     }
 
@@ -158,6 +162,16 @@ impl CodeIndexConfig {
         self.external_grammar_plugins = plugins;
         self
     }
+
+    /// Configures pinned in-process pure-compute WASM grammar plugins (`KGR-014`..`KGR-016`).
+    #[must_use]
+    pub fn with_wasm_grammar_plugins(
+        mut self,
+        plugins: Vec<gap_core::config::WasmGrammarPluginSpec>,
+    ) -> Self {
+        self.wasm_grammar_plugins = plugins;
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,6 +205,7 @@ impl From<ExtractedFileGraph> for IndexedFileGraph {
 enum DiscoveredFileLang {
     Builtin(Language),
     Plugin(ExternalGrammarPluginSpec),
+    WasmPlugin(gap_core::config::WasmGrammarPluginSpec),
 }
 
 impl DiscoveredFileLang {
@@ -198,6 +213,7 @@ impl DiscoveredFileLang {
         match self {
             Self::Builtin(lang) => lang.as_str(),
             Self::Plugin(spec) => spec.language.as_str(),
+            Self::WasmPlugin(spec) => spec.language.as_str(),
         }
     }
 }
@@ -334,10 +350,14 @@ impl<S: ContextStore> CodeIndexer<S> {
         for plugin in &self.config.external_grammar_plugins {
             extract::plugin::validate_plugin_spec(plugin)?;
         }
+        for plugin in &self.config.wasm_grammar_plugins {
+            extract::wasm::validate_wasm_plugin_spec(plugin)?;
+        }
         let disk_files = collect_repo_files(
             &self.config.root_dir,
             &self.config.enabled_languages,
             &self.config.external_grammar_plugins,
+            &self.config.wasm_grammar_plugins,
         )?;
         let prior_entries = std::mem::take(&mut self.indexed_files);
         let mut stale_ids = BTreeSet::new();
@@ -361,6 +381,9 @@ impl<S: ContextStore> CodeIndexer<S> {
         for plugin in &self.config.external_grammar_plugins {
             extract::plugin::validate_plugin_spec(plugin)?;
         }
+        for plugin in &self.config.wasm_grammar_plugins {
+            extract::wasm::validate_wasm_plugin_spec(plugin)?;
+        }
         if !self.config.scip_paths.is_empty() {
             self.scip = ScipIndex::load_paths(&self.config.scip_paths)?;
         }
@@ -374,8 +397,10 @@ impl<S: ContextStore> CodeIndexer<S> {
             &canonical_root,
             &self.config.enabled_languages,
             &self.config.external_grammar_plugins,
+            &self.config.wasm_grammar_plugins,
         )?;
         let plugin_runner = ExternalGrammarPluginRunner::default();
+        let wasm_runner = WasmGrammarRunner::default();
         let mut report = IndexReport {
             files_scanned: disk_files.len(),
             ..IndexReport::default()
@@ -521,7 +546,9 @@ impl<S: ContextStore> CodeIndexer<S> {
                 }
                 DiscoveredFileLang::Plugin(plugin_spec) => {
                     let result = run_plugin_sync(&plugin_runner, plugin_spec, rel_path, &bytes)
-                        .and_then(|pg| indexed_graph_from_plugin(pg, plugin_spec, &bytes));
+                        .and_then(|pg| {
+                            indexed_graph_from_plugin(pg, &plugin_spec.language, &bytes)
+                        });
                     match result {
                         Ok(graph) => {
                             classify_symbol_delta(
@@ -538,6 +565,31 @@ impl<S: ContextStore> CodeIndexer<S> {
                             report.parse_failures.push(FileParseFailure {
                                 path: rel_path.clone(),
                                 language: Some(plugin_spec.language.clone()),
+                                reason: err.to_string(),
+                            });
+                        }
+                    }
+                }
+                DiscoveredFileLang::WasmPlugin(wasm_spec) => {
+                    let result = wasm_runner
+                        .extract(wasm_spec, rel_path, &bytes)
+                        .and_then(|pg| indexed_graph_from_plugin(pg, &wasm_spec.language, &bytes));
+                    match result {
+                        Ok(graph) => {
+                            classify_symbol_delta(
+                                rel_path,
+                                self.indexed_files.get(rel_path),
+                                &graph,
+                                &mut plan,
+                                &mut report,
+                            );
+                            plan.changed_files.insert(rel_path.clone(), (hash, graph));
+                            report.files_reindexed += 1;
+                        }
+                        Err(err) => {
+                            report.parse_failures.push(FileParseFailure {
+                                path: rel_path.clone(),
+                                language: Some(wasm_spec.language.clone()),
                                 reason: err.to_string(),
                             });
                         }
@@ -1965,7 +2017,7 @@ fn run_plugin_sync(
 
 fn indexed_graph_from_plugin(
     plugin_graph: PluginExtractedFileGraph,
-    spec: &ExternalGrammarPluginSpec,
+    fallback_language: &str,
     raw_bytes: &[u8],
 ) -> Result<IndexedFileGraph, CodeNgcError> {
     let src = std::str::from_utf8(raw_bytes)
@@ -2045,7 +2097,7 @@ fn indexed_graph_from_plugin(
     }
     let imports_hash = extract::compute_imports_hash(&refs);
     let language_slug = if plugin_graph.language.trim().is_empty() {
-        spec.language.clone()
+        fallback_language.to_owned()
     } else {
         plugin_graph.language
     };
@@ -2103,22 +2155,34 @@ fn plugin_matches_extension(plugin_language: &str, ext: &str) -> bool {
     }
 }
 
+fn find_matching_wasm_plugin<'a>(
+    path: &Path,
+    plugins: &'a [gap_core::config::WasmGrammarPluginSpec],
+) -> Option<&'a gap_core::config::WasmGrammarPluginSpec> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    plugins
+        .iter()
+        .find(|spec| plugin_matches_extension(&spec.language, &ext))
+}
+
 fn collect_repo_files(
     root_dir: &Path,
     enabled_languages: &[String],
     plugins: &[ExternalGrammarPluginSpec],
+    wasm_plugins: &[gap_core::config::WasmGrammarPluginSpec],
 ) -> Result<BTreeMap<String, (DiscoveredFileLang, PathBuf)>, CodeNgcError> {
     let canonical_root = fs::canonicalize(root_dir).map_err(|source| CodeNgcError::Io {
         path: root_dir.display().to_string(),
         source,
     })?;
-    collect_repo_files_in_canonical(&canonical_root, enabled_languages, plugins)
+    collect_repo_files_in_canonical(&canonical_root, enabled_languages, plugins, wasm_plugins)
 }
 
 fn collect_repo_files_in_canonical(
     canonical_root: &Path,
     enabled_languages: &[String],
     plugins: &[ExternalGrammarPluginSpec],
+    wasm_plugins: &[gap_core::config::WasmGrammarPluginSpec],
 ) -> Result<BTreeMap<String, (DiscoveredFileLang, PathBuf)>, CodeNgcError> {
     let allow_filter: Option<BTreeSet<Language>> = if enabled_languages.is_empty() {
         None
@@ -2138,6 +2202,7 @@ fn collect_repo_files_in_canonical(
         allow_filter.as_ref(),
         enabled_languages,
         plugins,
+        wasm_plugins,
         &mut out,
     )?;
     Ok(out)
@@ -2149,6 +2214,7 @@ fn walk_dir(
     allow_filter: Option<&BTreeSet<Language>>,
     enabled_languages: &[String],
     plugins: &[ExternalGrammarPluginSpec],
+    wasm_plugins: &[gap_core::config::WasmGrammarPluginSpec],
     out: &mut BTreeMap<String, (DiscoveredFileLang, PathBuf)>,
 ) -> Result<(), CodeNgcError> {
     let entries = fs::read_dir(current).map_err(|source| CodeNgcError::Io {
@@ -2188,6 +2254,7 @@ fn walk_dir(
                     allow_filter,
                     enabled_languages,
                     plugins,
+                    wasm_plugins,
                     out,
                 )?;
             }
@@ -2213,6 +2280,16 @@ fn walk_dir(
                             continue;
                         }
                         DiscoveredFileLang::Plugin(plugin.clone())
+                    } else if let Some(wasm_plugin) = find_matching_wasm_plugin(&path, wasm_plugins)
+                    {
+                        if !enabled_languages.is_empty()
+                            && !enabled_languages
+                                .iter()
+                                .any(|s| s.eq_ignore_ascii_case(&wasm_plugin.language))
+                        {
+                            continue;
+                        }
+                        DiscoveredFileLang::WasmPlugin(wasm_plugin.clone())
                     } else if let Some(lang) = maybe_uncompiled {
                         if allow_filter.is_none()
                             || allow_filter.is_some_and(|set| !set.contains(&lang))

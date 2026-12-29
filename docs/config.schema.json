@@ -1285,6 +1285,13 @@
           "items": {
             "type": "string"
           }
+        },
+        "wasm_grammar_plugins": {
+          "description": "Optional sha256-pinned pure-compute WASM grammar plugins (`KGR-014`..`KGR-016`, `ADR-067`).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WasmGrammarPluginSpec"
+          }
         }
       },
       "additionalProperties": false,
@@ -1478,7 +1485,7 @@
       ]
     },
     "DocsBranchSpec": {
-      "description": "`[branches.docs]`: universal vectorless docs, Obsidian, 2-tier PDF & Office branch (`DOC-001`..`DOC-012`).",
+      "description": "`[branches.docs]`: universal vectorless docs, Obsidian, 2-tier PDF & Office branch (`DOC-001`..`DOC-016`).",
       "type": "object",
       "properties": {
         "allow_office_write": {
@@ -1543,6 +1550,17 @@
         "root_dir": {
           "description": "Root directory relative to `gap.toml` (canonicalized strictly inside boundary).",
           "type": "string"
+        },
+        "uno_bridge": {
+          "description": "Optional live desktop LibreOffice UNO bridge (`.oxt`) connection (`DOC-013`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LibreOfficeUnoConfigSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -2705,6 +2723,44 @@
       },
       "additionalProperties": false
     },
+    "LibreOfficeUnoConfigSpec": {
+      "description": "Optional live desktop LibreOffice `.oxt` UNO bridge configuration (`DOC-013`..`DOC-015`, `ADR-065`).",
+      "type": "object",
+      "properties": {
+        "allow_live_write": {
+          "description": "Explicit opt-in for live mutating edits (also requires `allow_office_write = true`, default `false`).",
+          "type": "boolean",
+          "default": false
+        },
+        "allow_loopback_http": {
+          "description": "Explicit opt-in required when `endpoint` uses loopback `http://`.",
+          "type": "boolean",
+          "default": false
+        },
+        "auth_secret": {
+          "description": "Secret reference supplying the `X-GAP-UNO-Token` credential (`INV-15`).",
+          "$ref": "#/$defs/SecretRef"
+        },
+        "endpoint": {
+          "description": "Strictly `unix:///abs/path.sock` or loopback HTTP (`127.0.0.1`, `[::1]`, `localhost`).",
+          "type": "string"
+        },
+        "timeout_ms": {
+          "description": "Optional per-request timeout in milliseconds (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "endpoint",
+        "auth_secret"
+      ]
+    },
     "LimitsConfig": {
       "description": "`[limits]` query complexity, depth, size, and deadline caps (`spec/02-gap-ql.md` §8, `OPS-020`).",
       "type": "object",
@@ -3052,7 +3108,7 @@
       ]
     },
     "MediaBranchSpec": {
-      "description": "`[branches.media]`: `ArtifactRef`, resumable media jobs, and cost-capped timeline branch (`MED-001`..`MED-008`).",
+      "description": "`[branches.media]`: `ArtifactRef`, resumable media jobs, and cost-capped timeline branch (`MED-001`..`MED-014`).",
       "type": "object",
       "properties": {
         "ffmpeg_bin": {
@@ -3076,6 +3132,13 @@
           "default": 1000000,
           "minimum": 0
         },
+        "providers": {
+          "description": "Optional pluggable AI video/film generation providers (`MED-009`..`MED-014`).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MediaProviderSpec"
+          }
+        },
         "remotion_bin": {
           "description": "Optional absolute path to `remotion` renderer executable (`MED-007`).",
           "type": [
@@ -3098,6 +3161,141 @@
       "additionalProperties": false,
       "required": [
         "workspace_dir"
+      ]
+    },
+    "MediaProviderKind": {
+      "description": "Supported AI video/film generation provider wire protocols (`MED-009`, `ADR-066`).",
+      "oneOf": [
+        {
+          "description": "Self-hosted ComfyUI HTTP API (`/prompt`, `/history/{id}`, `/interrupt`, `/view`).",
+          "type": "string",
+          "const": "comfyui"
+        },
+        {
+          "description": "Google Veo long-running video generation API.",
+          "type": "string",
+          "const": "veo"
+        },
+        {
+          "description": "Kling text-to-video API.",
+          "type": "string",
+          "const": "kling"
+        },
+        {
+          "description": "OmniStudio render-job API.",
+          "type": "string",
+          "const": "omnistudio"
+        }
+      ]
+    },
+    "MediaProviderSpec": {
+      "description": "Configured generative video/film provider entry under `[branches.media].providers` (`MED-009`..`MED-014`).",
+      "type": "object",
+      "properties": {
+        "allow_loopback": {
+          "description": "Permit cleartext `http://` strictly on loopback addresses (`127.0.0.1`, `[::1]`, `localhost`).",
+          "type": "boolean",
+          "default": false
+        },
+        "auth": {
+          "description": "Outbound provider authentication (`SecretRef` only; caller bearer tokens are never forwarded).",
+          "$ref": "#/$defs/BranchAuthSpec",
+          "default": {
+            "kind": "none"
+          }
+        },
+        "cost_per_second_micros": {
+          "description": "Deterministic estimated cost per rendered second in micro-units (`MED-011`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "egress_allow": {
+          "description": "Explicit outbound egress allow-list (`SEC-075`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "endpoint": {
+          "description": "Base HTTP(S) URL without embedded credentials (`https://` required unless `allow_loopback = true` on loopback).",
+          "type": "string"
+        },
+        "id": {
+          "description": "Unique provider slug inside the media branch.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "Wire protocol implementation.",
+          "$ref": "#/$defs/MediaProviderKind"
+        },
+        "max_poll_attempts": {
+          "description": "Optional maximum poll attempts per job (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "poll_interval_ms": {
+          "description": "Optional polling interval in milliseconds (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "timeout_ms": {
+          "description": "Optional per-request HTTP timeout in milliseconds (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "tls_ca_secret": {
+          "description": "Optional TLS CA certificate secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_cert_secret": {
+          "description": "Optional mTLS client certificate secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_key_secret": {
+          "description": "Optional mTLS client private key secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "endpoint"
       ]
     },
     "MicroBatchConfig": {
@@ -5204,6 +5402,53 @@
           "type": "string",
           "const": "busy_spin"
         }
+      ]
+    },
+    "WasmGrammarPluginSpec": {
+      "description": "Pinned opt-in pure-compute WASM grammar plugin (`gap_wasm_grammar_v1`, `KGR-014`..`KGR-016`, `ADR-067`).",
+      "type": "object",
+      "properties": {
+        "language": {
+          "description": "Language slug handled by this WASM grammar module.",
+          "type": "string"
+        },
+        "max_fuel": {
+          "description": "Deterministic fuel cap (`1_000..=500_000_000`, default `50_000_000`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 50000000,
+          "minimum": 0
+        },
+        "max_memory_bytes": {
+          "description": "Linear memory cap in bytes (`65_536..=134_217_728`, default `16_777_216`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 16777216,
+          "minimum": 0
+        },
+        "module_path": {
+          "description": "Absolute canonical non-symlink path to the `.wasm` module (`<= 32 MiB`).",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Pinned 64-hex-character `sha256` digest verified before compilation.",
+          "type": "string"
+        },
+        "timeout_ms": {
+          "description": "Optional wall-clock execution timeout hint in milliseconds (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "language",
+        "module_path",
+        "sha256"
       ]
     }
   }

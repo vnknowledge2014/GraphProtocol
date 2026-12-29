@@ -116,6 +116,11 @@ pub const GRAMMAR_VERSIONS: &[(&str, &str)] = &[
     ("bash", "0.25.1-pinned"),
     ("html", "0.23.2-pinned"),
     ("css", "0.25.0-pinned"),
+    ("swift", "0.7.6-pinned"),
+    ("kotlin", "1.2.0-pinned"),
+    ("sql", "0.3.13-pinned"),
+    ("protobuf", "0.6.1-pinned"),
+    ("graphql", "0.3.0-pinned"),
     ("markdown", "0.3.2-pinned"),
     ("json", "1.0.157-pinned"),
     ("toml", "1.1.8-pinned"),
@@ -217,6 +222,16 @@ pub enum Language {
     Html,
     /// CSS (`.css`) — Tier 2 (`lang-extended`).
     Css,
+    /// Swift (`.swift`) — Tier 2 (`lang-extended`, `KGR-013`).
+    Swift,
+    /// Kotlin (`.kt`, `.kts`) — Tier 2 (`lang-extended`, `KGR-013`).
+    Kotlin,
+    /// SQL (`.sql`) — Tier 2 (`lang-extended`, `KGR-013`).
+    Sql,
+    /// Protobuf (`.proto`) — Tier 2 (`lang-extended`, `KGR-013`).
+    Protobuf,
+    /// GraphQL (`.graphql`, `.gql`) — Tier 2 (`lang-extended`, `KGR-013`).
+    Graphql,
     /// Markdown (`.md`, `.markdown`) — pure-Rust `pulldown-cmark`.
     Markdown,
     /// JSON (`.json`) — pure-Rust `serde_json`.
@@ -248,6 +263,11 @@ impl Language {
             "sh" | "bash" => Some(Self::Bash),
             "html" | "htm" => Some(Self::Html),
             "css" => Some(Self::Css),
+            "swift" => Some(Self::Swift),
+            "kt" | "kts" => Some(Self::Kotlin),
+            "sql" => Some(Self::Sql),
+            "proto" => Some(Self::Protobuf),
+            "graphql" | "gql" => Some(Self::Graphql),
             "md" | "markdown" => Some(Self::Markdown),
             "json" => Some(Self::Json),
             "toml" => Some(Self::Toml),
@@ -275,6 +295,11 @@ impl Language {
             "bash" | "sh" | "shell" => Some(Self::Bash),
             "html" | "htm" => Some(Self::Html),
             "css" => Some(Self::Css),
+            "swift" => Some(Self::Swift),
+            "kotlin" | "kt" | "kts" => Some(Self::Kotlin),
+            "sql" | "sequel" => Some(Self::Sql),
+            "protobuf" | "proto" => Some(Self::Protobuf),
+            "graphql" | "gql" => Some(Self::Graphql),
             "markdown" | "md" => Some(Self::Markdown),
             "json" => Some(Self::Json),
             "toml" => Some(Self::Toml),
@@ -302,6 +327,11 @@ impl Language {
             Self::Bash => "bash",
             Self::Html => "html",
             Self::Css => "css",
+            Self::Swift => "swift",
+            Self::Kotlin => "kotlin",
+            Self::Sql => "sql",
+            Self::Protobuf => "protobuf",
+            Self::Graphql => "graphql",
             Self::Markdown => "markdown",
             Self::Json => "json",
             Self::Toml => "toml",
@@ -314,7 +344,17 @@ impl Language {
     pub const fn is_extended_tier(self) -> bool {
         matches!(
             self,
-            Self::CSharp | Self::Ruby | Self::Php | Self::Bash | Self::Html | Self::Css
+            Self::CSharp
+                | Self::Ruby
+                | Self::Php
+                | Self::Bash
+                | Self::Html
+                | Self::Css
+                | Self::Swift
+                | Self::Kotlin
+                | Self::Sql
+                | Self::Protobuf
+                | Self::Graphql
         )
     }
 
@@ -332,9 +372,17 @@ impl Language {
             | Self::Java
             | Self::C
             | Self::Cpp => cfg!(feature = "lang-core"),
-            Self::CSharp | Self::Ruby | Self::Php | Self::Bash | Self::Html | Self::Css => {
-                cfg!(feature = "lang-extended")
-            }
+            Self::CSharp
+            | Self::Ruby
+            | Self::Php
+            | Self::Bash
+            | Self::Html
+            | Self::Css
+            | Self::Swift
+            | Self::Kotlin
+            | Self::Sql
+            | Self::Protobuf
+            | Self::Graphql => cfg!(feature = "lang-extended"),
         }
     }
 

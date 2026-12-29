@@ -534,6 +534,9 @@ pub struct CodeBranchSpec {
     /// Optional sha256-pinned external grammar plugin executables (`KGR-010`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub external_grammar_plugins: Vec<super::ExternalGrammarPluginSpec>,
+    /// Optional sha256-pinned pure-compute WASM grammar plugins (`KGR-014`..`KGR-016`, `ADR-067`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wasm_grammar_plugins: Vec<super::WasmGrammarPluginSpec>,
 }
 
 // ---------- NDC v0.2 ----------
@@ -1222,6 +1225,7 @@ pub(super) fn check_code(path: &str, spec: &CodeBranchSpec) -> Result<(), Config
         }
     }
     super::check_external_grammar_plugins(path, &spec.external_grammar_plugins)?;
+    super::check_wasm_grammar_plugins(path, &spec.wasm_grammar_plugins)?;
     check_opt_u64_min(&format!("{path}.debounce_ms"), spec.debounce_ms, 1)
 }
 

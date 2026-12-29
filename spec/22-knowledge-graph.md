@@ -45,6 +45,21 @@ Normative IDs `KGR-001`..`KGR-012`, `LSP-001`..`LSP-008`, `DOC-001`..`DOC-012`. 
 - **KGR-012 (No Unsafe & Bounded Memory Indexing — `ARC-003`).**
   - `gap-ngc-code` MUST enforce `#![forbid(unsafe_code)]`, bounded per-file size caps, bounded AST recursion depth, and bounded parallel worker fan-out to prevent pathological input DoS.
 
+- **KGR-013 (Expanded `lang-extended` Grammars — `ADR-067`).**
+  - Under feature `lang-extended`, `gap-ngc-code` MUST support Tree-sitter AST extraction for `Swift` (`tree-sitter-swift`), `Kotlin` (`tree-sitter-kotlin-ng`), `SQL` (`tree-sitter-sequel`), `Protobuf` (`tree-sitter-proto`), and `GraphQL` (`tree-sitter-graphql`), integrating cleanly with `BLAKE3` body/signature deltas and `HierarchicalTreeIndex`.
+  - When `lang-extended` is disabled, requests for those languages MUST return a structured disabled-feature error without panicking.
+
+- **KGR-014 (`gap_wasm_grammar_v1` Pure-Compute Zero-Import ABI — `ADR-067`, `SEC-061`).**
+  - Opt-in WASM grammar plugins configured in `CodeBranchSpec.wasm_grammar_plugins` MUST declare zero host or WASI imports and export strictly `memory`, `gap_alloc(i32) -> i32`, and `gap_extract(i32, i32) -> i64` returning UTF-8 JSON `PluginExtractedFileGraph`.
+  - Any module declaring imports or missing required exports MUST be rejected fail-closed before execution.
+
+- **KGR-015 (WASM `sha256` Pinning, Fuel & Memory Caps — `ADR-067`, `ARC-003`).**
+  - Every `WasmGrammarPluginSpec` MUST specify an absolute canonical non-symlink `module_path` (no `..`/metachars, bounded `<= 32 MiB`), a 64-hex `sha256` digest verified prior to `Module::new`, bounded `max_fuel` (`1_000..=500_000_000`), and bounded `max_memory_bytes` (`65_536..=134_217_728`) enforced via `wasmi::ResourceLimiter`.
+  - Fuel exhaustion, memory-cap breach, or oversized JSON output (`> MAX_PLUGIN_STDOUT_BYTES`) MUST trap cleanly without crashing the gateway, and derived `CALLS`/`REFERENCES` edges MUST remain labeled `HEURISTIC` (`KGR-005`).
+
+- **KGR-016 (Safe-Rust WASM Feature Gating — `ADR-067`, `ADR-002`).**
+  - The `wasm-grammars` feature MUST preserve `#![forbid(unsafe_code)]` across `gap-ngc-code` using SPDX allow-listed `wasmi`; when `wasm-grammars` is not enabled, invoking a configured WASM plugin MUST return clean `GAP_UNSUPPORTED_FEATURE`.
+
 ---
 
 ## 2. `gap-ngc-lsp` Lazy Sandboxed LSP Bridge (`LSP-001`..`LSP-008`)
@@ -114,3 +129,16 @@ Normative IDs `KGR-001`..`KGR-012`, `LSP-001`..`LSP-008`, `DOC-001`..`DOC-012`. 
 
 - **DOC-012 (Zero Unsafe & Strict License Compliance — `ADR-002`, `ARC-003`).**
   - `gap-ngc-docs` MUST enforce `#![forbid(unsafe_code)]`, forbid `unwrap/expect/panic/todo/unimplemented` in production code, and depend solely on SPDX allow-listed crates recorded in `docs/evidence/crate-versions.md`.
+
+- **DOC-013 (Live LibreOffice UNO Bridge Transport Confinement — `ADR-065`, `SEC-075`).**
+  - Optional `DocsBranchSpec.uno_bridge` (`LibreOfficeUnoConfigSpec`) MUST accept strictly `unix:///abs/path.sock` or loopback HTTP (`127.0.0.1`, `[::1]`, `localhost`) with explicit `allow_loopback_http = true`, rejecting non-loopback hosts, embedded userinfo, or redirects.
+  - Loopback HTTP transport MUST route exclusively through `gap_net::HttpClient`; Unix socket transport MUST be cleanly `#[cfg(unix)]`-gated with `GAP_UNSUPPORTED_FEATURE` on non-Unix platforms.
+
+- **DOC-014 (UNO Bridge Token Auth, Bounds & Spotlighting — `ADR-065`, `INV-15`, `SEC-083`).**
+  - Requests to the live UNO bridge MUST send `X-GAP-UNO-Token` resolved from `SecretRef` (verified server-side in constant time via `hmac.compare_digest`), enforce bounded timeouts and `4 MiB` response/request caps, scrub error text via `Arc<Redactor>`, and spotlight returned live document text (`<gap:untrusted>`).
+
+- **DOC-015 (Fail-Closed Live UNO Mutations — `ADR-065`, `INV-04`, `ADR-015`).**
+  - `office_live_status` and `office_live_read` MUST remain read-only queries; `office_live_apply` MUST execute strictly via `Connector::mutate`, fail closed unless `allow_office_write && uno_bridge.allow_live_write`, enforce `idempotency_key` replay caching, support `dryRun` previews, and require Ed25519 `ApprovalProof` (`gap-approval-v2` + replay guard) when configured.
+
+- **DOC-016 (Reproducible `.oxt` Extension Packaging — `ADR-065`).**
+  - `extensions/gap-libreoffice-uno/` MUST provide Writer, Calc, and Impress UNO handlers (`description.xml`, `META-INF/manifest.xml`, `Addons.xcu`, `python/gap_uno_bridge.py`) and a deterministic `.oxt` archive builder emitting fixed-mtime ZIP output and a SHA-256 digest.

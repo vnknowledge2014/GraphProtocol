@@ -162,26 +162,49 @@ fn require_tenant_id(tenant_id: &str) -> Result<(), MediaError> {
     Ok(())
 }
 
-/// Escapes case-insensitive `<gap:untrusted` and `</gap:untrusted` tags to prevent delimiter breakout (`SEC-083`).
+/// Strips zero-width / bidirectional override characters before spotlight escaping (`SEC-083`).
+fn strip_hidden_unicode(raw: &str) -> String {
+    raw.chars()
+        .filter(|&ch| {
+            !matches!(
+                ch,
+                '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+        })
+        .collect()
+}
+
+/// Escapes case-insensitive, whitespace-tolerant `<gap:untrusted` and `</gap:untrusted` tags
+/// after stripping hidden zero-width/bidi characters (`M4`, `SEC-083`).
 #[must_use]
 pub fn escape_spotlight_tags(raw: &str) -> String {
-    const OPEN_PREFIX: &[u8] = b"<gap:untrusted";
-    const CLOSE_PREFIX: &[u8] = b"</gap:untrusted";
+    const TAG_NAME: &[u8] = b"gap:untrusted";
 
-    let bytes = raw.as_bytes();
-    let mut out = String::with_capacity(raw.len());
+    let cleaned = strip_hidden_unicode(raw);
+    let bytes = cleaned.as_bytes();
+    let mut out = String::with_capacity(cleaned.len());
     let mut cursor = 0_usize;
     let mut last_flushed = 0_usize;
 
     while cursor < bytes.len() {
         if bytes[cursor] == b'<' {
-            let tail = &bytes[cursor..];
-            let matches_open = tail.len() >= OPEN_PREFIX.len()
-                && tail[..OPEN_PREFIX.len()].eq_ignore_ascii_case(OPEN_PREFIX);
-            let matches_close = tail.len() >= CLOSE_PREFIX.len()
-                && tail[..CLOSE_PREFIX.len()].eq_ignore_ascii_case(CLOSE_PREFIX);
-            if matches_open || matches_close {
-                out.push_str(&raw[last_flushed..cursor]);
+            let mut probe = cursor + 1;
+            while probe < bytes.len() && bytes[probe].is_ascii_whitespace() {
+                probe += 1;
+            }
+            if probe < bytes.len() && bytes[probe] == b'/' {
+                probe += 1;
+                while probe < bytes.len() && bytes[probe].is_ascii_whitespace() {
+                    probe += 1;
+                }
+            }
+            let tail = &bytes[probe..];
+            if tail.len() >= TAG_NAME.len() && tail[..TAG_NAME.len()].eq_ignore_ascii_case(TAG_NAME)
+            {
+                out.push_str(&cleaned[last_flushed..cursor]);
                 out.push_str("\\u003c");
                 cursor += 1;
                 last_flushed = cursor;
@@ -190,8 +213,8 @@ pub fn escape_spotlight_tags(raw: &str) -> String {
         }
         cursor += 1;
     }
-    if last_flushed < raw.len() {
-        out.push_str(&raw[last_flushed..]);
+    if last_flushed < cleaned.len() {
+        out.push_str(&cleaned[last_flushed..]);
     }
     out
 }

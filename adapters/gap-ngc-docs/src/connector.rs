@@ -38,6 +38,7 @@ use crate::security::{
     is_hard_excluded_path, matches_any_glob, read_file_bounded, resolve_abs_existing_confined,
     resolve_existing_confined, resolve_write_target_confined, spotlight_text,
 };
+use crate::uno::LiveLibreOfficeClient;
 
 const MAX_IN_FLIGHT: u32 = 32;
 const DEFAULT_TIMEOUT_MS: u32 = 30_000;
@@ -49,6 +50,7 @@ const MAX_IDEMPOTENCY_ENTRIES: usize = 1024;
 pub const DOCS_MUTATION_OPERATIONS: &[&str] = &[
     "office_write_workbook",
     "office_write_deck",
+    "office_live_apply",
     "vault_create_note",
     "vault_append_note",
     "vault_update_section",
@@ -102,6 +104,9 @@ pub const DOCS_OPERATIONS: &[&str] = &[
     "office_read_sheet",
     "office_convert",
     "office_recalculate",
+    "office_live_status",
+    "office_live_read",
+    "office_live_apply",
     "office_write_workbook",
     "office_write_deck",
     "vault_create_note",
@@ -232,11 +237,14 @@ type Query {
   office_read_sheet(path: String!, sheet: String, maxRows: Int, maxCols: Int): SpreadsheetWorkbook
   office_convert(path: String, artifactRef: JSON, targetFormat: String!): JSON!
   office_recalculate(path: String, artifactRef: JSON): JSON!
+  office_live_status: JSON!
+  office_live_read(docId: ID!, maxBlocks: Int = 256): JSON!
 }
 
 type Mutation {
   office_write_workbook(path: String!, spec: JSON!, dryRun: Boolean = false): OfficeWriteResult!
   office_write_deck(path: String!, spec: JSON!, dryRun: Boolean = false): OfficeWriteResult!
+  office_live_apply(docId: ID!, ops: [JSON!]!, dryRun: Boolean = false, approvalProof: JSON): JSON!
   vault_create_note(path: String!, content: String!, dryRun: Boolean = false): VaultMutationResult!
   vault_append_note(path: String!, content: String!, expectedBlake3: String, dryRun: Boolean = false): VaultMutationResult!
   vault_update_section(path: String!, heading: String!, content: String!, expectedBlake3: String, dryRun: Boolean = false): VaultMutationResult!
@@ -281,6 +289,9 @@ impl WritePermissionGuard for AllowFlagWriteGuard {
 pub struct DocsConnector<S: ContextStore> {
     indexer: Arc<DocsIndexer<S>>,
     libreoffice: Option<Arc<LibreOfficeBridge>>,
+    uno_client: Option<Arc<LiveLibreOfficeClient>>,
+    approval_verifying_key: Option<gap_sec::authn::crypto::Ed25519VerifyingKey>,
+    approval_replay: Mutex<HashMap<String, VecDeque<String>>>,
     write_guard: Arc<dyn WritePermissionGuard>,
     idempotency_cache: Mutex<IdempotencyCache>,
     description: ConnectorDescription,
@@ -301,6 +312,9 @@ impl<S: ContextStore> DocsConnector<S> {
         Self {
             indexer,
             libreoffice,
+            uno_client: None,
+            approval_verifying_key: None,
+            approval_replay: Mutex::new(HashMap::new()),
             write_guard: Arc::new(AllowFlagWriteGuard),
             idempotency_cache: Mutex::new(IdempotencyCache::new()),
             description,
@@ -312,6 +326,23 @@ impl<S: ContextStore> DocsConnector<S> {
     #[must_use]
     pub fn with_libreoffice(mut self, bridge: Arc<LibreOfficeBridge>) -> Self {
         self.libreoffice = Some(bridge);
+        self
+    }
+
+    /// Attaches a live desktop [`LiveLibreOfficeClient`] (`DOC-013`..`DOC-015`, `ADR-065`).
+    #[must_use]
+    pub fn with_uno_client(mut self, client: Arc<LiveLibreOfficeClient>) -> Self {
+        self.uno_client = Some(client);
+        self
+    }
+
+    /// Attaches an Ed25519 verifying key requiring `gap-approval-v2` proofs for `office_live_apply` (`DOC-015`).
+    #[must_use]
+    pub fn with_approval_verifying_key(
+        mut self,
+        key: gap_sec::authn::crypto::Ed25519VerifyingKey,
+    ) -> Self {
+        self.approval_verifying_key = Some(key);
         self
     }
 
@@ -454,6 +485,38 @@ impl<S: ContextStore + 'static> Connector for DocsConnector<S> {
                 m.insert("artifactRef".to_owned(), val);
                 vec![json_map_to_prost_struct(&m)]
             }
+            "office_live_status" => {
+                let uno = self.uno_client.clone().ok_or_else(|| {
+                    crate::security::unsupported_feature(
+                        "live LibreOffice UNO bridge is not configured (set [branches.docs.uno_bridge], DOC-013)",
+                    )
+                })?;
+                let val = uno.status().await?;
+                let m = val.as_object().cloned().unwrap_or_default();
+                vec![json_map_to_prost_struct(&m)]
+            }
+            "office_live_read" => {
+                let uno = self.uno_client.clone().ok_or_else(|| {
+                    crate::security::unsupported_feature(
+                        "live LibreOffice UNO bridge is not configured (set [branches.docs.uno_bridge], DOC-013)",
+                    )
+                })?;
+                let doc_id = required_str(&args, "docId")?;
+                let max_blocks = args
+                    .get("maxBlocks")
+                    .and_then(JsonValue::as_u64)
+                    .map_or(256_u32, |v| u32::try_from(v).unwrap_or(256));
+                let val = uno
+                    .read_document(
+                        doc_id,
+                        max_blocks,
+                        self.indexer.config().spotlight_enabled,
+                        self.indexer.config().trust_tier,
+                    )
+                    .await?;
+                let m = val.as_object().cloned().unwrap_or_default();
+                vec![json_map_to_prost_struct(&m)]
+            }
             op => {
                 let op_owned = op.to_owned();
                 let indexer = Arc::clone(&self.indexer);
@@ -579,29 +642,78 @@ impl<S: ContextStore + 'static> Connector for DocsConnector<S> {
             }
         }
 
-        let op_owned = request.operation.clone();
-        let indexer = Arc::clone(&self.indexer);
-        let write_guard = Arc::clone(&self.write_guard);
-        let trust_tier = indexer.config().trust_tier;
-        let result_struct = tokio::task::spawn_blocking(move || {
-            exec_mutate_op(
-                &op_owned,
-                &args,
-                dry_run,
-                indexer.as_ref(),
-                write_guard.as_ref(),
-                &tenant,
-                &caller,
-                trust_tier,
-            )
-        })
-        .await
-        .map_err(|err| {
-            NgcErrorInfo::new(
-                NgcErrorCode::Internal,
-                format!("docs mutation worker failed: {err}"),
-            )
-        })??;
+        let result_struct = if request.operation == "office_live_apply" {
+            let uno = self.uno_client.clone().ok_or_else(|| {
+                crate::security::unsupported_feature(
+                    "live LibreOffice UNO bridge is not configured (set [branches.docs.uno_bridge], DOC-013)",
+                )
+            })?;
+            if !self.indexer.config().allow_office_write || !uno.allow_live_write() {
+                return Err(forbidden(
+                    "office_live_apply requires both allow_office_write = true and uno_bridge.allow_live_write = true (DOC-015)",
+                ));
+            }
+            let doc_id = required_str(&args, "docId")?;
+            let ops = args
+                .get("ops")
+                .and_then(JsonValue::as_array)
+                .ok_or_else(|| {
+                    error_with_gap_code(
+                        NgcErrorCode::InvalidArgument,
+                        "GAP_VALIDATION_ERROR",
+                        "office_live_apply requires non-empty `ops` array",
+                    )
+                })?;
+            self.write_guard
+                .check_mutate(&tenant, &caller, "office_live_apply", doc_id)?;
+            if !dry_run && let Some(ref vk) = self.approval_verifying_key {
+                crate::uno::verify_uno_approval_v2(
+                    vk,
+                    request.approval.as_ref(),
+                    tenant.tenant().as_str(),
+                    &self.description.connector_id,
+                    "office_live_apply",
+                    &args_hash,
+                    &idem_key,
+                    &self.approval_replay,
+                )?;
+            }
+            let val = uno
+                .apply_ops(
+                    doc_id,
+                    ops,
+                    dry_run,
+                    self.indexer.config().spotlight_enabled,
+                    self.indexer.config().trust_tier,
+                )
+                .await?;
+            let m = val.as_object().cloned().unwrap_or_default();
+            json_map_to_prost_struct(&m)
+        } else {
+            let op_owned = request.operation.clone();
+            let indexer = Arc::clone(&self.indexer);
+            let write_guard = Arc::clone(&self.write_guard);
+            let trust_tier = indexer.config().trust_tier;
+            tokio::task::spawn_blocking(move || {
+                exec_mutate_op(
+                    &op_owned,
+                    &args,
+                    dry_run,
+                    indexer.as_ref(),
+                    write_guard.as_ref(),
+                    &tenant,
+                    &caller,
+                    trust_tier,
+                )
+            })
+            .await
+            .map_err(|err| {
+                NgcErrorInfo::new(
+                    NgcErrorCode::Internal,
+                    format!("docs mutation worker failed: {err}"),
+                )
+            })??
+        };
 
         let resp = MutateResponse {
             result: Some(result_struct.clone()),

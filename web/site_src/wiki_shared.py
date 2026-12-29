@@ -1,4 +1,4 @@
-"""Live repository parsers and shared bilingual Wiki renderers (64 ADRs, OPT-001..016, 49 errors, 18 protocols, 43 crates)."""
+"""Live repository parsers and shared bilingual Wiki renderers (67 ADRs, OPT-001..016, 49 errors, 18 protocols, 43 crates)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -126,7 +126,7 @@ def parse_adrs() -> list[AdrEntry]:
                 topic=_classify_adr_topic(num, title),
             )
         )
-    assert len(entries) == 64, f"Expected 64 ADRs in docs/01-DECISIONS.md, got {len(entries)}"
+    assert len(entries) == 67, f"Expected 67 ADRs in docs/01-DECISIONS.md, got {len(entries)}"
     return entries
 
 
@@ -525,8 +525,8 @@ CONCEPT_ENTRIES = [
         "cat_vi": "Công cụ Cho AI Agent",
         "title_en": "agentskills.io Developer Skill Bundle (gap-protocol.zip)",
         "title_vi": "Gói Skill Cho AI Coding Agent (gap-protocol.zip)",
-        "body_en": "A validated 9-file agentskills.io bundle teaching Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi exact GAP v2.1.1 starter configs (18 protocols, [a2a] dual-tier profiles, lsp/docs/media, [engine] AdaptiveEngineConfig, OPT-001..016), zero-unsafe 43/43 workspace notes, [router] System-1 v2 / TLS settings, LMAX runtime/cache profiles, Cedar templates, and Rust embed patterns—distinct from the slim 651-token runtime MCP catalog.",
-        "body_vi": "Bộ skill 9 tệp chuẩn agentskills.io giúp các trợ lý AI viết đúng cấu hình gap.toml v2.1.1 (18 giao thức, [a2a] 2 tầng, lsp/docs/media, [engine] AdaptiveEngineConfig, OPT-001..016), lưu ý 43/43 crate không unsafe, [router] System-1 v2 / TLS, chế độ truyền tải/LMAX/cache, chính sách Cedar và mã nhúng Rust—tách biệt rạch ròi với 5 tool MCP gọn nhẹ (651 tokens) lúc chạy thật.",
+        "body_en": "A validated 9-file agentskills.io bundle teaching Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi exact GAP v2.2.0 starter configs (18 protocols, [a2a] dual-tier profiles, lsp/docs/media, [engine] AdaptiveEngineConfig, OPT-001..016), zero-unsafe 43/43 workspace notes, [router] System-1 v2 / TLS settings, LMAX runtime/cache profiles, Cedar templates, and Rust embed patterns—distinct from the slim 651-token runtime MCP catalog.",
+        "body_vi": "Bộ skill 9 tệp chuẩn agentskills.io giúp các trợ lý AI viết đúng cấu hình gap.toml v2.2.0 (18 giao thức, [a2a] 2 tầng, lsp/docs/media, [engine] AdaptiveEngineConfig, OPT-001..016), lưu ý 43/43 crate không unsafe, [router] System-1 v2 / TLS, chế độ truyền tải/LMAX/cache, chính sách Cedar và mã nhúng Rust—tách biệt rạch ròi với 5 tool MCP gọn nhẹ (651 tokens) lúc chạy thật.",
         "specs": ["CMP-029", "SEC-114", "OPS-053", "OPT-016"],
         "backlinks": [
             ("agent-skill", "download-bundle", "Download AI Agent Skill", "Tải Gói Agent Skill (.zip)"),
@@ -585,7 +585,7 @@ def render_wiki_graph_svg(lang: str) -> str:
     """Render an interactive 6-hub Knowledge Graph SVG (`#wiki-graph-svg`) with strict 4px geometry."""
     if lang == "en":
         title = "GAP Interactive Knowledge Graph (Click any node to filter Wiki)"
-        desc = "Six linked architecture hubs: Execution Plane, Discovery Plane, Zero-Trust Security, 18 Protocols, Multi-Mode & Embed Mesh, and 64 ADRs / 49 Errors / 43 Crates."
+        desc = "Six linked architecture hubs: Execution Plane, Discovery Plane, Zero-Trust Security, 18 Protocols, Multi-Mode & Embed Mesh, and 67 ADRs / 49 Errors / 43 Crates."
         cap = "Interactive Knowledge Graph: click any domain node (or press Enter) to filter both Concepts and Architecture Decision Records below."
         nodes = [
             ("plane", 24, 20, "1. Execution Plane", "M21 Pool · LMAX · ArcSwap"),
@@ -593,20 +593,20 @@ def render_wiki_graph_svg(lang: str) -> str:
             ("security", 632, 20, "3. Zero-Trust & PQC", "AC Redact · Bloom · Cedar"),
             ("connectors", 24, 196, "4. 18 Protocols (16 NGC)", "LSP · Docs · Media · Surreal"),
             ("federation", 328, 196, "5. Multi-Mode & A2A", "Profiles · GAPB · Thread/Core"),
-            ("decisions", 632, 196, "6. 64 ADRs · 49 Errors", "43 Crates · OPT-001..016"),
+            ("decisions", 632, 196, "6. 67 ADRs · 49 Errors", "43 Crates · OPT-001..016"),
         ]
         reset_lbl = "Reset Filter (Show All)"
     else:
         title = "Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki)"
-        desc = "Sáu trụ cột kiến trúc liên kết: Mặt phẳng Thực thi, Mặt phẳng Khám phá, Bảo mật Zero-Trust, 18 Giao thức, Đa Chế độ & A2A, và 64 ADR / 49 Mã lỗi / 43 Crates."
-        cap = "Đồ thị Tri thức Tương tác: nhấn vào từng khối miền kiến trúc để lọc đồng thời Mục từ Khái niệm và Bảng 64 ADR bên dưới."
+        desc = "Sáu trụ cột kiến trúc liên kết: Mặt phẳng Thực thi, Mặt phẳng Khám phá, Bảo mật Zero-Trust, 18 Giao thức, Đa Chế độ & A2A, và 67 ADR / 49 Mã lỗi / 43 Crates."
+        cap = "Đồ thị Tri thức Tương tác: nhấn vào từng khối miền kiến trúc để lọc đồng thời Mục từ Khái niệm và Bảng 67 ADR bên dưới."
         nodes = [
             ("plane", 24, 20, "1. Thực thi (0-ML)", "M21 Pool · LMAX · ArcSwap"),
             ("discovery", 328, 20, "2. Khám phá (651 tok)", "AST Tree · WAND · S1 v2"),
             ("security", 632, 20, "3. Bảo mật & PQC", "AC Redact · Bloom · Cedar"),
             ("connectors", 24, 196, "4. 18 Giao thức (16 NGC)", "LSP · Docs · Media · Surreal"),
             ("federation", 328, 196, "5. Đa Chế độ & A2A", "Profiles · GAPB · Thread/Core"),
-            ("decisions", 632, 196, "6. 64 ADR · 49 Mã lỗi", "43 Crates · OPT-001..016"),
+            ("decisions", 632, 196, "6. 67 ADR · 49 Mã lỗi", "43 Crates · OPT-001..016"),
         ]
         reset_lbl = "Bỏ lọc (Hiện tất cả)"
 
@@ -654,7 +654,7 @@ def render_wiki_concept_explorer(lang: str) -> str:
     """Render searchable filter controls + A-Z concept cards with backlinks (`#wiki-concept-grid`)."""
     adrs = parse_adrs()
     if lang == "en":
-        lbl_search = "Filter concepts & 64 ADRs by keyword, spec ID, or crate"
+        lbl_search = "Filter concepts & 67 ADRs by keyword, spec ID, or crate"
         placeholder = "Filter e.g. ADR-060, LSP, Obsidian, ArtifactRef, OPT-008..."
         topics = [
             ("all", "All Domains"),
@@ -669,7 +669,7 @@ def render_wiki_concept_explorer(lang: str) -> str:
         links_lbl = "Explore linked pages:"
         title_key, cat_key, body_key, back_idx = "title_en", "cat_en", "body_en", 2
     else:
-        lbl_search = "Lọc mục từ khái niệm & 64 ADR theo từ khóa, mã đặc tả hoặc crate"
+        lbl_search = "Lọc mục từ khái niệm & 67 ADR theo từ khóa, mã đặc tả hoặc crate"
         placeholder = "Tìm nhanh ví dụ: ADR-060, LSP, Obsidian, ArtifactRef, OPT-008..."
         topics = [
             ("all", "Tất cả Miền"),
@@ -724,7 +724,7 @@ def render_wiki_concept_explorer(lang: str) -> str:
 
 
 def render_adr_ledger_table(lang: str) -> str:
-    """Render filterable `<table id="wiki-adr-table">` covering all 64 ADRs."""
+    """Render filterable `<table id="wiki-adr-table">` covering all 67 ADRs."""
     adrs = parse_adrs()
     if lang == "en":
         cap = "Complete Architecture Decision Records Ledger (ADR-001 to ADR-064)"

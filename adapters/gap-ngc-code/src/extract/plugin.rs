@@ -438,7 +438,7 @@ const fn hex_nibble(b: u8) -> Option<u8> {
     }
 }
 
-fn validate_plugin_output(graph: &PluginExtractedFileGraph) -> Result<(), CodeNgcError> {
+pub(crate) fn validate_plugin_output(graph: &PluginExtractedFileGraph) -> Result<(), CodeNgcError> {
     if graph.nodes.len() > MAX_PLUGIN_NODES {
         return Err(CodeNgcError::Plugin(format!(
             "plugin returned {} nodes (cap {MAX_PLUGIN_NODES})",
