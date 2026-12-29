@@ -15,10 +15,12 @@ use clap::{Args, ValueEnum};
 use gap_core::traits::GraphqlRequest;
 use serde_json::{Map as JsonMap, Value, json};
 
+#[cfg(unix)]
+use super::peer::classify_graphql_exit_code;
 use super::peer::{
     CliExecError, ExecTargetArgs, ExecutionOutcome, FramingMode, ResolvedTarget,
-    build_cli_redactor, classify_graphql_exit_code, execute_graphql_target_with_framing,
-    read_bounded_regular_file, redact_json_value, resolve_api_key, resolve_target,
+    build_cli_redactor, execute_graphql_target_with_framing, read_bounded_regular_file,
+    redact_json_value, resolve_api_key, resolve_target,
 };
 use super::{EXIT_CONFIG_ERROR, EXIT_OK, EXIT_RUNTIME_ERROR, emit_err, emit_json};
 
