@@ -289,7 +289,7 @@ jobs:
           cargo clippy --workspace --all-targets -- -D warnings
           cargo build --locked -p gap-cli --bin gap
           ./target/debug/gap --version
-          cargo nextest run -p gap-core -p gap-ql -p gap-plan -p gap-route -p gap-sec -p gap-cli
+          cargo nextest run --no-fail-fast -p gap-core -p gap-ql -p gap-plan -p gap-route -p gap-sec -p gap-cli
       - name: Verify Windows x64 workspace & smoke tests
         if: matrix.label == 'windows-x64'
         shell: bash
@@ -298,4 +298,4 @@ jobs:
           cargo build --locked -p gap-cli --bin gap
           ./target/debug/gap.exe --version
           cargo run --locked -p gap-conformance -- --class Core --offline conformance/gql
-          cargo nextest run -p gap-core -p gap-ql -p gap-plan -p gap-route
+          cargo nextest run --no-fail-fast -p gap-core -p gap-ql -p gap-plan -p gap-route
