@@ -39,7 +39,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Docs</span></span>
-          <span class="badge-ver">v2.1.1 (M22)</span>
+          <span class="badge-ver">v2.2.0 (M22)</span>
         </a>
       </div>
 
@@ -127,7 +127,7 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="drawer-wiki">Wiki &amp; Knowledge Base</p>
   <ul aria-labelledby="drawer-wiki">
-    <li><a class="nav-link" href="index.html">GAP Wiki — Concepts &amp; 64 ADRs</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Error Codes &amp; 43 Crates</a></li>
+    <li><a class="nav-link" href="index.html">GAP Wiki — Concepts &amp; 67 ADRs</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Error Codes &amp; 43 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
@@ -194,7 +194,7 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="side-wiki">Wiki &amp; Knowledge Base</p>
   <ul aria-labelledby="side-wiki">
-    <li><a class="nav-link" href="index.html">GAP Wiki — Concepts &amp; 64 ADRs</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Error Codes &amp; 43 Crates</a></li>
+    <li><a class="nav-link" href="index.html">GAP Wiki — Concepts &amp; 67 ADRs</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Error Codes &amp; 43 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
@@ -263,7 +263,7 @@
 </div>
 </section><section id="protocol-matrix" tabindex="-1" class="doc-section">
   <h2>2. 18 Unified Protocols across 16 NGC Adapters + MCP &amp; A2A</h2>
-  <p>Sixteen standalone Native Graph Connector crates (<code>adapters/gap-ngc-*</code>, including <code>lsp</code>, <code>docs</code>, and <code>media</code> in <code>v2.1.1</code>) plus <code>gap-mcp</code> and <code>gap-a2a</code> deliver all 18 runtime <code>BranchProtocol</code> variants declared in <code>gap-core</code>. See <a href="../connectors/overview.html">Connectors Overview</a> for configuration walkthroughs.</p><div tabindex="0" role="region" aria-labelledby="cap-3238f105" class="table-wrapper">
+  <p>Sixteen standalone Native Graph Connector crates (<code>adapters/gap-ngc-*</code>, including <code>lsp</code>, <code>docs</code>, and <code>media</code> in <code>v2.2.0</code>) plus <code>gap-mcp</code> and <code>gap-a2a</code> deliver all 18 runtime <code>BranchProtocol</code> variants declared in <code>gap-core</code>. See <a href="../connectors/overview.html">Connectors Overview</a> for configuration walkthroughs.</p><div tabindex="0" role="region" aria-labelledby="cap-3238f105" class="table-wrapper">
   <table class="data-table" style="--col-2: &quot;Config Kind&quot;; --col-3: &quot;Adapter Crate&quot;; --col-4: &quot;Default Trust&quot;; --col-5: &quot;Key Capabilities&quot;;">
     <caption id="cap-3238f105">18 Unified Backend Protocols across 16 NGC Adapters + MCP &amp; A2A</caption>
     <thead><tr><th scope="col">Protocol</th><th scope="col">Config Kind</th><th scope="col">Adapter Crate</th><th scope="col">Default Trust</th><th scope="col">Key Capabilities</th></tr></thead>
@@ -289,7 +289,7 @@
 </div>
 </section><section id="crate-matrix" tabindex="-1" class="doc-section">
   <h2>3. 43 Layered Workspace Crates (<code>ARC-001</code> &amp; <code>ARC-002</code>)</h2>
-  <p>Enforced on every PR by <code>python3 tools/check_layers.py</code> reading <code>tools/layers.toml</code>: crates may depend strictly on lower layers, and <code>no_ml</code> execution-plane crates never link ML or discovery weights transitively. Back to <a href="index.html">GAP Wiki Concepts &amp; 64 ADRs</a>.</p><div id="wiki-layer-chips" class="wiki-chip-row" role="group" aria-label="43 Workspace Rust Crates &amp; Dependency Layering (tools/layers.toml)">
+  <p>Enforced on every PR by <code>python3 tools/check_layers.py</code> reading <code>tools/layers.toml</code>: crates may depend strictly on lower layers, and <code>no_ml</code> execution-plane crates never link ML or discovery weights transitively. Back to <a href="index.html">GAP Wiki Concepts &amp; 67 ADRs</a>.</p><div id="wiki-layer-chips" class="wiki-chip-row" role="group" aria-label="43 Workspace Rust Crates &amp; Dependency Layering (tools/layers.toml)">
   <button type="button" class="chip wiki-layer-chip is-active" data-crate-filter="all" aria-pressed="true">All 43 Crates</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L0" aria-pressed="false">L0</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L1" aria-pressed="false">L1</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L2" aria-pressed="false">L2</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L3" aria-pressed="false">L3</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L4" aria-pressed="false">L4</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L5" aria-pressed="false">L5/L6</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="no_ml" aria-pressed="false">0-ML Execution</button>
 </div>
 <div tabindex="0" role="region" aria-labelledby="cap-crates-38" class="table-wrapper">
@@ -301,7 +301,7 @@
 </div>
 </section>
 
-        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="index.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">GAP Wiki — Concepts &amp; 64 ADRs</span></a><a class="pager-card pager-next" href="../reference/cli-and-ops.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">CLI, Runbooks &amp; 43 Crates</span></a></nav>
+        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="index.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">GAP Wiki — Concepts &amp; 67 ADRs</span></a><a class="pager-card pager-next" href="../reference/cli-and-ops.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">CLI, Runbooks &amp; 43 Crates</span></a></nav>
       </article>
 
       <footer class="doc-footer">

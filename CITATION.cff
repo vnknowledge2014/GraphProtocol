@@ -4,22 +4,25 @@ message: If you use Graph Agent Protocol (GAP) software, specifications, or benc
 title: 'Graph Agent Protocol (GAP): Unified Typed GraphQL-Profile Gateway, Progressive
   Disclosure, and Zero-Trust Governance for AI Agents'
 type: software
-version: 2.1.1
-date-released: '2026-12-29'
+version: 2.2.0
+date-released: '2026-12-30'
 license: Apache-2.0
 repository-code: https://github.com/vnknowledge2014/GraphProtocol
 url: https://github.com/vnknowledge2014/GraphProtocol
 abstract: >-
-  GAP v2.1.1 (Milestones M0–M22) is a typed GraphQL-profile protocol and Rust
+  GAP v2.2.0 (Milestones M0–M23) is a typed GraphQL-profile protocol and Rust
   reference gateway unifying 18 backend protocols (16 NGC adapter crates + MCP +
-  A2A: REST/OpenAPI, GraphQL, gRPC, SQL, CLI, Tree-sitter 0.27.1 Code AST, Vector,
-  Peer, NDC, OLAP, SurrealDB v3/v4, Browser/WebMCP, Desktop Computer Use,
-  lazy sandboxed LSP, universal vectorless Docs/Obsidian/PDF/Office, and
-  cost-capped Media ArtifactRef timelines, plus MCP and A2A v1.0 dual-tier
+  A2A: REST/OpenAPI, GraphQL, gRPC, SQL, CLI, Tree-sitter 0.27.1 Code AST with
+  24 built-in languages and safe-Rust wasmi WASM grammar sandbox, Vector, Peer,
+  NDC, OLAP, SurrealDB v3/v4, Browser/WebMCP, Desktop Computer Use, lazy
+  sandboxed LSP, universal vectorless Docs/Obsidian/PDF/Office with live
+  LibreOffice UNO .oxt bridge, and cost-capped Media ArtifactRef timelines with
+  ComfyUI/Veo/Kling/OmniStudio providers, plus MCP and A2A v1.0 dual-tier
   profiles) behind three-level progressive disclosure, batched DataLoader
   federation, wait-free immutable snapshots, deterministic Cedar authorization,
-  post-quantum TLS/receipts, the M21 Adaptive Hardware-Symbiotic Engine, and M22
-  vectorless knowledge/media pipelines across 43/43 #![forbid(unsafe_code)] crates.
+  post-quantum TLS/receipts, the M21 Adaptive Hardware-Symbiotic Engine, and
+  M22–M23 vectorless knowledge/media pipelines across 43/43
+  #![forbid(unsafe_code)] crates.
 keywords:
 - agent protocol
 - GraphQL
@@ -47,8 +50,9 @@ preferred-citation:
     email: office@infiniteagentlabs.com
     orcid: https://orcid.org/0009-0009-4741-5637
   notes: >-
-    Reference Release v2.1.1 (M0–M22; 18 unified protocols; 43/43
-    #![forbid(unsafe_code)] crates; 64 ADRs; 190/190 WPs; A2A Dual-Tier
-    Profiles, Tree-sitter 0.27.1 Vectorless AST/LSP/Docs, and cost-capped Media
-    ArtifactRef); preprint manuscript and GAP-Bench/RouteBench/M22 reproducible
-    artifacts in paper/ and bench/results/.
+    Reference Release v2.2.0 (M0–M23; 18 unified protocols; 43/43
+    #![forbid(unsafe_code)] crates; 24 built-in AST languages + wasmi grammar
+    sandbox; 67 ADRs; 198/198 WPs; live LibreOffice UNO .oxt bridge, AI
+    video/film provider connectors, and A2A/Docs/Media pipelines); preprint
+    manuscript and GAP-Bench/RouteBench/M22/M23 reproducible artifacts in paper/
+    and bench/results/.

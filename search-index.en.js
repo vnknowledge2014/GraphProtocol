@@ -43,18 +43,18 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Why Teams Adopt GAP GAP Documentation Hub 01 Fixed 651 Tokens 651 tokens flat vs 203,421 at 1,000 tools. 02 No N+1 Loops Join keys coalesce into batched backend calls. 03 Rug-Pull Defense Pinned hashes freeze drift; DNS checks block SSRF. 04 Code-Only Auth Deterministic Cedar rules replace prompt guessing. Three-Plane Engine Discovery, 0-ML execution, and signed snapshots. 15 Protocols REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A. Zero-Trust &amp; PQC Cedar, W3C receipts, E"
   },
   {
-    "title": "Latest Release: GAP v2.1.1 (M22 A2A Profiles, Vectorless AST/LSP/Docs & Media) — GAP Documentation Hub",
+    "title": "Latest Release: GAP v2.2.0 (M23 Live LibreOffice UNO, AI Video Providers & 24-Lang AST/WASM) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
-    "snippet": "GAP v2.1.1 ( M22 , 2026-12-28 , 18 protocols, 43/43 #![forbid(unsafe_code)] , 64 ADRs, 190/190 WPs): Adds A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 .",
-    "keywords": "Latest Release: GAP v2.1.1 (M22 A2A Profiles, Vectorless AST/LSP/Docs & Media) GAP Documentation Hub GAP v2.1.1 ( M22 , 2026-12-28 , 18 protocols, 43/43 #![forbid(unsafe_code)] , 64 ADRs, 190/190 WPs): Adds A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 .. 008 ), Tree-sitter 0.27.1 AST + BLAKE3 delta + Vectorless HierarchicalTreeIndex ( ADR-061 , KGR-001 .. 012 ), gap-ngc-lsp lazy sandboxed LSP bridge with gap-approval-v2 replay guard ( ADR-062 ), gap-ngc-docs Obsidian / 2-tier pure-Rust PDF &amp; Office adapt"
+    "snippet": "GAP v2.2.0 ( M23 , 2026-12-30 , 18 protocols, 43/43 #![forbid(unsafe_code)] , 67 ADRs, 198/198 WPs, 24 AST languages): Adds Live LibreOffice UNO .oxt Extension &amp; Bridge Client ( ADR-065 ",
+    "keywords": "Latest Release: GAP v2.2.0 (M23 Live LibreOffice UNO, AI Video Providers & 24-Lang AST/WASM) GAP Documentation Hub GAP v2.2.0 ( M23 , 2026-12-30 , 18 protocols, 43/43 #![forbid(unsafe_code)] , 67 ADRs, 198/198 WPs, 24 AST languages): Adds Live LibreOffice UNO .oxt Extension &amp; Bridge Client ( ADR-065 , DOC-013 .. 016 ), AI Video/Film Provider Connectors ( ComfyUI , Veo , Kling , OmniStudio over gap-net L2, ADR-066 , MED-009 .. 014 ), and Swift / Kotlin / SQL / Protobuf / GraphQL grammars + safe-Rust wasmi WASM grammar sandbox ( ADR-067 , KGR-013 .. 016 ). "
   },
   {
     "title": "Product Launch Overview Videos (1080p) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#launch-videos",
-    "snippet": "Watch the 1080p launch overview videos for GAP v2.1.1 (M22) — covering 18 unified protocols, 43/43 zero-unsafe Rust crates, Vectorless Tree-sitter AST/LSP/Docs, A2A Dual-Tier Profiles, and M",
-    "keywords": "Product Launch Overview Videos (1080p) GAP Documentation Hub Watch the 1080p launch overview videos for GAP v2.1.1 (M22) — covering 18 unified protocols, 43/43 zero-unsafe Rust crates, Vectorless Tree-sitter AST/LSP/Docs, A2A Dual-Tier Profiles, and Media ArtifactRef (see Releases &amp; Benchmarks for full tables): GAP v2.1.1 Product Launch Overview (English · 1080p) Your browser does not support MP4 playback ( download English MP4 ). 18 Protocols · Vectorless AST/LSP/Docs · A2A Profiles · Media ArtifactRe"
+    "snippet": "Watch the human-fluent 1080p launch overview videos for GAP v2.2.0 (M23) — narrated locally with Kokoro-82M af_heart (EN, 87s) and VieNeu-TTS v3 Turbo Hải Đăng (VI, 70s), covering 18 unified",
+    "keywords": "Product Launch Overview Videos (1080p) GAP Documentation Hub Watch the human-fluent 1080p launch overview videos for GAP v2.2.0 (M23) — narrated locally with Kokoro-82M af_heart (EN, 87s) and VieNeu-TTS v3 Turbo Hải Đăng (VI, 70s), covering 18 unified protocols, 43/43 zero-unsafe Rust crates, 24 AST languages + wasmi WASM sandbox, Obsidian + live LibreOffice UNO .oxt , and 4 AI video providers (see Releases &amp; Benchmarks for full tables): GAP v2.2.0 Product Launch Overview (English · 1080p) Your browser"
   },
   {
     "title": "What is GAP?",
@@ -120,11 +120,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "4. Two Brains, Zero Hot-Path ML (INV-17 Degradation) Interactive Visual Primers Optional neural helpers ( System-1 System-1 Decision Routing Fast, non-generative classifiers ( Query.gap.decide ) returning yes/no choices and confidence scores with zero generated prose tokens. outputTokens == 0 with automatic BM25 fallback ( INV-17 ). / embeddings) help discover capabilities, but are structurally separated from the zero-ML execution path Zero-ML Execution Path No neural network or LLM runs when fetching data or checking access"
   },
   {
-    "title": "5. Embedded Mesh, Local IPC (embed-ipc) & Dual-Mode A2A (v2.1.1) — Interactive Visual Primers",
+    "title": "5. Embedded Mesh, Local IPC (embed-ipc) & Dual-Mode A2A (v2.2.0) — Interactive Visual Primers",
     "section": "Start Here",
     "href": "getting-started/visual-primers.html#primer-mesh",
     "snippet": "Your Rust application can embed GAP inside the same process ( zero subprocess spawn In-Process &amp; IPC Embedded Mesh Embedding the GAP engine inside a host Rust app ( embed-minimal ) or ad",
-    "keywords": "5. Embedded Mesh, Local IPC (embed-ipc) & Dual-Mode A2A (v2.1.1) Interactive Visual Primers Your Rust application can embed GAP inside the same process ( zero subprocess spawn In-Process &amp; IPC Embedded Mesh Embedding the GAP engine inside a host Rust app ( embed-minimal ) or adding local unix:// / npipe:// / stdio:// IPC ( embed-ipc ) without compiling HTTP/3 or WAN adapters. EmbeddedGatewayBuilder + routes_explicit() + enable_local_ipc() ( ADR-047 , ADR-048 ). ), delegate natural prompts to A2A agents Agent2Agent (A2A v1.0) &amp; D"
+    "keywords": "5. Embedded Mesh, Local IPC (embed-ipc) & Dual-Mode A2A (v2.2.0) Interactive Visual Primers Your Rust application can embed GAP inside the same process ( zero subprocess spawn In-Process &amp; IPC Embedded Mesh Embedding the GAP engine inside a host Rust app ( embed-minimal ) or adding local unix:// / npipe:// / stdio:// IPC ( embed-ipc ) without compiling HTTP/3 or WAN adapters. EmbeddedGatewayBuilder + routes_explicit() + enable_local_ipc() ( ADR-047 , ADR-048 ). ), delegate natural prompts to A2A agents Agent2Agent (A2A v1.0) &amp; D"
   },
   {
     "title": "Tour of GAP (Interactive)",
@@ -621,7 +621,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "AI Agent Hosts & Routers",
     "href": "agents/agent-skill.html",
     "snippet": "Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi.",
-    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v2.1.1—covering 18 unified protocols (incl. lsp, docs/Obsidian/PDF/Office, media ArtifactRef), [a2a] dual-tier profiles, Tree-sitter 0.27 vectorless AST, M21 Adaptive Engine ([engine], OPT-001..016), 43/43 forbid(unsafe_code) crates, 64 ADRs, Computer Use, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, 0-3 hot-toggle transports, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
+    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v2.2.0—covering 18 unified protocols (incl. lsp, docs/Obsidian/PDF/Office, media ArtifactRef), [a2a] dual-tier profiles, Tree-sitter 0.27 vectorless AST, M21 Adaptive Engine ([engine], OPT-001..016), 43/43 forbid(unsafe_code) crates, 64 ADRs, Computer Use, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, 0-3 hot-toggle transports, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
   },
   {
     "title": "1. Download the Validated AI Agent Skill (.zip & Raw Files) — AI Agent Skill (Download)",
@@ -722,32 +722,32 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "6-Question Architecture & Security Quiz Interactive Lab & Calculator Current score: 0 / 6"
   },
   {
-    "title": "GAP Wiki — Concepts & 64 ADRs",
+    "title": "GAP Wiki — Concepts & 67 ADRs",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/index.html",
     "snippet": "Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 64 Architecture Decision Records (ADR-001..064) plus OPT-001..016.",
-    "keywords": "GAP Wiki — Concepts & 64 ADRs Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 64 Architecture Decision Records (ADR-001..064) plus OPT-001..016. Interactive encyclopedia of Graph Agent Protocol: explore the 6 architecture domains visually, search A-Z concepts with direct backlinks (incl. OPT-001..016 adaptive-engine components and M22 ADR-060..064), and audit all 64 Architecture Decision Records (ADR-001 through ADR-064)."
+    "keywords": "GAP Wiki — Concepts & 67 ADRs Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 64 Architecture Decision Records (ADR-001..064) plus OPT-001..016. Interactive encyclopedia of Graph Agent Protocol: explore the 6 architecture domains visually, search A-Z concepts with direct backlinks (incl. OPT-001..016 adaptive-engine components and M22 ADR-060..064), and audit all 64 Architecture Decision Records (ADR-001 through ADR-064)."
   },
   {
-    "title": "1. Interactive Architecture Knowledge Graph — GAP Wiki — Concepts & 64 ADRs",
+    "title": "1. Interactive Architecture Knowledge Graph — GAP Wiki — Concepts & 67 ADRs",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/index.html#knowledge-graph",
     "snippet": "Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 64-ADR ledger to that architectural pillar: GAP Interactive Knowledge Graph (Click any nod",
-    "keywords": "1. Interactive Architecture Knowledge Graph GAP Wiki — Concepts & 64 ADRs Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 64-ADR ledger to that architectural pillar: GAP Interactive Knowledge Graph (Click any node to filter Wiki) Six linked architecture hubs: Execution Plane, Discovery Plane, Zero-Trust Security, 18 Protocols, Multi-Mode &amp; Embed Mesh, and 64 ADRs / 49 Errors / 43 Crates. 1. Execution Plane M21 Pool · LMAX · ArcSwap 2. Discovery (651 tok) AST Tree "
+    "keywords": "1. Interactive Architecture Knowledge Graph GAP Wiki — Concepts & 67 ADRs Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 64-ADR ledger to that architectural pillar: GAP Interactive Knowledge Graph (Click any node to filter Wiki) Six linked architecture hubs: Execution Plane, Discovery Plane, Zero-Trust Security, 18 Protocols, Multi-Mode &amp; Embed Mesh, and 67 ADRs / 49 Errors / 43 Crates. 1. Execution Plane M21 Pool · LMAX · ArcSwap 2. Discovery (651 tok) AST Tree "
   },
   {
-    "title": "2. A-Z Concept Explorer & Backlinks — GAP Wiki — Concepts & 64 ADRs",
+    "title": "2. A-Z Concept Explorer & Backlinks — GAP Wiki — Concepts & 67 ADRs",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/index.html#concepts-az",
     "snippet": "Every concept summarizes the normative rule from spec/ and links directly to the canonical tutorial or reference section. Need error codes or workspace crates? Open Wiki: 49 Error Codes &amp",
-    "keywords": "2. A-Z Concept Explorer & Backlinks GAP Wiki — Concepts & 64 ADRs Every concept summarizes the normative rule from spec/ and links directly to the canonical tutorial or reference section. Need error codes or workspace crates? Open Wiki: 49 Error Codes &amp; 43 Crates . Filter concepts &amp; 64 ADRs by keyword, spec ID, or crate Showing 17 concepts &amp; 64 ADRs All Domains Execution &amp; Caches Discovery &amp; S1 Security &amp; PQC 18 Protocols Multi-Mode &amp; Skill Errors &amp; Contracts Architecture Plane A"
+    "keywords": "2. A-Z Concept Explorer & Backlinks GAP Wiki — Concepts & 67 ADRs Every concept summarizes the normative rule from spec/ and links directly to the canonical tutorial or reference section. Need error codes or workspace crates? Open Wiki: 49 Error Codes &amp; 43 Crates . Filter concepts &amp; 67 ADRs by keyword, spec ID, or crate Showing 17 concepts &amp; 67 ADRs All Domains Execution &amp; Caches Discovery &amp; S1 Security &amp; PQC 18 Protocols Multi-Mode &amp; Skill Errors &amp; Contracts Architecture Plane A"
   },
   {
-    "title": "3. Complete Ledger: All 64 ADRs (ADR-001..ADR-064) — GAP Wiki — Concepts & 64 ADRs",
+    "title": "3. Complete Ledger: All 67 ADRs (ADR-001..ADR-067) — GAP Wiki — Concepts & 67 ADRs",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/index.html#adr-ledger",
     "snippet": "Parsed live from docs/01-DECISIONS.md during static site generation—zero manual summaries that can drift from repository truth: Complete Architecture Decision Records Ledger (ADR-001 to ADR-",
-    "keywords": "3. Complete Ledger: All 64 ADRs (ADR-001..ADR-064) GAP Wiki — Concepts & 64 ADRs Parsed live from docs/01-DECISIONS.md during static site generation—zero manual summaries that can drift from repository truth: Complete Architecture Decision Records Ledger (ADR-001 to ADR-064) ADR Title Status Key Architecture Decision ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL SDL (plus GAP directives). "
+    "keywords": "3. Complete Ledger: All 67 ADRs (ADR-001..ADR-067) GAP Wiki — Concepts & 67 ADRs Parsed live from docs/01-DECISIONS.md during static site generation—zero manual summaries that can drift from repository truth: Complete Architecture Decision Records Ledger (ADR-001 to ADR-064) ADR Title Status Key Architecture Decision ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL SDL (plus GAP directives). "
   },
   {
     "title": "Wiki — 49 Error Codes & 43 Crates",
@@ -767,15 +767,15 @@ window.GAP_SEARCH_INDEX = [
     "title": "2. 18 Unified Protocols across 16 NGC Adapters + MCP & A2A — Wiki — 49 Error Codes & 43 Crates",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/errors-and-crates.html#protocol-matrix",
-    "snippet": "Sixteen standalone Native Graph Connector crates ( adapters/gap-ngc-* , including lsp , docs , and media in v2.1.1 ) plus gap-mcp and gap-a2a deliver all 18 runtime BranchProtocol variants d",
-    "keywords": "2. 18 Unified Protocols across 16 NGC Adapters + MCP & A2A Wiki — 49 Error Codes & 43 Crates Sixteen standalone Native Graph Connector crates ( adapters/gap-ngc-* , including lsp , docs , and media in v2.1.1 ) plus gap-mcp and gap-a2a deliver all 18 runtime BranchProtocol variants declared in gap-core . See Connectors Overview for configuration walkthroughs. 18 Unified Backend Protocols across 16 NGC Adapters + MCP &amp; A2A Protocol Config Kind Adapter Crate Default Trust Key Capabilities OpenAPI 3.x REST openapi gap-ngc-openapi T0 / T1"
+    "snippet": "Sixteen standalone Native Graph Connector crates ( adapters/gap-ngc-* , including lsp , docs , and media in v2.2.0 ) plus gap-mcp and gap-a2a deliver all 18 runtime BranchProtocol variants d",
+    "keywords": "2. 18 Unified Protocols across 16 NGC Adapters + MCP & A2A Wiki — 49 Error Codes & 43 Crates Sixteen standalone Native Graph Connector crates ( adapters/gap-ngc-* , including lsp , docs , and media in v2.2.0 ) plus gap-mcp and gap-a2a deliver all 18 runtime BranchProtocol variants declared in gap-core . See Connectors Overview for configuration walkthroughs. 18 Unified Backend Protocols across 16 NGC Adapters + MCP &amp; A2A Protocol Config Kind Adapter Crate Default Trust Key Capabilities OpenAPI 3.x REST openapi gap-ngc-openapi T0 / T1"
   },
   {
     "title": "3. 43 Layered Workspace Crates (ARC-001 & ARC-002) — Wiki — 49 Error Codes & 43 Crates",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/errors-and-crates.html#crate-matrix",
     "snippet": "Enforced on every PR by python3 tools/check_layers.py reading tools/layers.toml : crates may depend strictly on lower layers, and no_ml execution-plane crates never link ML or discovery weig",
-    "keywords": "3. 43 Layered Workspace Crates (ARC-001 & ARC-002) Wiki — 49 Error Codes & 43 Crates Enforced on every PR by python3 tools/check_layers.py reading tools/layers.toml : crates may depend strictly on lower layers, and no_ml execution-plane crates never link ML or discovery weights transitively. Back to GAP Wiki Concepts &amp; 64 ADRs . All 43 Crates L0 L1 L2 L3 L4 L5/L6 0-ML Execution 43 Workspace Rust Crates &amp; Dependency Layering (tools/layers.toml) Crate Layer ARC-002 Path Role gap-core L0 infra / facade crates/gap-core Shared"
+    "keywords": "3. 43 Layered Workspace Crates (ARC-001 & ARC-002) Wiki — 49 Error Codes & 43 Crates Enforced on every PR by python3 tools/check_layers.py reading tools/layers.toml : crates may depend strictly on lower layers, and no_ml execution-plane crates never link ML or discovery weights transitively. Back to GAP Wiki Concepts &amp; 67 ADRs . All 43 Crates L0 L1 L2 L3 L4 L5/L6 0-ML Execution 43 Workspace Rust Crates &amp; Dependency Layering (tools/layers.toml) Crate Layer ARC-002 Path Role gap-core L0 infra / facade crates/gap-core Shared"
   },
   {
     "title": "CLI, Runbooks & 43 Crates",
@@ -802,15 +802,15 @@ window.GAP_SEARCH_INDEX = [
     "title": "Releases (M8–M22) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html",
-    "snippet": "Complete release history from GAP v1.1 (M8) through v2.1.1 (M22 Vectorless Knowledge & Media), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 benchmark tables, and verification gate artifacts.",
-    "keywords": "Releases (M8–M22) & Benchmarks Complete release history from GAP v1.1 (M8) through v2.1.1 (M22 Vectorless Knowledge & Media), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M22 (v1.1 through v2.1.1) and verified local release benchmark tables from bench/results/."
+    "snippet": "Complete release history from GAP v1.1 (M8) through v2.2.0 (M22 Vectorless Knowledge & Media), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 benchmark tables, and verification gate artifacts.",
+    "keywords": "Releases (M8–M22) & Benchmarks Complete release history from GAP v1.1 (M8) through v2.2.0 (M22 Vectorless Knowledge & Media), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M22 (v1.1 through v2.2.0) and verified local release benchmark tables from bench/results/."
   },
   {
-    "title": "1. Release Changelog: GAP v1.1 (M8) to v2.1.1 (M22) — Releases (M8–M22) & Benchmarks",
+    "title": "1. Release Changelog: GAP v1.1 (M8) to v2.2.0 (M22) — Releases (M8–M22) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m8-m15-history",
-    "snippet": "GAP v2.1.1 (Milestone M22 · 2026-12-29 · 43/43 zero- unsafe · 18 protocols · 64 ADRs · 190/190 WPs): Added A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 ",
-    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v2.1.1 (M22) Releases (M8–M22) & Benchmarks GAP v2.1.1 (Milestone M22 · 2026-12-29 · 43/43 zero- unsafe · 18 protocols · 64 ADRs · 190/190 WPs): Added A2A Dual-Tier Profiles &amp; opt-in T0/T1 Fleet Introspection ( ADR-060 , PROF-001 .. 008 ), Tree-sitter 0.27.1 AST + BLAKE3 delta + Vectorless HierarchicalTreeIndex ( ADR-061 , KGR-001 .. 012 , try_patch_same_topology ), gap-ngc-lsp lazy sandboxed LSP bridge with gap-approval-v2 replay guard ( ADR-062 ), gap-ngc-docs universal vectorless do"
+    "snippet": "GAP v2.2.0 (Milestone M23 · 2026-12-30 · 43/43 zero- unsafe · 18 protocols · 67 ADRs · 198/198 WPs · 24 AST languages): Added Live LibreOffice UNO .oxt extension &amp; bridge client ( ADR-06",
+    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v2.2.0 (M22) Releases (M8–M22) & Benchmarks GAP v2.2.0 (Milestone M23 · 2026-12-30 · 43/43 zero- unsafe · 18 protocols · 67 ADRs · 198/198 WPs · 24 AST languages): Added Live LibreOffice UNO .oxt extension &amp; bridge client ( ADR-065 , DOC-013 .. 016 ), AI video/film provider connectors ( ComfyUI , Veo , Kling , OmniStudio over gap-net L2, ADR-066 , MED-009 .. 014 ), and Swift / Kotlin / SQL / Protobuf / GraphQL grammars + safe-Rust wasmi WASM grammar sandbox ( ADR-067 , KGR-013 .. 016 )"
   },
   {
     "title": "2. GAP v2.1.1 (M22) Release Benchmarks (bench/results/m22/) — Releases (M8–M22) & Benchmarks",

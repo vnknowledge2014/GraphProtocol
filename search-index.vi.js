@@ -12,7 +12,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Bắt đầu",
     "href": "vi/index.html#get-started-paths",
     "snippet": "Trực quan · 5 Phút 5 Hình động Khám phá Xem mô phỏng 651 token, gom lô N+1, 4 chốt an toàn, 0-ML và mesh nhúng. Thực hành · 15 Phút Tour of GAP Sandbox Chạy và sửa truy vấn ShopOps trực tiếp",
-    "keywords": "Lộ trình Bắt đầu Trang chủ Tài liệu GAP Trực quan · 5 Phút 5 Hình động Khám phá Xem mô phỏng 651 token, gom lô N+1, 4 chốt an toàn, 0-ML và mesh nhúng. Thực hành · 15 Phút Tour of GAP Sandbox Chạy và sửa truy vấn ShopOps trực tiếp trên trình duyệt kèm JSON &amp; Packet Trace. Nền tảng &amp; Học viện Nhập môn &amp; 16 Bài Học viện Bộ dựng Query 1:1 trực quan cùng 4 khóa thực hành ShopOps từ cơ bản tới zero-trust. v2.1.1 · Dev &amp; Ops CLI Hub, Embed SDK &amp; Đa Chế độ Triển khai embed"
+    "keywords": "Lộ trình Bắt đầu Trang chủ Tài liệu GAP Trực quan · 5 Phút 5 Hình động Khám phá Xem mô phỏng 651 token, gom lô N+1, 4 chốt an toàn, 0-ML và mesh nhúng. Thực hành · 15 Phút Tour of GAP Sandbox Chạy và sửa truy vấn ShopOps trực tiếp trên trình duyệt kèm JSON &amp; Packet Trace. Nền tảng &amp; Học viện Nhập môn &amp; 16 Bài Học viện Bộ dựng Query 1:1 trực quan cùng 4 khóa thực hành ShopOps từ cơ bản tới zero-trust. v2.2.0 · Dev &amp; Ops CLI Hub, Embed SDK &amp; Đa Chế độ Triển khai embed"
   },
   {
     "title": "Bộ tính Token Tương tác (N = 10..1.000) — Trang chủ Tài liệu GAP",
@@ -43,18 +43,18 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Vì sao Chọn GAP Trang chủ Tài liệu GAP 01 Cố định 651 Tokens 651 tokens so với 203.421 ở N=1.000. 02 Hết Vòng lặp N+1 Tự gom truy vấn liên nhánh thành 1 lượt. 03 Chặn Rug-Pull &amp; SSRF Ghim hash khóa tool; lọc IP nội bộ. 04 Phân quyền Bằng Mã Luật Cedar tất định thay thế đoán quyền AI. 3 Mặt phẳng Khám phá, đường chạy 0-ML và snapshot. 15 Giao thức REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A. Zero-Trust &amp; PQC Cedar, W3C receipt, EgressGuard, PQC TLS 1.3. Phát hành"
   },
   {
-    "title": "Bản Mới: GAP v2.1.1 (M22 Hồ sơ A2A, AST/LSP/Docs Vectorless & Media) — Trang chủ Tài liệu GAP",
+    "title": "Bản Mới: GAP v2.2.0 (M23 LibreOffice UNO, Video AI & 24 Ngôn ngữ AST/WASM) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#gap-v11-m8",
-    "snippet": "GAP v2.1.1 ( M22 , 2026-12-28 , 18 giao thức, 43/43 #![forbid(unsafe_code)] , 64 ADR, 190/190 WP): Bổ sung hồ sơ A2A hai tầng &amp; Fleet Introspection T0/T1 ( ADR-060 , PROF-001 .. 008 ), T",
-    "keywords": "Bản Mới: GAP v2.1.1 (M22 Hồ sơ A2A, AST/LSP/Docs Vectorless & Media) Trang chủ Tài liệu GAP GAP v2.1.1 ( M22 , 2026-12-28 , 18 giao thức, 43/43 #![forbid(unsafe_code)] , 64 ADR, 190/190 WP): Bổ sung hồ sơ A2A hai tầng &amp; Fleet Introspection T0/T1 ( ADR-060 , PROF-001 .. 008 ), Tree-sitter 0.27.1 AST + delta BLAKE3 + HierarchicalTreeIndex vectorless ( ADR-061 , KGR-001 .. 012 ), gap-ngc-lsp cầu nối LSP lười kèm gap-approval-v2 ( ADR-062 ), gap-ngc-docs Obsidian / PDF &amp; Office 2 tầng ( ADR-063 ), và ArtifactRef + gap-ngc-media giới"
+    "snippet": "GAP v2.2.0 ( M23 , 2026-12-30 , 18 giao thức, 43/43 #![forbid(unsafe_code)] , 67 ADR, 198/198 WP, 24 ngôn ngữ AST): Bổ sung tiện ích .oxt &amp; cầu nối LibreOffice UNO trực tiếp ( ADR-065 , ",
+    "keywords": "Bản Mới: GAP v2.2.0 (M23 LibreOffice UNO, Video AI & 24 Ngôn ngữ AST/WASM) Trang chủ Tài liệu GAP GAP v2.2.0 ( M23 , 2026-12-30 , 18 giao thức, 43/43 #![forbid(unsafe_code)] , 67 ADR, 198/198 WP, 24 ngôn ngữ AST): Bổ sung tiện ích .oxt &amp; cầu nối LibreOffice UNO trực tiếp ( ADR-065 , DOC-013 .. 016 ), connector video/phim AI ( ComfyUI , Veo , Kling , OmniStudio qua gap-net L2, ADR-066 , MED-009 .. 014 ) và 5 ngôn ngữ Swift / Kotlin / SQL / Protobuf / GraphQL + sandbox wasmi WASM ( ADR-067 , KGR-013 .. 016 ). Số liệu Đo thực tế M23 ( bench/"
   },
   {
     "title": "Video Tổng quan Ra mắt (1080p) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#launch-videos",
-    "snippet": "Xem video ra mắt chuẩn 1080p cho GAP v2.1.1 (M22) — tổng quan 18 giao thức hợp nhất, 43/43 crate Rust không unsafe , AST/LSP/Docs Vectorless, hồ sơ A2A hai tầng và Media ArtifactRef (xem Phá",
-    "keywords": "Video Tổng quan Ra mắt (1080p) Trang chủ Tài liệu GAP Xem video ra mắt chuẩn 1080p cho GAP v2.1.1 (M22) — tổng quan 18 giao thức hợp nhất, 43/43 crate Rust không unsafe , AST/LSP/Docs Vectorless, hồ sơ A2A hai tầng và Media ArtifactRef (xem Phát hành &amp; Benchmark cho bảng số liệu đầy đủ): GAP v2.1.1 Product Launch Overview (Thuyết minh Tiếng Việt · 1080p) Trình duyệt không hỗ trợ phát MP4 ( tải video Tiếng Việt ). 18 giao thức · AST/LSP/Docs Vectorless · Hồ sơ A2A · Media ArtifactRef · 43/43 crat"
+    "snippet": "Xem video ra mắt chuẩn 1080p giọng đọc tự nhiên cho GAP v2.2.0 (M23) — thuyết minh bằng VieNeu-TTS v3 Turbo Hải Đăng (VI, 70s) và Kokoro-82M af_heart (EN, 87s), tổng quan 18 giao thức hợp nh",
+    "keywords": "Video Tổng quan Ra mắt (1080p) Trang chủ Tài liệu GAP Xem video ra mắt chuẩn 1080p giọng đọc tự nhiên cho GAP v2.2.0 (M23) — thuyết minh bằng VieNeu-TTS v3 Turbo Hải Đăng (VI, 70s) và Kokoro-82M af_heart (EN, 87s), tổng quan 18 giao thức hợp nhất, 43/43 crate Rust không unsafe , 24 ngôn ngữ AST + sandbox WASM wasmi , Obsidian + cầu nối LibreOffice UNO .oxt và 4 nhà cung cấp video AI (xem Phát hành &amp; Benchmark cho bảng số liệu đầy đủ): GAP v2.2.0 Product Launch Overview (Thuyết minh Tiếng Việt · "
   },
   {
     "title": "GAP là gì?",
@@ -120,11 +120,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "4. Hai Bộ não, Đường chạy Nóng 0-ML (Hạ cấp INV-17) Trực quan Tương tác (5 Primers) Các bộ trợ giúp neural ( System-1 Định tuyến Quyết định System-1 Mô hình phân loại cực nhanh ( Query.gap.decide ) chỉ trả về quyết định đúng/sai và điểm tin cậy mà không sinh một token văn bản nào. outputTokens == 0 , tự hạ cấp an toàn về BM25 nếu tắt ( INV-17 ). / embedding) hỗ trợ tìm kiếm ở tầng ngoài, nhưng tách ly hoàn toàn khỏi đường thực thi không ML Đường Thực thi Không ML Không dùng mô hình AI hay LLM ở khâu kiểm tra quyền và lấy dữ liệu"
   },
   {
-    "title": "5. Mesh Nhúng, IPC Cục bộ (embed-ipc) & A2A Hai Chế độ (v2.1.1) — Trực quan Tương tác (5 Primers)",
+    "title": "5. Mesh Nhúng, IPC Cục bộ (embed-ipc) & A2A Hai Chế độ (v2.2.0) — Trực quan Tương tác (5 Primers)",
     "section": "Bắt đầu",
     "href": "vi/getting-started/visual-primers.html#primer-mesh",
     "snippet": "Ứng dụng Rust của bạn có thể nhúng thẳng GAP ngay trong cùng tiến trình ( không spawn process con Mesh Nhúng &amp; IPC Trong Tiến trình Nhúng thẳng lõi GAP vào ứng dụng Rust ( embed-minimal ",
-    "keywords": "5. Mesh Nhúng, IPC Cục bộ (embed-ipc) & A2A Hai Chế độ (v2.1.1) Trực quan Tương tác (5 Primers) Ứng dụng Rust của bạn có thể nhúng thẳng GAP ngay trong cùng tiến trình ( không spawn process con Mesh Nhúng &amp; IPC Trong Tiến trình Nhúng thẳng lõi GAP vào ứng dụng Rust ( embed-minimal ) hoặc thêm IPC cục bộ unix:// / npipe:// / stdio:// ( embed-ipc ) mà không kéo HTTP/3 hay adapter WAN. EmbeddedGatewayBuilder + routes_explicit() + enable_local_ipc() ( ADR-047 , ADR-048 ). ), chuyển lời nhắc cho agent A2A Agent2Agent (A2A v1.0) Hai Chế độ Gi"
+    "keywords": "5. Mesh Nhúng, IPC Cục bộ (embed-ipc) & A2A Hai Chế độ (v2.2.0) Trực quan Tương tác (5 Primers) Ứng dụng Rust của bạn có thể nhúng thẳng GAP ngay trong cùng tiến trình ( không spawn process con Mesh Nhúng &amp; IPC Trong Tiến trình Nhúng thẳng lõi GAP vào ứng dụng Rust ( embed-minimal ) hoặc thêm IPC cục bộ unix:// / npipe:// / stdio:// ( embed-ipc ) mà không kéo HTTP/3 hay adapter WAN. EmbeddedGatewayBuilder + routes_explicit() + enable_local_ipc() ( ADR-047 , ADR-048 ). ), chuyển lời nhắc cho agent A2A Agent2Agent (A2A v1.0) Hai Chế độ Gi"
   },
   {
     "title": "Tour GAP Thực hành (15 phút)",
@@ -193,8 +193,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "3. Nhúng Mesh Trong Tiến trình (embed-minimal / embed-ipc & Đa Chế độ) — Cài đặt, SDK Nhúng & Đa Môi trường",
     "section": "Bắt đầu",
     "href": "vi/getting-started/install-and-rust-sdk.html#embed-mesh-v2",
-    "snippet": "GAP v2.1.1 cho phép ứng dụng Rust chỉ nhúng phần lõi qua embed-minimal (hoặc thêm embed-ipc cho unix:// , npipe:// , stdio:// không kéo HTTP/3 hay adapter WAN), bật/tắt nóng 0 – 3 chế độ tru",
-    "keywords": "3. Nhúng Mesh Trong Tiến trình (embed-minimal / embed-ipc & Đa Chế độ) Cài đặt, SDK Nhúng & Đa Môi trường GAP v2.1.1 cho phép ứng dụng Rust chỉ nhúng phần lõi qua embed-minimal (hoặc thêm embed-ipc cho unix:// , npipe:// , stdio:// không kéo HTTP/3 hay adapter WAN), bật/tắt nóng 0 – 3 chế độ truyền tải qua TransportModeController , tận dụng SnapshotCache ấm, hoán đổi connector qua ArcSwap và chạy CLI cục bộ gap {exec, ls, search, schema, decide, hub} : rust Rust Embed SDK — embed-minimal, embed-ipc, Mesh Động &amp; Đa Chế độ terminal Terminal — Local"
+    "snippet": "GAP v2.2.0 cho phép ứng dụng Rust chỉ nhúng phần lõi qua embed-minimal (hoặc thêm embed-ipc cho unix:// , npipe:// , stdio:// không kéo HTTP/3 hay adapter WAN), bật/tắt nóng 0 – 3 chế độ tru",
+    "keywords": "3. Nhúng Mesh Trong Tiến trình (embed-minimal / embed-ipc & Đa Chế độ) Cài đặt, SDK Nhúng & Đa Môi trường GAP v2.2.0 cho phép ứng dụng Rust chỉ nhúng phần lõi qua embed-minimal (hoặc thêm embed-ipc cho unix:// , npipe:// , stdio:// không kéo HTTP/3 hay adapter WAN), bật/tắt nóng 0 – 3 chế độ truyền tải qua TransportModeController , tận dụng SnapshotCache ấm, hoán đổi connector qua ArcSwap và chạy CLI cục bộ gap {exec, ls, search, schema, decide, hub} : rust Rust Embed SDK — embed-minimal, embed-ipc, Mesh Động &amp; Đa Chế độ terminal Terminal — Local"
   },
   {
     "title": "4. SDK TypeScript Trình duyệt & Python (CMP-029) — Cài đặt, SDK Nhúng & Đa Môi trường",
@@ -621,7 +621,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Tích hợp AI Agent",
     "href": "vi/agents/agent-skill.html",
     "snippet": "Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi.",
-    "keywords": "Tải Skill cho AI Agent Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi. Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.1.1 — gồm 18 giao thức hợp nhất (lsp, docs/Obsidian/PDF/Office, media ArtifactRef), hồ sơ [a2a] 2 tầng, Tree-sitter 0.27 vectorless AST, Động cơ Thích ứng M21 ([engine], OPT-001..016), 43/43 crate không unsafe, 64 ADR, Computer Use, System-1 Decision v2, vòng đệm LMAX Disruptor, GAPB v1, 0-3 chế độ truyền tải động và Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
+    "keywords": "Tải Skill cho AI Agent Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi. Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.2.0 — gồm 18 giao thức hợp nhất (lsp, docs/Obsidian/PDF/Office, media ArtifactRef), hồ sơ [a2a] 2 tầng, Tree-sitter 0.27 vectorless AST, Động cơ Thích ứng M21 ([engine], OPT-001..016), 43/43 crate không unsafe, 64 ADR, Computer Use, System-1 Decision v2, vòng đệm LMAX Disruptor, GAPB v1, 0-3 chế độ truyền tải động và Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
   },
   {
     "title": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời) — Tải Skill cho AI Agent",
@@ -722,32 +722,32 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Tự kiểm tra Kiến thức (6 Câu hỏi Cốt lõi) Phòng Lab & Bộ tính Token Điểm hiện tại: 0 / 6"
   },
   {
-    "title": "GAP Wiki — Khái niệm & 64 ADR",
+    "title": "GAP Wiki — Khái niệm & 67 ADR",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/index.html",
     "snippet": "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks), toàn bộ 64 Quyết định Kiến trúc (ADR-001..064) và OPT-001..016.",
-    "keywords": "GAP Wiki — Khái niệm & 64 ADR Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks), toàn bộ 64 Quyết định Kiến trúc (ADR-001..064) và OPT-001..016. Bách khoa toàn thư tương tác của Graph Agent Protocol: khám phá trực quan 6 trụ cột qua đồ thị tri thức, tìm nhanh khái niệm A-Z kèm backlinks (gồm OPT-001..016 và M22 ADR-060..064), và tra cứu toàn bộ 64 Quyết định Kiến trúc (ADR-001 tới ADR-064)."
+    "keywords": "GAP Wiki — Khái niệm & 67 ADR Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks), toàn bộ 64 Quyết định Kiến trúc (ADR-001..064) và OPT-001..016. Bách khoa toàn thư tương tác của Graph Agent Protocol: khám phá trực quan 6 trụ cột qua đồ thị tri thức, tìm nhanh khái niệm A-Z kèm backlinks (gồm OPT-001..016 và M22 ADR-060..064), và tra cứu toàn bộ 64 Quyết định Kiến trúc (ADR-001 tới ADR-064)."
   },
   {
-    "title": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác — GAP Wiki — Khái niệm & 64 ADR",
+    "title": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác — GAP Wiki — Khái niệm & 67 ADR",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/index.html#knowledge-graph",
-    "snippet": "Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 64 ADR theo đúng trụ cột đó: Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki)",
-    "keywords": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác GAP Wiki — Khái niệm & 64 ADR Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 64 ADR theo đúng trụ cột đó: Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki) Sáu trụ cột kiến trúc liên kết: Mặt phẳng Thực thi, Mặt phẳng Khám phá, Bảo mật Zero-Trust, 18 Giao thức, Đa Chế độ &amp; A2A, và 64 ADR / 49 Mã lỗi / 43 Crates. 1. Thực thi (0-ML) M21 Pool · LMAX · ArcSwap 2. Khám phá (651 tok) AST Tree · WAND · S1 v2 3. Bảo"
+    "snippet": "Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 67 ADR theo đúng trụ cột đó: Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki)",
+    "keywords": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác GAP Wiki — Khái niệm & 67 ADR Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 67 ADR theo đúng trụ cột đó: Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki) Sáu trụ cột kiến trúc liên kết: Mặt phẳng Thực thi, Mặt phẳng Khám phá, Bảo mật Zero-Trust, 18 Giao thức, Đa Chế độ &amp; A2A, và 67 ADR / 49 Mã lỗi / 43 Crates. 1. Thực thi (0-ML) M21 Pool · LMAX · ArcSwap 2. Khám phá (651 tok) AST Tree · WAND · S1 v2 3. Bảo"
   },
   {
-    "title": "2. Từ Điển Khái Niệm A-Z & Liên Kết Ngược (Backlinks) — GAP Wiki — Khái niệm & 64 ADR",
+    "title": "2. Từ Điển Khái Niệm A-Z & Liên Kết Ngược (Backlinks) — GAP Wiki — Khái niệm & 67 ADR",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/index.html#concepts-az",
     "snippet": "Mỗi mục từ tóm tắt quy tắc chuẩn tắc từ bộ đặc tả spec/ và gắn liên kết trỏ thẳng về bài giải thích chi tiết. Cần tra bảng mã lỗi hoặc 43 crate Rust? Mở Wiki: 49 Mã lỗi &amp; 43 Crates . Lọc",
-    "keywords": "2. Từ Điển Khái Niệm A-Z & Liên Kết Ngược (Backlinks) GAP Wiki — Khái niệm & 64 ADR Mỗi mục từ tóm tắt quy tắc chuẩn tắc từ bộ đặc tả spec/ và gắn liên kết trỏ thẳng về bài giải thích chi tiết. Cần tra bảng mã lỗi hoặc 43 crate Rust? Mở Wiki: 49 Mã lỗi &amp; 43 Crates . Lọc mục từ khái niệm &amp; 64 ADR theo từ khóa, mã đặc tả hoặc crate Đang hiện 17 mục khái niệm &amp; 64 ADR Tất cả Miền Thực thi &amp; Cache Khám phá &amp; S1 Bảo mật &amp; PQC 18 Giao thức Đa Chế độ &amp; Skill Mã lỗi &amp; Hợp đồng Mặt phẳng Kiến trúc ARC-001 "
+    "keywords": "2. Từ Điển Khái Niệm A-Z & Liên Kết Ngược (Backlinks) GAP Wiki — Khái niệm & 67 ADR Mỗi mục từ tóm tắt quy tắc chuẩn tắc từ bộ đặc tả spec/ và gắn liên kết trỏ thẳng về bài giải thích chi tiết. Cần tra bảng mã lỗi hoặc 43 crate Rust? Mở Wiki: 49 Mã lỗi &amp; 43 Crates . Lọc mục từ khái niệm &amp; 67 ADR theo từ khóa, mã đặc tả hoặc crate Đang hiện 17 mục khái niệm &amp; 67 ADR Tất cả Miền Thực thi &amp; Cache Khám phá &amp; S1 Bảo mật &amp; PQC 18 Giao thức Đa Chế độ &amp; Skill Mã lỗi &amp; Hợp đồng Mặt phẳng Kiến trúc ARC-001 "
   },
   {
-    "title": "3. Bảng Tra Toàn Bộ 64 ADR (ADR-001..ADR-064) — GAP Wiki — Khái niệm & 64 ADR",
+    "title": "3. Bảng Tra Toàn Bộ 67 ADR (ADR-001..ADR-067) — GAP Wiki — Khái niệm & 67 ADR",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/index.html#adr-ledger",
     "snippet": "Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 64 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-064) ADR Ti",
-    "keywords": "3. Bảng Tra Toàn Bộ 64 ADR (ADR-001..ADR-064) GAP Wiki — Khái niệm & 64 ADR Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 64 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-064) ADR Tiêu đề (Nhân bản từ 01-DECISIONS.md) Trạng thái Quyết định Kiến trúc Chính ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL S"
+    "keywords": "3. Bảng Tra Toàn Bộ 67 ADR (ADR-001..ADR-067) GAP Wiki — Khái niệm & 67 ADR Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 64 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-064) ADR Tiêu đề (Nhân bản từ 01-DECISIONS.md) Trạng thái Quyết định Kiến trúc Chính ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL S"
   },
   {
     "title": "Wiki — 49 Mã lỗi & 43 Crates",
@@ -767,15 +767,15 @@ window.GAP_SEARCH_INDEX = [
     "title": "2. 18 Giao Thức Hợp Nhất Trên 16 Adapter NGC + MCP & A2A — Wiki — 49 Mã lỗi & 43 Crates",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/errors-and-crates.html#protocol-matrix",
-    "snippet": "16 crate adapter độc lập ( adapters/gap-ngc-* , bổ sung lsp , docs và media ở bản v2.1.1 ) kết hợp cùng gap-mcp và gap-a2a cung cấp đầy đủ 18 giao thức BranchProtocol trong gap-core . Xem hư",
-    "keywords": "2. 18 Giao Thức Hợp Nhất Trên 16 Adapter NGC + MCP & A2A Wiki — 49 Mã lỗi & 43 Crates 16 crate adapter độc lập ( adapters/gap-ngc-* , bổ sung lsp , docs và media ở bản v2.1.1 ) kết hợp cùng gap-mcp và gap-a2a cung cấp đầy đủ 18 giao thức BranchProtocol trong gap-core . Xem hướng dẫn tích hợp tại Tổng quan Kết nối Dữ liệu . 18 Giao thức Hợp nhất Trên 16 Adapter NGC, MCP &amp; A2A Giao thức Mã Cấu hình Crate Adapter Mức Tin cậy Năng lực Chính OpenAPI 3.x REST openapi gap-ngc-openapi T0 / T1 / T2 x-gap-in-param batching, OAuth/API ke"
+    "snippet": "16 crate adapter độc lập ( adapters/gap-ngc-* , bổ sung lsp , docs và media ở bản v2.2.0 ) kết hợp cùng gap-mcp và gap-a2a cung cấp đầy đủ 18 giao thức BranchProtocol trong gap-core . Xem hư",
+    "keywords": "2. 18 Giao Thức Hợp Nhất Trên 16 Adapter NGC + MCP & A2A Wiki — 49 Mã lỗi & 43 Crates 16 crate adapter độc lập ( adapters/gap-ngc-* , bổ sung lsp , docs và media ở bản v2.2.0 ) kết hợp cùng gap-mcp và gap-a2a cung cấp đầy đủ 18 giao thức BranchProtocol trong gap-core . Xem hướng dẫn tích hợp tại Tổng quan Kết nối Dữ liệu . 18 Giao thức Hợp nhất Trên 16 Adapter NGC, MCP &amp; A2A Giao thức Mã Cấu hình Crate Adapter Mức Tin cậy Năng lực Chính OpenAPI 3.x REST openapi gap-ngc-openapi T0 / T1 / T2 x-gap-in-param batching, OAuth/API ke"
   },
   {
     "title": "3. Ma Trận Phân Tầng 43 Crate Rust (ARC-001 & ARC-002) — Wiki — 49 Mã lỗi & 43 Crates",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/errors-and-crates.html#crate-matrix",
     "snippet": "Được CI kiểm tra tự động qua python3 tools/check_layers.py trên tools/layers.toml : mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng no_ml tuyệt đối không kéo thư viện ML ",
-    "keywords": "3. Ma Trận Phân Tầng 43 Crate Rust (ARC-001 & ARC-002) Wiki — 49 Mã lỗi & 43 Crates Được CI kiểm tra tự động qua python3 tools/check_layers.py trên tools/layers.toml : mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng no_ml tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại GAP Wiki Khái niệm &amp; 64 ADR . Cả 43 Crates L0 L1 L2 L3 L4 L5/L6 0-ML Hot-Path Ma trận Phân tầng 43 Crate Rust Trong Workspace (tools/layers.toml) Crate Tầng ARC-002 Đường dẫn Vai trò Cốt lõi gap-core L0 infra / facade crates"
+    "keywords": "3. Ma Trận Phân Tầng 43 Crate Rust (ARC-001 & ARC-002) Wiki — 49 Mã lỗi & 43 Crates Được CI kiểm tra tự động qua python3 tools/check_layers.py trên tools/layers.toml : mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng no_ml tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại GAP Wiki Khái niệm &amp; 67 ADR . Cả 43 Crates L0 L1 L2 L3 L4 L5/L6 0-ML Hot-Path Ma trận Phân tầng 43 Crate Rust Trong Workspace (tools/layers.toml) Crate Tầng ARC-002 Đường dẫn Vai trò Cốt lõi gap-core L0 infra / facade crates"
   },
   {
     "title": "Tra cứu CLI, Runbooks & 43 Crates",
@@ -802,15 +802,15 @@ window.GAP_SEARCH_INDEX = [
     "title": "Lịch sử Phiên bản (M8–M22) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html",
-    "snippet": "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.1.1 (M22 Tri thức Vectorless & Media), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 và cổng kiểm chứng.",
-    "keywords": "Lịch sử Phiên bản (M8–M22) & Đo đạc Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.1.1 (M22 Tri thức Vectorless & Media), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 và cổng kiểm chứng. Lịch sử phát hành qua các cột mốc M8 đến M22 (GAP v1.1 đến v2.1.1) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
+    "snippet": "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M22 Tri thức Vectorless & Media), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 và cổng kiểm chứng.",
+    "keywords": "Lịch sử Phiên bản (M8–M22) & Đo đạc Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M22 Tri thức Vectorless & Media), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 và cổng kiểm chứng. Lịch sử phát hành qua các cột mốc M8 đến M22 (GAP v1.1 đến v2.2.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
   },
   {
-    "title": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.1.1 (M22) — Lịch sử Phiên bản (M8–M22) & Đo đạc",
+    "title": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.2.0 (M22) — Lịch sử Phiên bản (M8–M22) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m8-m15-history",
-    "snippet": "GAP v2.1.1 (Cột mốc M22 · 2026-12-29 · 43/43 không unsafe · 18 giao thức · 64 ADR · 190/190 WP): Bổ sung hồ sơ A2A hai tầng &amp; Fleet Introspection T0/T1 ( ADR-060 , PROF-001 .. 008 ), Tre",
-    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.1.1 (M22) Lịch sử Phiên bản (M8–M22) & Đo đạc GAP v2.1.1 (Cột mốc M22 · 2026-12-29 · 43/43 không unsafe · 18 giao thức · 64 ADR · 190/190 WP): Bổ sung hồ sơ A2A hai tầng &amp; Fleet Introspection T0/T1 ( ADR-060 , PROF-001 .. 008 ), Tree-sitter 0.27.1 AST + delta BLAKE3 + HierarchicalTreeIndex vectorless ( ADR-061 , KGR-001 .. 012 , try_patch_same_topology ), gap-ngc-lsp cầu nối LSP lười kèm gap-approval-v2 ( ADR-062 ), gap-ngc-docs tài liệu vectorless / Obsidian (lọc .canvas ) / PDF &amp; O"
+    "snippet": "GAP v2.2.0 (Cột mốc M23 · 2026-12-30 · 43/43 không unsafe · 18 giao thức · 67 ADR · 198/198 WP · 24 ngôn ngữ AST): Bổ sung tiện ích .oxt &amp; cầu nối LibreOffice UNO trực tiếp ( ADR-065 , D",
+    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.2.0 (M22) Lịch sử Phiên bản (M8–M22) & Đo đạc GAP v2.2.0 (Cột mốc M23 · 2026-12-30 · 43/43 không unsafe · 18 giao thức · 67 ADR · 198/198 WP · 24 ngôn ngữ AST): Bổ sung tiện ích .oxt &amp; cầu nối LibreOffice UNO trực tiếp ( ADR-065 , DOC-013 .. 016 ), connector video/phim AI ( ComfyUI , Veo , Kling , OmniStudio qua gap-net L2, ADR-066 , MED-009 .. 014 ) và 5 ngôn ngữ Swift / Kotlin / SQL / Protobuf / GraphQL + sandbox wasmi WASM ( ADR-067 , KGR-013 .. 016 ). Đo thực tế bench/results/m23/ ( "
   },
   {
     "title": "2. Số liệu Benchmark GAP v2.1.1 (M22) (bench/results/m22/) — Lịch sử Phiên bản (M8–M22) & Đo đạc",
