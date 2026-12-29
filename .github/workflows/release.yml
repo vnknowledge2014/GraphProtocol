@@ -121,7 +121,7 @@ jobs:
     name: Build macOS (Intel + ARM64 + Universal)
     needs: verify
     runs-on: macos-15-intel
-    timeout-minutes: 90
+    timeout-minutes: 110
     env:
       MACOSX_DEPLOYMENT_TARGET: '13.0'
     steps:
@@ -234,7 +234,7 @@ jobs:
         run: |
           python3 dist/generate-sbom.py \
             --out sbom.cdx.json \
-            --timestamp "2026-12-29T00:00:00Z"
+            --timestamp "2026-12-30T00:00:00Z"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-sbom
