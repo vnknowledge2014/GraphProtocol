@@ -350,7 +350,7 @@ GAP simultaneously exposes:
   -H &quot;Mcp-Name: gap_query&quot; \
   -H &quot;Authorization: Bearer gap_dev_skeleton_key_01&quot; \
   -d &#x27;{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;method&quot;:&quot;tools/call&quot;,&quot;params&quot;:{&quot;_meta&quot;:{&quot;io.modelcontextprotocol/protocolVersion&quot;:&quot;2026-07-28&quot;,&quot;io.modelcontextprotocol/clientCapabilities&quot;:{}},&quot;name&quot;:&quot;gap_query&quot;,&quot;arguments&quot;:{&quot;query&quot;:&quot;{ customer(id: 2) { id name } customer_notes(customer_id: 2) }&quot;}}}&#x27;</code></pre>
-</figure>
+</figure><p><strong>Outbound MCP Version Negotiation (<code>CMP-010</code>):</strong> When mounting external MCP servers (e.g., <code>omni-rust serve-mcp</code>, <code>serena</code>, <code>cocoindex-code</code>) over hash-pinned <code>stdio://</code> or HTTP, GAP probes stateless <code>2026-07-28</code> first and automatically falls back across published stateful revisions (<code>2025-11-25</code>, <code>2025-06-18</code>, <code>2025-03-26</code>, <code>2024-11-05</code>), echoing the negotiated revision in <code>MCP-Protocol-Version</code> and rejecting unrecognized revisions fail-closed. See <code>examples/omni-rust-mount/</code> and <code>examples/lsp-serena-mount/</code>.</p>
 </section><section id="a2a-and-agui" tabindex="-1" class="doc-section">
   <h2>Horizontal A2A v1.0 &amp; Frontend AG-UI v1.0</h2>
   <ul>
