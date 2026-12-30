@@ -43,18 +43,18 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Vì sao Chọn GAP Trang chủ Tài liệu GAP 01 Cố định 651 Tokens 651 tokens so với 203.421 ở N=1.000. 02 Hết Vòng lặp N+1 Tự gom truy vấn liên nhánh thành 1 lượt. 03 Chặn Rug-Pull &amp; SSRF Ghim hash khóa tool; lọc IP nội bộ. 04 Phân quyền Bằng Mã Luật Cedar tất định thay thế đoán quyền AI. 3 Mặt phẳng Khám phá, đường chạy 0-ML và snapshot. 15 Giao thức REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A. Zero-Trust &amp; PQC Cedar, W3C receipt, EgressGuard, PQC TLS 1.3. Phát hành"
   },
   {
-    "title": "Bản Mới: GAP v2.2.0 (M23 LibreOffice UNO, Video AI & 24 Ngôn ngữ AST/WASM) — Trang chủ Tài liệu GAP",
+    "title": "Bản Mới: GAP v2.2.0 (M23 LibreOffice UNO, Video AI & 40 Ngôn ngữ AST/WASM) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#gap-v11-m8",
-    "snippet": "GAP v2.2.0 ( M23 , 2026-12-30 , 18 giao thức, 43/43 #![forbid(unsafe_code)] , 67 ADR, 198/198 WP, 24 ngôn ngữ AST): Bổ sung tiện ích .oxt &amp; cầu nối LibreOffice UNO trực tiếp ( ADR-065 , ",
-    "keywords": "Bản Mới: GAP v2.2.0 (M23 LibreOffice UNO, Video AI & 24 Ngôn ngữ AST/WASM) Trang chủ Tài liệu GAP GAP v2.2.0 ( M23 , 2026-12-30 , 18 giao thức, 43/43 #![forbid(unsafe_code)] , 67 ADR, 198/198 WP, 24 ngôn ngữ AST): Bổ sung tiện ích .oxt &amp; cầu nối LibreOffice UNO trực tiếp ( ADR-065 , DOC-013 .. 016 ), connector video/phim AI ( ComfyUI , Veo , Kling , OmniStudio qua gap-net L2, ADR-066 , MED-009 .. 014 ) và 5 ngôn ngữ Swift / Kotlin / SQL / Protobuf / GraphQL + sandbox wasmi WASM ( ADR-067 , KGR-013 .. 016 ). Số liệu Đo thực tế M23 ( bench/"
+    "snippet": "GAP v2.2.0 ( M23 , 2026-12-30 , 18 giao thức, 43/43 #![forbid(unsafe_code)] , 67 ADR, 198/198 WP, 40 ngôn ngữ AST): Bổ sung tiện ích .oxt &amp; cầu nối LibreOffice UNO trực tiếp ( ADR-065 , ",
+    "keywords": "Bản Mới: GAP v2.2.0 (M23 LibreOffice UNO, Video AI & 40 Ngôn ngữ AST/WASM) Trang chủ Tài liệu GAP GAP v2.2.0 ( M23 , 2026-12-30 , 18 giao thức, 43/43 #![forbid(unsafe_code)] , 67 ADR, 198/198 WP, 40 ngôn ngữ AST): Bổ sung tiện ích .oxt &amp; cầu nối LibreOffice UNO trực tiếp ( ADR-065 , DOC-013 .. 016 ), connector video/phim AI ( ComfyUI , Veo , Kling , OmniStudio qua gap-net L2, ADR-066 , MED-009 .. 014 ) và lang-extended (17) + lang-fp (10 ngôn ngữ hàm gồm Clojure thuần Rust) đạt 40 ngôn ngữ tích hợp sẵn (bật mặc định trên gap CLI qua code-"
   },
   {
     "title": "Video Tổng quan Ra mắt (1080p) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#launch-videos",
     "snippet": "Xem video ra mắt chuẩn 1080p giọng đọc tự nhiên cho GAP v2.2.0 (M23) — thuyết minh bằng VieNeu-TTS v3 Turbo Hải Đăng (VI, 70s) và Kokoro-82M af_heart (EN, 87s), tổng quan 18 giao thức hợp nh",
-    "keywords": "Video Tổng quan Ra mắt (1080p) Trang chủ Tài liệu GAP Xem video ra mắt chuẩn 1080p giọng đọc tự nhiên cho GAP v2.2.0 (M23) — thuyết minh bằng VieNeu-TTS v3 Turbo Hải Đăng (VI, 70s) và Kokoro-82M af_heart (EN, 87s), tổng quan 18 giao thức hợp nhất, 43/43 crate Rust không unsafe , 24 ngôn ngữ AST + sandbox WASM wasmi , Obsidian + cầu nối LibreOffice UNO .oxt và 4 nhà cung cấp video AI (xem Phát hành &amp; Benchmark cho bảng số liệu đầy đủ): GAP v2.2.0 Product Launch Overview (Thuyết minh Tiếng Việt · "
+    "keywords": "Video Tổng quan Ra mắt (1080p) Trang chủ Tài liệu GAP Xem video ra mắt chuẩn 1080p giọng đọc tự nhiên cho GAP v2.2.0 (M23) — thuyết minh bằng VieNeu-TTS v3 Turbo Hải Đăng (VI, 70s) và Kokoro-82M af_heart (EN, 87s), tổng quan 18 giao thức hợp nhất, 43/43 crate Rust không unsafe , 40 ngôn ngữ AST (gồm 10 FP) + sandbox WASM wasmi , Obsidian + cầu nối LibreOffice UNO .oxt và 4 nhà cung cấp video AI (xem Phát hành &amp; Benchmark cho bảng số liệu đầy đủ): GAP v2.2.0 Product Launch Overview (Thuyết minh T"
   },
   {
     "title": "GAP là gì?",
@@ -621,7 +621,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Tích hợp AI Agent",
     "href": "vi/agents/agent-skill.html",
     "snippet": "Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi.",
-    "keywords": "Tải Skill cho AI Agent Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi. Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.2.0 — gồm 18 giao thức hợp nhất (lsp, cầu nối LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & provider video ComfyUI/Veo/Kling/OmniStudio), 24 ngôn ngữ AST + sandbox wasmi, hồ sơ [a2a] 2 tầng, Động cơ Thích ứng M21 ([engine], OPT-001..016), 43/43 crate không unsafe, 67 ADR, Computer Use, System-1 Decision v2, vòng đệm LMAX Disruptor, GAPB v1, 0-3 chế độ truyền tải động và Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
+    "keywords": "Tải Skill cho AI Agent Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi. Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.2.0 — gồm 18 giao thức hợp nhất (lsp, cầu nối LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & provider video ComfyUI/Veo/Kling/OmniStudio), 40 ngôn ngữ AST (gồm 10 FP lang-fp; code-all-grammars mặc định trên gap CLI) + sandbox wasmi & examples/wasm-grammar-pack/, hồ sơ [a2a] 2 tầng, Động cơ Thích ứng M21 ([engine], OPT-001..016), 43/43 crate không unsafe, 67 ADR, Computer Use, System-1 Decision v2, vòng đệm LMAX Disruptor, GAPB v1, 0-3 chế độ truyền tải động và Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
   },
   {
     "title": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời) — Tải Skill cho AI Agent",
@@ -802,15 +802,15 @@ window.GAP_SEARCH_INDEX = [
     "title": "Lịch sử Phiên bản (M8–M23) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html",
-    "snippet": "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M23 LibreOffice UNO, Video AI & 24 Ngôn ngữ AST/WASM), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 và cổng kiểm chứng.",
-    "keywords": "Lịch sử Phiên bản (M8–M23) & Đo đạc Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M23 LibreOffice UNO, Video AI & 24 Ngôn ngữ AST/WASM), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 và cổng kiểm chứng. Lịch sử phát hành qua các cột mốc M8 đến M23 (GAP v1.1 đến v2.2.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
+    "snippet": "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M23 LibreOffice UNO, Video AI & 40 Ngôn ngữ AST/WASM), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 và cổng kiểm chứng.",
+    "keywords": "Lịch sử Phiên bản (M8–M23) & Đo đạc Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M23 LibreOffice UNO, Video AI & 40 Ngôn ngữ AST/WASM), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 và cổng kiểm chứng. Lịch sử phát hành qua các cột mốc M8 đến M23 (GAP v1.1 đến v2.2.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
   },
   {
     "title": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.2.0 (M23) — Lịch sử Phiên bản (M8–M23) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m8-m15-history",
-    "snippet": "GAP v2.2.0 (Cột mốc M23 · 2026-12-30 · 43/43 không unsafe · 18 giao thức · 67 ADR · 198/198 WP · 24 ngôn ngữ AST): Bổ sung tiện ích .oxt &amp; cầu nối LibreOffice UNO trực tiếp ( ADR-065 , D",
-    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.2.0 (M23) Lịch sử Phiên bản (M8–M23) & Đo đạc GAP v2.2.0 (Cột mốc M23 · 2026-12-30 · 43/43 không unsafe · 18 giao thức · 67 ADR · 198/198 WP · 24 ngôn ngữ AST): Bổ sung tiện ích .oxt &amp; cầu nối LibreOffice UNO trực tiếp ( ADR-065 , DOC-013 .. 016 ), connector video/phim AI ( ComfyUI , Veo , Kling , OmniStudio qua gap-net L2, ADR-066 , MED-009 .. 014 ) và 5 ngôn ngữ Swift / Kotlin / SQL / Protobuf / GraphQL + sandbox wasmi WASM ( ADR-067 , KGR-013 .. 016 ). Đo thực tế bench/results/m23/ ( "
+    "snippet": "GAP v2.2.0 (Cột mốc M23 · 2026-12-30 · 43/43 không unsafe · 18 giao thức · 67 ADR · 198/198 WP · 40 ngôn ngữ AST): Bổ sung tiện ích .oxt &amp; cầu nối LibreOffice UNO trực tiếp ( ADR-065 , D",
+    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.2.0 (M23) Lịch sử Phiên bản (M8–M23) & Đo đạc GAP v2.2.0 (Cột mốc M23 · 2026-12-30 · 43/43 không unsafe · 18 giao thức · 67 ADR · 198/198 WP · 40 ngôn ngữ AST): Bổ sung tiện ích .oxt &amp; cầu nối LibreOffice UNO trực tiếp ( ADR-065 , DOC-013 .. 016 ), connector video/phim AI ( ComfyUI , Veo , Kling , OmniStudio qua gap-net L2, ADR-066 , MED-009 .. 014 ) và lang-extended (17) + lang-fp (10 ngôn ngữ hàm gồm Clojure thuần Rust) đạt 40 ngôn ngữ tích hợp sẵn ( code-all-grammars mặc định trong ga"
   },
   {
     "title": "2. Số liệu Benchmark GAP v2.2.0 (M23) (bench/results/m23/) — Lịch sử Phiên bản (M8–M23) & Đo đạc",
