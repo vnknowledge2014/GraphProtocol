@@ -621,7 +621,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "AI Agent Hosts & Routers",
     "href": "agents/agent-skill.html",
     "snippet": "Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi.",
-    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v2.2.0—covering 18 unified protocols (incl. lsp, docs/Obsidian/PDF/Office, media ArtifactRef), [a2a] dual-tier profiles, Tree-sitter 0.27 vectorless AST, M21 Adaptive Engine ([engine], OPT-001..016), 43/43 forbid(unsafe_code) crates, 64 ADRs, Computer Use, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, 0-3 hot-toggle transports, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
+    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v2.2.0—covering 18 unified protocols (incl. lsp, live LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & ComfyUI/Veo/Kling/OmniStudio video providers), 24 built-in AST languages + safe-Rust wasmi sandbox, [a2a] dual-tier profiles, M21 Adaptive Engine ([engine], OPT-001..016), 43/43 forbid(unsafe_code) crates, 67 ADRs, Computer Use, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, 0-3 hot-toggle transports, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
   },
   {
     "title": "1. Download the Validated AI Agent Skill (.zip & Raw Files) — AI Agent Skill (Download)",
@@ -725,15 +725,15 @@ window.GAP_SEARCH_INDEX = [
     "title": "GAP Wiki — Concepts & 67 ADRs",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/index.html",
-    "snippet": "Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 64 Architecture Decision Records (ADR-001..064) plus OPT-001..016.",
-    "keywords": "GAP Wiki — Concepts & 67 ADRs Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 64 Architecture Decision Records (ADR-001..064) plus OPT-001..016. Interactive encyclopedia of Graph Agent Protocol: explore the 6 architecture domains visually, search A-Z concepts with direct backlinks (incl. OPT-001..016 adaptive-engine components and M22 ADR-060..064), and audit all 64 Architecture Decision Records (ADR-001 through ADR-064)."
+    "snippet": "Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 67 Architecture Decision Records (ADR-001..067) plus OPT-001..016.",
+    "keywords": "GAP Wiki — Concepts & 67 ADRs Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 67 Architecture Decision Records (ADR-001..067) plus OPT-001..016. Interactive encyclopedia of Graph Agent Protocol: explore the 6 architecture domains visually, search A-Z concepts with direct backlinks (incl. OPT-001..016 adaptive-engine components and M22–M23 ADR-060..067), and audit all 67 Architecture Decision Records (ADR-001 through ADR-067)."
   },
   {
     "title": "1. Interactive Architecture Knowledge Graph — GAP Wiki — Concepts & 67 ADRs",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/index.html#knowledge-graph",
-    "snippet": "Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 64-ADR ledger to that architectural pillar: GAP Interactive Knowledge Graph (Click any nod",
-    "keywords": "1. Interactive Architecture Knowledge Graph GAP Wiki — Concepts & 67 ADRs Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 64-ADR ledger to that architectural pillar: GAP Interactive Knowledge Graph (Click any node to filter Wiki) Six linked architecture hubs: Execution Plane, Discovery Plane, Zero-Trust Security, 18 Protocols, Multi-Mode &amp; Embed Mesh, and 67 ADRs / 49 Errors / 43 Crates. 1. Execution Plane M21 Pool · LMAX · ArcSwap 2. Discovery (651 tok) AST Tree "
+    "snippet": "Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 67-ADR ledger to that architectural pillar: GAP Interactive Knowledge Graph (Click any nod",
+    "keywords": "1. Interactive Architecture Knowledge Graph GAP Wiki — Concepts & 67 ADRs Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 67-ADR ledger to that architectural pillar: GAP Interactive Knowledge Graph (Click any node to filter Wiki) Six linked architecture hubs: Execution Plane, Discovery Plane, Zero-Trust Security, 18 Protocols, Multi-Mode &amp; Embed Mesh, and 67 ADRs / 49 Errors / 43 Crates. 1. Execution Plane M21 Pool · LMAX · ArcSwap 2. Discovery (651 tok) AST Tree "
   },
   {
     "title": "2. A-Z Concept Explorer & Backlinks — GAP Wiki — Concepts & 67 ADRs",
@@ -747,7 +747,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Wiki & Knowledge Base",
     "href": "wiki/index.html#adr-ledger",
     "snippet": "Parsed live from docs/01-DECISIONS.md during static site generation—zero manual summaries that can drift from repository truth: Complete Architecture Decision Records Ledger (ADR-001 to ADR-",
-    "keywords": "3. Complete Ledger: All 67 ADRs (ADR-001..ADR-067) GAP Wiki — Concepts & 67 ADRs Parsed live from docs/01-DECISIONS.md during static site generation—zero manual summaries that can drift from repository truth: Complete Architecture Decision Records Ledger (ADR-001 to ADR-064) ADR Title Status Key Architecture Decision ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL SDL (plus GAP directives). "
+    "keywords": "3. Complete Ledger: All 67 ADRs (ADR-001..ADR-067) GAP Wiki — Concepts & 67 ADRs Parsed live from docs/01-DECISIONS.md during static site generation—zero manual summaries that can drift from repository truth: Complete Architecture Decision Records Ledger (ADR-001 to ADR-067) ADR Title Status Key Architecture Decision ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL SDL (plus GAP directives). "
   },
   {
     "title": "Wiki — 49 Error Codes & 43 Crates",
@@ -799,60 +799,67 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "43-Crate Rust Architecture Map (Layers L0-L6) CLI, Runbooks & 43 Crates Higher-layer crates only depend downward (enforced by tools/check_layers.py across 43 crates; outbound egress verified by tools/check_egress.py ). Select a layer chip to filter modules:"
   },
   {
-    "title": "Releases (M8–M22) & Benchmarks",
+    "title": "Releases (M8–M23) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html",
-    "snippet": "Complete release history from GAP v1.1 (M8) through v2.2.0 (M22 Vectorless Knowledge & Media), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 benchmark tables, and verification gate artifacts.",
-    "keywords": "Releases (M8–M22) & Benchmarks Complete release history from GAP v1.1 (M8) through v2.2.0 (M22 Vectorless Knowledge & Media), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M22 (v1.1 through v2.2.0) and verified local release benchmark tables from bench/results/."
+    "snippet": "Complete release history from GAP v1.1 (M8) through v2.2.0 (M23 Live UNO, AI Video & 24-Lang AST/WASM), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 benchmark tables, and verification gate artifacts.",
+    "keywords": "Releases (M8–M23) & Benchmarks Complete release history from GAP v1.1 (M8) through v2.2.0 (M23 Live UNO, AI Video & 24-Lang AST/WASM), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M23 (v1.1 through v2.2.0) and verified local release benchmark tables from bench/results/."
   },
   {
-    "title": "1. Release Changelog: GAP v1.1 (M8) to v2.2.0 (M22) — Releases (M8–M22) & Benchmarks",
+    "title": "1. Release Changelog: GAP v1.1 (M8) to v2.2.0 (M23) — Releases (M8–M23) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m8-m15-history",
     "snippet": "GAP v2.2.0 (Milestone M23 · 2026-12-30 · 43/43 zero- unsafe · 18 protocols · 67 ADRs · 198/198 WPs · 24 AST languages): Added Live LibreOffice UNO .oxt extension &amp; bridge client ( ADR-06",
-    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v2.2.0 (M22) Releases (M8–M22) & Benchmarks GAP v2.2.0 (Milestone M23 · 2026-12-30 · 43/43 zero- unsafe · 18 protocols · 67 ADRs · 198/198 WPs · 24 AST languages): Added Live LibreOffice UNO .oxt extension &amp; bridge client ( ADR-065 , DOC-013 .. 016 ), AI video/film provider connectors ( ComfyUI , Veo , Kling , OmniStudio over gap-net L2, ADR-066 , MED-009 .. 014 ), and Swift / Kotlin / SQL / Protobuf / GraphQL grammars + safe-Rust wasmi WASM grammar sandbox ( ADR-067 , KGR-013 .. 016 )"
+    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v2.2.0 (M23) Releases (M8–M23) & Benchmarks GAP v2.2.0 (Milestone M23 · 2026-12-30 · 43/43 zero- unsafe · 18 protocols · 67 ADRs · 198/198 WPs · 24 AST languages): Added Live LibreOffice UNO .oxt extension &amp; bridge client ( ADR-065 , DOC-013 .. 016 ), AI video/film provider connectors ( ComfyUI , Veo , Kling , OmniStudio over gap-net L2, ADR-066 , MED-009 .. 014 ), and Swift / Kotlin / SQL / Protobuf / GraphQL grammars + safe-Rust wasmi WASM grammar sandbox ( ADR-067 , KGR-013 .. 016 )"
   },
   {
-    "title": "2. GAP v2.1.1 (M22) Release Benchmarks (bench/results/m22/) — Releases (M8–M22) & Benchmarks",
+    "title": "2. GAP v2.2.0 (M23) Release Benchmarks (bench/results/m23/) — Releases (M8–M23) & Benchmarks",
+    "section": "Operations & Reference",
+    "href": "reference/releases-and-benchmarks.html#m23-benchmarks",
+    "snippet": "Measured directly against the compiled release binary ( bench/results/m23/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 cores, rustc 1.98.1 , base commit ef5",
+    "keywords": "2. GAP v2.2.0 (M23) Release Benchmarks (bench/results/m23/) Releases (M8–M23) & Benchmarks Measured directly against the compiled release binary ( bench/results/m23/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 cores, rustc 1.98.1 , base commit ef50c87 , schema_version: &quot;gapbench-m23/v1&quot; , all_m23_gates_pass: true ): GAP v2.2.0 (M23) Three-Suite Release Benchmarks (bench/results/m23/) M23 Gate Spec &amp; ADR Measured p50 / p95 Latency Reduction / Pass Rate Safety / Verdict G-M23-1 Live LibreOf"
+  },
+  {
+    "title": "3. GAP v2.1.1 (M22) Release Benchmarks (bench/results/m22/) — Releases (M8–M23) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m22-benchmarks",
     "snippet": "Measured directly against the compiled release binary ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 cores, rustc 1.100.1 , base commit 57",
-    "keywords": "2. GAP v2.1.1 (M22) Release Benchmarks (bench/results/m22/) Releases (M8–M22) & Benchmarks Measured directly against the compiled release binary ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 cores, rustc 1.100.1 , base commit 5709eee / c120911 , schema_version: &quot;gapbench-m22/v1&quot; , all_m22_gates_pass: true ): GAP v2.1.1 (M22) Four-Suite Release Benchmarks (bench/results/m22/) M22 Gate Spec &amp; ADR Measured p50 / p99 Latency Reduction / Pass Rate Safety / Verdict G-M22-1 Co"
+    "keywords": "3. GAP v2.1.1 (M22) Release Benchmarks (bench/results/m22/) Releases (M8–M23) & Benchmarks Measured directly against the compiled release binary ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 cores, rustc 1.100.1 , base commit 5709eee / c120911 , schema_version: &quot;gapbench-m22/v1&quot; , all_m22_gates_pass: true ): GAP v2.1.1 (M22) Four-Suite Release Benchmarks (bench/results/m22/) M22 Gate Spec &amp; ADR Measured p50 / p99 Latency Reduction / Pass Rate Safety / Verdict G-M22-1 Co"
   },
   {
-    "title": "3. GAP v2.0.0 (M21) Adaptive Engine Release Benchmarks (bench/results/m21/) — Releases (M8–M22) & Benchmarks",
+    "title": "4. GAP v2.0.0 (M21) Adaptive Engine Release Benchmarks (bench/results/m21/) — Releases (M8–M23) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m21-benchmarks",
     "snippet": "Measured directly against the compiled release binary ( bench/results/m21/m21-results.json , commit b38feda , macos x86_64 , SIMD Avx2 / 16 cores / 64 B cache line, seed 5134473342663852033 ",
-    "keywords": "3. GAP v2.0.0 (M21) Adaptive Engine Release Benchmarks (bench/results/m21/) Releases (M8–M22) & Benchmarks Measured directly against the compiled release binary ( bench/results/m21/m21-results.json , commit b38feda , macos x86_64 , SIMD Avx2 / 16 cores / 64 B cache line, seed 5134473342663852033 , all_m21_gates_pass: true ): GAP v2.0.0 (M21) Six-Suite Adaptive Engine Release Benchmarks (bench/results/m21/m21-results.json) M21 Suite &amp; Workload Spec &amp; ADR Measured p50 / p99 Latency Throughput / Reduction / Speedup Safety / Gate Suite 1: redactor"
+    "keywords": "4. GAP v2.0.0 (M21) Adaptive Engine Release Benchmarks (bench/results/m21/) Releases (M8–M23) & Benchmarks Measured directly against the compiled release binary ( bench/results/m21/m21-results.json , commit b38feda , macos x86_64 , SIMD Avx2 / 16 cores / 64 B cache line, seed 5134473342663852033 , all_m21_gates_pass: true ): GAP v2.0.0 (M21) Six-Suite Adaptive Engine Release Benchmarks (bench/results/m21/m21-results.json) M21 Suite &amp; Workload Spec &amp; ADR Measured p50 / p99 Latency Throughput / Reduction / Speedup Safety / Gate Suite 1: redactor"
   },
   {
-    "title": "4. GAP v1.4.0 (M17) LMAX & Binary IPC Benchmarks (bench/results/m17/) — Releases (M8–M22) & Benchmarks",
+    "title": "5. GAP v1.4.0 (M17) LMAX & Binary IPC Benchmarks (bench/results/m17/) — Releases (M8–M23) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m17-benchmarks",
     "snippet": "Measured directly against the compiled release binary ( bench/results/m17/m17_suites.json , macos/x86_64 , seed 0x4741504D31370001 , all_m17_gates_pass: true ): GAP v1.4.0 (M17) Six-Suite LM",
-    "keywords": "4. GAP v1.4.0 (M17) LMAX & Binary IPC Benchmarks (bench/results/m17/) Releases (M8–M22) & Benchmarks Measured directly against the compiled release binary ( bench/results/m17/m17_suites.json , macos/x86_64 , seed 0x4741504D31370001 , all_m17_gates_pass: true ): GAP v1.4.0 (M17) Six-Suite LMAX &amp; Binary IPC Benchmarks (bench/results/m17/m17_suites.json) M17 Suite &amp; Workload Spec &amp; ADR Measured p50 / p95 Latency Throughput / Speedup Safety / Gate Suite 1: LMAX Ring Buffers ( 1P-1C / 4P-1C / 1P-4C ) RUN-100..102 · ADR-051 SPMC: 354 / 487"
+    "keywords": "5. GAP v1.4.0 (M17) LMAX & Binary IPC Benchmarks (bench/results/m17/) Releases (M8–M23) & Benchmarks Measured directly against the compiled release binary ( bench/results/m17/m17_suites.json , macos/x86_64 , seed 0x4741504D31370001 , all_m17_gates_pass: true ): GAP v1.4.0 (M17) Six-Suite LMAX &amp; Binary IPC Benchmarks (bench/results/m17/m17_suites.json) M17 Suite &amp; Workload Spec &amp; ADR Measured p50 / p95 Latency Throughput / Speedup Safety / Gate Suite 1: LMAX Ring Buffers ( 1P-1C / 4P-1C / 1P-4C ) RUN-100..102 · ADR-051 SPMC: 354 / 487"
   },
   {
-    "title": "5. GAP v1.3.0 (M16) Release Benchmarks (bench/results/m16/) — Releases (M8–M22) & Benchmarks",
+    "title": "6. GAP v1.3.0 (M16) Release Benchmarks (bench/results/m16/) — Releases (M8–M23) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m16-benchmarks",
     "snippet": "Measured directly against the compiled release binary ( bench/results/m16/m16_suites.json , deterministic seed 0x4741504D31360001 , all_m16_gates_pass: true ; dual-stack HTTP/3 QUIC continue",
-    "keywords": "5. GAP v1.3.0 (M16) Release Benchmarks (bench/results/m16/) Releases (M8–M22) & Benchmarks Measured directly against the compiled release binary ( bench/results/m16/m16_suites.json , deterministic seed 0x4741504D31360001 , all_m16_gates_pass: true ; dual-stack HTTP/3 QUIC continues verified via crates/gap-transport/tests/http3.rs and crates/gap-server/tests/http3_dual_stack.rs ): GAP v1.3.0 (M16) Five-Suite Release Benchmarks (bench/results/m16/m16_suites.json) M16 Suite &amp; Workload Spec &amp; ADR p50 / p95 Latency Throughput / Spee"
+    "keywords": "6. GAP v1.3.0 (M16) Release Benchmarks (bench/results/m16/) Releases (M8–M23) & Benchmarks Measured directly against the compiled release binary ( bench/results/m16/m16_suites.json , deterministic seed 0x4741504D31360001 , all_m16_gates_pass: true ; dual-stack HTTP/3 QUIC continues verified via crates/gap-transport/tests/http3.rs and crates/gap-server/tests/http3_dual_stack.rs ): GAP v1.3.0 (M16) Five-Suite Release Benchmarks (bench/results/m16/m16_suites.json) M16 Suite &amp; Workload Spec &amp; ADR p50 / p95 Latency Throughput / Spee"
   },
   {
-    "title": "6. M8 & M9 Release Benchmarks (bench/results/m8/ & m9/) — Releases (M8–M22) & Benchmarks",
+    "title": "7. M8 & M9 Release Benchmarks (bench/results/m8/ & m9/) — Releases (M8–M23) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m8-m9-benchmarks",
     "snippet": "GAP v1.1 (M8) &amp; v1.2a (M9) Release Benchmarks (bench/results/m8/ &amp; m9/) Capability Suite Spec &amp; ADR p50 Latency (N=200 unless noted) Throughput Batching / Gate Execution Receipts",
-    "keywords": "6. M8 & M9 Release Benchmarks (bench/results/m8/ & m9/) Releases (M8–M22) & Benchmarks GAP v1.1 (M8) &amp; v1.2a (M9) Release Benchmarks (bench/results/m8/ &amp; m9/) Capability Suite Spec &amp; ADR p50 Latency (N=200 unless noted) Throughput Batching / Gate Execution Receipts (VC v2.0 + Merkle v2) REC-001..010 · ADR-029 2.537 ms (sync) · 0.035 ms ( BATCHED_ASYNC ) 390.2 ops/s · 26,674.5 ops/s 1 vs 200 flushes · PASS Vector NGC (Qdrant / pgvector / Chroma) VEC-001..012 · ADR-030 18.249 ms (Cedar pre-filter before ANN) 11,043.6 ops/"
+    "keywords": "7. M8 & M9 Release Benchmarks (bench/results/m8/ & m9/) Releases (M8–M23) & Benchmarks GAP v1.1 (M8) &amp; v1.2a (M9) Release Benchmarks (bench/results/m8/ &amp; m9/) Capability Suite Spec &amp; ADR p50 Latency (N=200 unless noted) Throughput Batching / Gate Execution Receipts (VC v2.0 + Merkle v2) REC-001..010 · ADR-029 2.537 ms (sync) · 0.035 ms ( BATCHED_ASYNC ) 390.2 ops/s · 26,674.5 ops/s 1 vs 200 flushes · PASS Vector NGC (Qdrant / pgvector / Chroma) VEC-001..012 · ADR-030 18.249 ms (Cedar pre-filter before ANN) 11,043.6 ops/"
   },
   {
-    "title": "7. Token Crossover, Transport & Recovery Telemetry (ADR-021) — Releases (M8–M22) & Benchmarks",
+    "title": "8. Token Crossover, Transport & Recovery Telemetry (ADR-021) — Releases (M8–M23) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#measured-benchmarks",
     "snippet": "Measured directly against compiled release binaries ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json , bench/results/m16/m16_suites.json , and bench/results/m17/m1",
-    "keywords": "7. Token Crossover, Transport & Recovery Telemetry (ADR-021) Releases (M8–M22) & Benchmarks Measured directly against compiled release binaries ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json , bench/results/m16/m16_suites.json , and bench/results/m17/m17_suites.json ): 651 tokens Constant MCP schema cost from N=10 to 1,000 tools (vs Direct-MCP: 203,421) 8.8 us / 102.9k/s M17 Pre-parse ResponseCache p50 &amp; ops/s (35.15x vs uncached, 58.5x vs M16) 7.61M / 748k/s Safe-Rust SPMC ring fan-out &amp; Diamond SQL"
+    "keywords": "8. Token Crossover, Transport & Recovery Telemetry (ADR-021) Releases (M8–M23) & Benchmarks Measured directly against compiled release binaries ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json , bench/results/m16/m16_suites.json , and bench/results/m17/m17_suites.json ): 651 tokens Constant MCP schema cost from N=10 to 1,000 tools (vs Direct-MCP: 203,421) 8.8 us / 102.9k/s M17 Pre-parse ResponseCache p50 &amp; ops/s (35.15x vs uncached, 58.5x vs M16) 7.61M / 748k/s Safe-Rust SPMC ring fan-out &amp; Diamond SQL"
   },
   {
     "title": "20 Invariants, OPT-001..016 & Paper",

@@ -39,7 +39,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu</span></span>
-          <span class="badge-ver">v2.2.0 (M22)</span>
+          <span class="badge-ver">v2.2.0 (M23)</span>
         </a>
       </div>
 
@@ -133,7 +133,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 43 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M22) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, OPT-001..016 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 43 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M23) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, OPT-001..016 &amp; Bài báo</a></li>
   </ul>
 </div>
     </nav>
@@ -200,7 +200,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 43 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M22) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, OPT-001..016 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 43 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M23) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, OPT-001..016 &amp; Bài báo</a></li>
   </ul>
 </div>
       </nav>
@@ -238,7 +238,7 @@
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
   <ul><li>Ví dụ trực quan đưa một endpoint OpenAPI REST vào <code>gap.toml</code> kèm gom batch <code>x-gap-in-param</code>.</li><li>So sánh toàn bộ 16 adapter NGC (hợp nhất 18 giao thức tính cả MCP và A2A v1.0).</li><li>Quy trình kiểm duyệt Propose-Not-Activate trước khi xuất bản snapshot mới.</li></ul>
 </section>
-        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#rest-to-gap-walkthrough">Từ REST JSON đến Nhánh Đồ thị Chỉ với Khai báo</a><a class="toc-inline-link" href="#six-connectors">Toàn bộ 16 Adapter NGC &amp; 18 Giao thức (<code>ADR-030</code>, <code>ADR-032</code>..<code>064</code>)</a><a class="toc-inline-link" href="#propose-not-activate">Quy trình Duyệt An toàn: Propose-Not-Activate</a></nav></details>
+        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#rest-to-gap-walkthrough">Từ REST JSON đến Nhánh Đồ thị Chỉ với Khai báo</a><a class="toc-inline-link" href="#six-connectors">Toàn bộ 16 Adapter NGC &amp; 18 Giao thức (<code>ADR-030</code>, <code>ADR-032</code>..<code>067</code>)</a><a class="toc-inline-link" href="#propose-not-activate">Quy trình Duyệt An toàn: Propose-Not-Activate</a></nav></details>
 
         <section id="rest-to-gap-walkthrough" tabindex="-1" class="doc-section">
   <h2>Từ REST JSON đến Nhánh Đồ thị Chỉ với Khai báo</h2>
@@ -292,7 +292,7 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
   <li><strong><code>trust = "T1"</code>:</strong> Nhánh đã được quản trị viên duyệt và ghim mã băm <code>spec_hash</code> / <code>desc_hash</code> chống sửa lén.</li>
 </ul>
 </section><section id="six-connectors" tabindex="-1" class="doc-section">
-  <h2>Toàn bộ 16 Adapter NGC &amp; 18 Giao thức (<code>ADR-030</code>, <code>ADR-032</code>..<code>064</code>)</h2>
+  <h2>Toàn bộ 16 Adapter NGC &amp; 18 Giao thức (<code>ADR-030</code>, <code>ADR-032</code>..<code>067</code>)</h2>
   <div tabindex="0" role="region" aria-labelledby="cap-ac82b889" class="table-wrapper">
   <table class="data-table" style="--col-2: &quot;Nguồn Dữ liệu&quot;; --col-3: &quot;Cơ chế Batch &amp; Bảo vệ&quot;;">
     <caption id="cap-ac82b889">16 Native Graph Connectors chuẩn hóa hợp đồng protobuf NGC v1 (18 giao thức tính cả MCP &amp; A2A v1.0)</caption>
@@ -302,7 +302,7 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
 <tr><th scope="row"><code>gap-ngc-graphql</code></th><td>GraphQL subgraphs, Fed v2, Hasura, Prisma</td><td>Gom lô <code>_in</code> <code>foreach</code>, luồng SSE + <code>@pii</code>, nhập Apollo Fed v2 / Prisma qua <code>gap-net</code>.</td></tr>
 <tr><th scope="row"><code>gap-ngc-grpc</code></th><td>Dịch vụ gRPC / Protobuf</td><td>Biên dịch <code>.proto</code> thuần Rust bằng <code>protox</code>, hỗ trợ TLS/mTLS qua <code>gap-net</code>.</td></tr>
 <tr><th scope="row"><code>gap-ngc-cli</code></th><td>Công cụ dòng lệnh nội bộ</td><td>Cô lập bắt buộc trong OS sandbox Bubblewrap / Seatbelt với biến môi trường giới hạn.</td></tr>
-<tr><th scope="row"><code>gap-ngc-code</code></th><td>Kho mã nguồn đa ngôn ngữ</td><td>Phân tích AST qua <code>tree-sitter</code> giúp giảm tới 208x token đọc mã nguồn.</td></tr>
+<tr><th scope="row"><code>gap-ngc-code</code></th><td>Kho mã nguồn đa ngôn ngữ</td><td>Phân tích AST <code>tree-sitter</code> (<code>24</code> ngôn ngữ với <code>lang-extended</code>) + sandbox WASM <code>wasmi</code> thuần Rust (<code>ADR-061</code>, <code>ADR-067</code>).</td></tr>
 <tr><th scope="row"><strong><code>gap-ngc-vector</code></strong></th><td>Qdrant, <code>pgvector</code>, Chroma</td><td>Adapter Zero-ML đẩy tiền lọc Cedar <code>EmbeddingSpace</code> + <code>tenant_id</code> trước ANN + <code>foreach</code> (<strong>11.044 ops/s</strong>, <code>8/200</code> calls).</td></tr>
 <tr><th scope="row"><strong><code>gap-ngc-peer</code></strong></th><td>Nút GAP từ xa &amp; A2A v1.0 (<code>[branches.a2a]</code>)</td><td>Liên kết siêu đồ thị tiền tố <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code>, <code>Sketch</code> muối tenant, mTLS SPIFFE + RFC 8693, <code>GapNetA2aTransport</code> không forward bearer token.</td></tr>
 <tr><th scope="row"><strong><code>gap-ngc-ndc</code></strong></th><td>Hasura NDC v0.2 / OpenDD</td><td>Gom lô 1-RT <code>variables[]</code> <code>foreach</code> (<strong>183,0k ops/s</strong>), chống trùng alias, ép tenant procedure mảng &amp; kiểm tra <code>verify_rows_tenant</code>.</td></tr>
@@ -311,8 +311,8 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
 <tr><th scope="row"><strong><code>gap-ngc-browser</code></strong></th><td>Trình duyệt CDP AXTree &amp; WebMCP</td><td>Adapter 0-ML qua CDP WS ghim DNS, WebMCP <code>Permissions-Policy</code>, <code>typeSecret</code> &amp; <code>KillSwitch</code> (<code>ADR-055</code>).</td></tr>
 <tr><th scope="row"><strong><code>gap-ngc-computer</code></strong></th><td>Desktop Accessibility (AX)</td><td>Driver OS fixed-argv không shell, allowlist app &amp; <code>gap-approval-v2</code> (<code>ADR-056</code>).</td></tr>
 <tr><th scope="row"><strong><code>gap-ngc-lsp</code></strong></th><td>LSP Bridge lười trong sandbox</td><td>Khởi động lười theo ngôn ngữ, binary ghim <code>sha256</code>, URI giới hạn <code>root_dir</code>, refactor cần <code>gap-approval-v2</code> (<code>ADR-062</code>).</td></tr>
-<tr><th scope="row"><strong><code>gap-ngc-docs</code></strong></th><td>Obsidian, Docs, PDF &amp; Office 2 tầng</td><td>Vectorless mặc định; PDF <code>lopdf</code> thuần Rust &amp; OOXML; lọc <code>denied_globs</code>/<code>denied_tags</code> &amp; <code>.canvas</code>; chặn zip-bomb/XXE/symlink (<code>ADR-063</code>).</td></tr>
-<tr><th scope="row"><strong><code>gap-ngc-media</code></strong></th><td>Timeline media &amp; <code>ArtifactRef</code></td><td>Không base64 nội tuyến, checkpoint nối tiếp, giới hạn chi phí Cedar &amp; render <code>ffmpeg</code>/<code>remotion</code> cô lập tenant (<code>ADR-064</code>).</td></tr></tbody>
+<tr><th scope="row"><strong><code>gap-ngc-docs</code></strong></th><td>Obsidian, Docs, PDF, Office &amp; UNO trực tiếp</td><td>Vectorless mặc định; PDF <code>lopdf</code> &amp; OOXML; lọc <code>denied_globs</code>/<code>denied_tags</code> &amp; <code>.canvas</code>; cầu nối LibreOffice UNO <code>.oxt</code> trực tiếp (<code>ADR-063</code>, <code>ADR-065</code>).</td></tr>
+<tr><th scope="row"><strong><code>gap-ngc-media</code></strong></th><td>Timeline media, <code>ArtifactRef</code> &amp; Video AI</td><td>Không base64 nội tuyến, checkpoint nối tiếp, giới hạn chi phí Cedar, <code>ffmpeg</code>/<code>remotion</code> &amp; <code>ComfyUI</code>/<code>Veo</code>/<code>Kling</code>/<code>OmniStudio</code> qua <code>gap-net</code> (<code>ADR-064</code>, <code>ADR-066</code>).</td></tr></tbody>
   </table>
 </div><p>Toàn bộ adapter HTTP/gRPC đi ra đều đi qua tầng L2 <code>gap-net</code> (<code>ADR-033</code>, kiểm định qua <code>tools/check_egress.py</code>) và truyền khung <code>SlotRows</code> bị chặn biên qua <code>ForeachCollector</code> dùng chung (<code>ADR-035</code>). Kết nối thứ 12 là máy chủ MCP (gọi ra qua <code>gap_mcp_bridge</code>) và thứ 13 là Agent A2A v1.0 (<code>[branches.a2a]</code> / <code>InProcessTaskTransport</code>).</p>
 </section><section id="propose-not-activate" tabindex="-1" class="doc-section">
@@ -342,7 +342,7 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-23, ADR-001..064, OPT-001..016 và số liệu thực nghiệm M8/M9/M16/M17/M21/M22 cùng cổng kiểm chứng.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-23, ADR-001..067, OPT-001..016 và số liệu thực nghiệm M8/M9/M16/M17/M21/M22/M23 cùng cổng kiểm chứng.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>
@@ -359,7 +359,7 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
       <div class="toc-sticky scroller">
         <p class="toc-title">Trong trang này</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="Mục lục bài viết">
-          <a class="toc-link" href="#rest-to-gap-walkthrough">Từ REST JSON đến Nhánh Đồ thị Chỉ với Khai báo</a><a class="toc-link" href="#six-connectors">Toàn bộ 16 Adapter NGC &amp; 18 Giao thức (<code>ADR-030</code>, <code>ADR-032</code>..<code>064</code>)</a><a class="toc-link" href="#propose-not-activate">Quy trình Duyệt An toàn: Propose-Not-Activate</a>
+          <a class="toc-link" href="#rest-to-gap-walkthrough">Từ REST JSON đến Nhánh Đồ thị Chỉ với Khai báo</a><a class="toc-link" href="#six-connectors">Toàn bộ 16 Adapter NGC &amp; 18 Giao thức (<code>ADR-030</code>, <code>ADR-032</code>..<code>067</code>)</a><a class="toc-link" href="#propose-not-activate">Quy trình Duyệt An toàn: Propose-Not-Activate</a>
         </nav>
       </div>
     </aside>

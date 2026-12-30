@@ -554,11 +554,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Từ REST JSON đến Nhánh Đồ thị Chỉ với Khai báo 18 Giao thức & 16 Kết nối (NGC) Với endpoint REST GET /customers/{id} đi kèm endpoint gom danh sách GET /customers?ids=1,2,3 , chỉ cần gắn khối \"x-gap-in-param\" ngay trong đặc tả OpenAPI (trích nguyên văn từ examples/walking-skeleton/shop.openapi.json ): json examples/walking-skeleton/shop.openapi.json Sau đó khai báo nhánh OpenAPI đó trong gap.toml : toml gap.toml — Khai báo Nhánh OpenAPI id = \"shop\" : Định danh nhánh dùng đặt tiền tố kiểu biên dịch ( shop_CustomersResult , sh"
   },
   {
-    "title": "Toàn bộ 16 Adapter NGC & 18 Giao thức (ADR-030, ADR-032..064) — 18 Giao thức & 16 Kết nối (NGC)",
+    "title": "Toàn bộ 16 Adapter NGC & 18 Giao thức (ADR-030, ADR-032..067) — 18 Giao thức & 16 Kết nối (NGC)",
     "section": "Kết nối Dữ liệu (NGC)",
     "href": "vi/connectors/overview.html#six-connectors",
     "snippet": "16 Native Graph Connectors chuẩn hóa hợp đồng protobuf NGC v1 (18 giao thức tính cả MCP &amp; A2A v1.0) Crate Adapter Nguồn Dữ liệu Cơ chế Batch &amp; Bảo vệ gap-ngc-openapi OpenAPI 3.0 / RE",
-    "keywords": "Toàn bộ 16 Adapter NGC & 18 Giao thức (ADR-030, ADR-032..064) 18 Giao thức & 16 Kết nối (NGC) 16 Native Graph Connectors chuẩn hóa hợp đồng protobuf NGC v1 (18 giao thức tính cả MCP &amp; A2A v1.0) Crate Adapter Nguồn Dữ liệu Cơ chế Batch &amp; Bảo vệ gap-ngc-openapi OpenAPI 3.0 / REST JSON Hỗ trợ gom lô qua x-gap-in-param + ghim IP qua gap-net . gap-ngc-sql SQLite / PostgreSQL Ánh xạ bảng &amp; khóa ngoại thành cạnh đồ thị gom lô IN (...) . gap-ngc-graphql GraphQL subgraphs, Fed v2, Hasura, Prisma Gom lô _in foreach , luồng SSE + @pii , "
+    "keywords": "Toàn bộ 16 Adapter NGC & 18 Giao thức (ADR-030, ADR-032..067) 18 Giao thức & 16 Kết nối (NGC) 16 Native Graph Connectors chuẩn hóa hợp đồng protobuf NGC v1 (18 giao thức tính cả MCP &amp; A2A v1.0) Crate Adapter Nguồn Dữ liệu Cơ chế Batch &amp; Bảo vệ gap-ngc-openapi OpenAPI 3.0 / REST JSON Hỗ trợ gom lô qua x-gap-in-param + ghim IP qua gap-net . gap-ngc-sql SQLite / PostgreSQL Ánh xạ bảng &amp; khóa ngoại thành cạnh đồ thị gom lô IN (...) . gap-ngc-graphql GraphQL subgraphs, Fed v2, Hasura, Prisma Gom lô _in foreach , luồng SSE + @pii , "
   },
   {
     "title": "Quy trình Duyệt An toàn: Propose-Not-Activate — 18 Giao thức & 16 Kết nối (NGC)",
@@ -621,14 +621,14 @@ window.GAP_SEARCH_INDEX = [
     "section": "Tích hợp AI Agent",
     "href": "vi/agents/agent-skill.html",
     "snippet": "Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi.",
-    "keywords": "Tải Skill cho AI Agent Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi. Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.2.0 — gồm 18 giao thức hợp nhất (lsp, docs/Obsidian/PDF/Office, media ArtifactRef), hồ sơ [a2a] 2 tầng, Tree-sitter 0.27 vectorless AST, Động cơ Thích ứng M21 ([engine], OPT-001..016), 43/43 crate không unsafe, 64 ADR, Computer Use, System-1 Decision v2, vòng đệm LMAX Disruptor, GAPB v1, 0-3 chế độ truyền tải động và Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
+    "keywords": "Tải Skill cho AI Agent Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi. Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.2.0 — gồm 18 giao thức hợp nhất (lsp, cầu nối LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & provider video ComfyUI/Veo/Kling/OmniStudio), 24 ngôn ngữ AST + sandbox wasmi, hồ sơ [a2a] 2 tầng, Động cơ Thích ứng M21 ([engine], OPT-001..016), 43/43 crate không unsafe, 67 ADR, Computer Use, System-1 Decision v2, vòng đệm LMAX Disruptor, GAPB v1, 0-3 chế độ truyền tải động và Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
   },
   {
     "title": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời) — Tải Skill cho AI Agent",
     "section": "Tích hợp AI Agent",
     "href": "vi/agents/agent-skill.html#download-bundle",
     "snippet": "Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn agentskills.io từ skills/gap-protocol/ . AI Agent chỉ nạp mục lục SKILL.md ngắn gọn (~95 dòng) và tự",
-    "keywords": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời) Tải Skill cho AI Agent Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn agentskills.io từ skills/gap-protocol/ . AI Agent chỉ nạp mục lục SKILL.md ngắn gọn (~95 dòng) và tự tra cứu các file tham chiếu khi cần viết cấu hình hoặc mã Rust. Kết hợp cùng Bách khoa GAP Wiki để tra nhanh khái niệm và 64 ADR. agentskills.io · Gói Đã Xác Thực Tải Gói Skill gap-protocol cho AI Agent Đóng gói đầy đủ tài liệu hướng dẫn, file cấu hình mẫu, l"
+    "keywords": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời) Tải Skill cho AI Agent Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn agentskills.io từ skills/gap-protocol/ . AI Agent chỉ nạp mục lục SKILL.md ngắn gọn (~95 dòng) và tự tra cứu các file tham chiếu khi cần viết cấu hình hoặc mã Rust. Kết hợp cùng Bách khoa GAP Wiki để tra nhanh khái niệm và 67 ADR. agentskills.io · Gói Đã Xác Thực Tải Gói Skill gap-protocol cho AI Agent Đóng gói đầy đủ tài liệu hướng dẫn, file cấu hình mẫu, l"
   },
   {
     "title": "2. Cài Nhanh Theo Từng Công Cụ AI Coding — Tải Skill cho AI Agent",
@@ -725,8 +725,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "GAP Wiki — Khái niệm & 67 ADR",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/index.html",
-    "snippet": "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks), toàn bộ 64 Quyết định Kiến trúc (ADR-001..064) và OPT-001..016.",
-    "keywords": "GAP Wiki — Khái niệm & 67 ADR Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks), toàn bộ 64 Quyết định Kiến trúc (ADR-001..064) và OPT-001..016. Bách khoa toàn thư tương tác của Graph Agent Protocol: khám phá trực quan 6 trụ cột qua đồ thị tri thức, tìm nhanh khái niệm A-Z kèm backlinks (gồm OPT-001..016 và M22 ADR-060..064), và tra cứu toàn bộ 64 Quyết định Kiến trúc (ADR-001 tới ADR-064)."
+    "snippet": "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks), toàn bộ 67 Quyết định Kiến trúc (ADR-001..067) và OPT-001..016.",
+    "keywords": "GAP Wiki — Khái niệm & 67 ADR Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks), toàn bộ 67 Quyết định Kiến trúc (ADR-001..067) và OPT-001..016. Bách khoa toàn thư tương tác của Graph Agent Protocol: khám phá trực quan 6 trụ cột qua đồ thị tri thức, tìm nhanh khái niệm A-Z kèm backlinks (gồm OPT-001..016 và M22–M23 ADR-060..067), và tra cứu toàn bộ 67 Quyết định Kiến trúc (ADR-001 tới ADR-067)."
   },
   {
     "title": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác — GAP Wiki — Khái niệm & 67 ADR",
@@ -746,8 +746,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "3. Bảng Tra Toàn Bộ 67 ADR (ADR-001..ADR-067) — GAP Wiki — Khái niệm & 67 ADR",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/index.html#adr-ledger",
-    "snippet": "Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 64 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-064) ADR Ti",
-    "keywords": "3. Bảng Tra Toàn Bộ 67 ADR (ADR-001..ADR-067) GAP Wiki — Khái niệm & 67 ADR Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 64 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-064) ADR Tiêu đề (Nhân bản từ 01-DECISIONS.md) Trạng thái Quyết định Kiến trúc Chính ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL S"
+    "snippet": "Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 67 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-067) ADR Ti",
+    "keywords": "3. Bảng Tra Toàn Bộ 67 ADR (ADR-001..ADR-067) GAP Wiki — Khái niệm & 67 ADR Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 67 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-067) ADR Tiêu đề (Nhân bản từ 01-DECISIONS.md) Trạng thái Quyết định Kiến trúc Chính ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL S"
   },
   {
     "title": "Wiki — 49 Mã lỗi & 43 Crates",
@@ -799,60 +799,67 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Bản đồ Kiến trúc 43 Crates Rust (Phân tầng L0-L6) Tra cứu CLI, Runbooks & 43 Crates Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn ( tools/check_layers.py trên 43 crates; cổng egress kiểm định bởi tools/check_egress.py ). Bấm vào từng tầng để lọc nhanh:"
   },
   {
-    "title": "Lịch sử Phiên bản (M8–M22) & Đo đạc",
+    "title": "Lịch sử Phiên bản (M8–M23) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html",
-    "snippet": "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M22 Tri thức Vectorless & Media), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 và cổng kiểm chứng.",
-    "keywords": "Lịch sử Phiên bản (M8–M22) & Đo đạc Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M22 Tri thức Vectorless & Media), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 và cổng kiểm chứng. Lịch sử phát hành qua các cột mốc M8 đến M22 (GAP v1.1 đến v2.2.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
+    "snippet": "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M23 LibreOffice UNO, Video AI & 24 Ngôn ngữ AST/WASM), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 và cổng kiểm chứng.",
+    "keywords": "Lịch sử Phiên bản (M8–M23) & Đo đạc Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M23 LibreOffice UNO, Video AI & 24 Ngôn ngữ AST/WASM), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 và cổng kiểm chứng. Lịch sử phát hành qua các cột mốc M8 đến M23 (GAP v1.1 đến v2.2.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
   },
   {
-    "title": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.2.0 (M22) — Lịch sử Phiên bản (M8–M22) & Đo đạc",
+    "title": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.2.0 (M23) — Lịch sử Phiên bản (M8–M23) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m8-m15-history",
     "snippet": "GAP v2.2.0 (Cột mốc M23 · 2026-12-30 · 43/43 không unsafe · 18 giao thức · 67 ADR · 198/198 WP · 24 ngôn ngữ AST): Bổ sung tiện ích .oxt &amp; cầu nối LibreOffice UNO trực tiếp ( ADR-065 , D",
-    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.2.0 (M22) Lịch sử Phiên bản (M8–M22) & Đo đạc GAP v2.2.0 (Cột mốc M23 · 2026-12-30 · 43/43 không unsafe · 18 giao thức · 67 ADR · 198/198 WP · 24 ngôn ngữ AST): Bổ sung tiện ích .oxt &amp; cầu nối LibreOffice UNO trực tiếp ( ADR-065 , DOC-013 .. 016 ), connector video/phim AI ( ComfyUI , Veo , Kling , OmniStudio qua gap-net L2, ADR-066 , MED-009 .. 014 ) và 5 ngôn ngữ Swift / Kotlin / SQL / Protobuf / GraphQL + sandbox wasmi WASM ( ADR-067 , KGR-013 .. 016 ). Đo thực tế bench/results/m23/ ( "
+    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.2.0 (M23) Lịch sử Phiên bản (M8–M23) & Đo đạc GAP v2.2.0 (Cột mốc M23 · 2026-12-30 · 43/43 không unsafe · 18 giao thức · 67 ADR · 198/198 WP · 24 ngôn ngữ AST): Bổ sung tiện ích .oxt &amp; cầu nối LibreOffice UNO trực tiếp ( ADR-065 , DOC-013 .. 016 ), connector video/phim AI ( ComfyUI , Veo , Kling , OmniStudio qua gap-net L2, ADR-066 , MED-009 .. 014 ) và 5 ngôn ngữ Swift / Kotlin / SQL / Protobuf / GraphQL + sandbox wasmi WASM ( ADR-067 , KGR-013 .. 016 ). Đo thực tế bench/results/m23/ ( "
   },
   {
-    "title": "2. Số liệu Benchmark GAP v2.1.1 (M22) (bench/results/m22/) — Lịch sử Phiên bản (M8–M22) & Đo đạc",
+    "title": "2. Số liệu Benchmark GAP v2.2.0 (M23) (bench/results/m23/) — Lịch sử Phiên bản (M8–M23) & Đo đạc",
+    "section": "Vận hành & Tra cứu",
+    "href": "vi/reference/releases-and-benchmarks.html#m23-benchmarks",
+    "snippet": "Đo trực tiếp trên binary release đã biên dịch ( bench/results/m23/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 lõi, rustc 1.98.1 , commit gốc ef50c87 , sche",
+    "keywords": "2. Số liệu Benchmark GAP v2.2.0 (M23) (bench/results/m23/) Lịch sử Phiên bản (M8–M23) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m23/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 lõi, rustc 1.98.1 , commit gốc ef50c87 , schema_version: &quot;gapbench-m23/v1&quot; , all_m23_gates_pass: true ): Bộ 3 Benchmark Phát hành GAP v2.2.0 (M23) (bench/results/m23/) Cổng M23 Đặc tả &amp; ADR Độ trễ p50 / p95 Mức giảm / Tỷ lệ đạt An toàn / Kết luận G-M23-1 Cầu nối LibreOffice UNO Trực tiếp ( "
+  },
+  {
+    "title": "3. Số liệu Benchmark GAP v2.1.1 (M22) (bench/results/m22/) — Lịch sử Phiên bản (M8–M23) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m22-benchmarks",
     "snippet": "Đo trực tiếp trên binary release đã biên dịch ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 lõi, rustc 1.100.1 , commit gốc 5709eee / c12",
-    "keywords": "2. Số liệu Benchmark GAP v2.1.1 (M22) (bench/results/m22/) Lịch sử Phiên bản (M8–M22) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 lõi, rustc 1.100.1 , commit gốc 5709eee / c120911 , schema_version: &quot;gapbench-m22/v1&quot; , all_m22_gates_pass: true ): Bộ 4 Benchmark Phát hành GAP v2.1.1 (M22) (bench/results/m22/) Cổng M22 Đặc tả &amp; ADR Độ trễ p50 / p99 Mức giảm / Tỷ lệ đạt An toàn / Kết luận G-M22-1 Code Vectorless AST &amp;"
+    "keywords": "3. Số liệu Benchmark GAP v2.1.1 (M22) (bench/results/m22/) Lịch sử Phiên bản (M8–M23) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m22/*.json , Darwin 25.6.0 x86_64 , Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz , 16 lõi, rustc 1.100.1 , commit gốc 5709eee / c120911 , schema_version: &quot;gapbench-m22/v1&quot; , all_m22_gates_pass: true ): Bộ 4 Benchmark Phát hành GAP v2.1.1 (M22) (bench/results/m22/) Cổng M22 Đặc tả &amp; ADR Độ trễ p50 / p99 Mức giảm / Tỷ lệ đạt An toàn / Kết luận G-M22-1 Code Vectorless AST &amp;"
   },
   {
-    "title": "3. Số liệu Benchmark Động cơ Thích ứng GAP v2.0.0 (M21) (bench/results/m21/) — Lịch sử Phiên bản (M8–M22) & Đo đạc",
+    "title": "4. Số liệu Benchmark Động cơ Thích ứng GAP v2.0.0 (M21) (bench/results/m21/) — Lịch sử Phiên bản (M8–M23) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m21-benchmarks",
     "snippet": "Đo trực tiếp trên binary release đã biên dịch ( bench/results/m21/m21-results.json , commit b38feda , macos x86_64 , SIMD Avx2 / 16 lõi / cache line 64 B , seed 5134473342663852033 , all_m21",
-    "keywords": "3. Số liệu Benchmark Động cơ Thích ứng GAP v2.0.0 (M21) (bench/results/m21/) Lịch sử Phiên bản (M8–M22) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m21/m21-results.json , commit b38feda , macos x86_64 , SIMD Avx2 / 16 lõi / cache line 64 B , seed 5134473342663852033 , all_m21_gates_pass: true ): Bộ 6 Benchmark Phát hành Động cơ Thích ứng GAP v2.0.0 (M21) (bench/results/m21/m21-results.json) Bộ Năng lực M21 Đặc tả &amp; ADR Độ trễ p50 / p99 Thông lượng / Giảm tải / Tăng tốc An toàn / Cổng Suite 1: redactor_aho_corasick ( 1.000 bí m"
+    "keywords": "4. Số liệu Benchmark Động cơ Thích ứng GAP v2.0.0 (M21) (bench/results/m21/) Lịch sử Phiên bản (M8–M23) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m21/m21-results.json , commit b38feda , macos x86_64 , SIMD Avx2 / 16 lõi / cache line 64 B , seed 5134473342663852033 , all_m21_gates_pass: true ): Bộ 6 Benchmark Phát hành Động cơ Thích ứng GAP v2.0.0 (M21) (bench/results/m21/m21-results.json) Bộ Năng lực M21 Đặc tả &amp; ADR Độ trễ p50 / p99 Thông lượng / Giảm tải / Tăng tốc An toàn / Cổng Suite 1: redactor_aho_corasick ( 1.000 bí m"
   },
   {
-    "title": "4. Số liệu Benchmark LMAX & Nhị phân GAPB GAP v1.4.0 (M17) (bench/results/m17/) — Lịch sử Phiên bản (M8–M22) & Đo đạc",
+    "title": "5. Số liệu Benchmark LMAX & Nhị phân GAPB GAP v1.4.0 (M17) (bench/results/m17/) — Lịch sử Phiên bản (M8–M23) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m17-benchmarks",
     "snippet": "Đo trực tiếp trên binary release đã biên dịch ( bench/results/m17/m17_suites.json , macos/x86_64 , seed 0x4741504D31370001 , all_m17_gates_pass: true ): Bộ 6 Benchmark Phát hành GAP v1.4.0 (",
-    "keywords": "4. Số liệu Benchmark LMAX & Nhị phân GAPB GAP v1.4.0 (M17) (bench/results/m17/) Lịch sử Phiên bản (M8–M22) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m17/m17_suites.json , macos/x86_64 , seed 0x4741504D31370001 , all_m17_gates_pass: true ): Bộ 6 Benchmark Phát hành GAP v1.4.0 (M17) (bench/results/m17/m17_suites.json) Bộ Năng lực M17 Đặc tả &amp; ADR Độ trễ p50 / p95 Thông lượng / Tăng tốc An toàn / Cổng Suite 1: Vòng đệm LMAX ( 1P-1C / 4P-1C / 1P-4C ) RUN-100..102 · ADR-051 SPMC: 354 / 487 ns · SPSC: 306 / 428 ns · MPSC Adapt/Spin: "
+    "keywords": "5. Số liệu Benchmark LMAX & Nhị phân GAPB GAP v1.4.0 (M17) (bench/results/m17/) Lịch sử Phiên bản (M8–M23) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m17/m17_suites.json , macos/x86_64 , seed 0x4741504D31370001 , all_m17_gates_pass: true ): Bộ 6 Benchmark Phát hành GAP v1.4.0 (M17) (bench/results/m17/m17_suites.json) Bộ Năng lực M17 Đặc tả &amp; ADR Độ trễ p50 / p95 Thông lượng / Tăng tốc An toàn / Cổng Suite 1: Vòng đệm LMAX ( 1P-1C / 4P-1C / 1P-4C ) RUN-100..102 · ADR-051 SPMC: 354 / 487 ns · SPSC: 306 / 428 ns · MPSC Adapt/Spin: "
   },
   {
-    "title": "5. Số liệu Benchmark GAP v1.3.0 (M16) (bench/results/m16/) — Lịch sử Phiên bản (M8–M22) & Đo đạc",
+    "title": "6. Số liệu Benchmark GAP v1.3.0 (M16) (bench/results/m16/) — Lịch sử Phiên bản (M8–M23) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m16-benchmarks",
     "snippet": "Đo trực tiếp trên binary release đã biên dịch ( bench/results/m16/m16_suites.json , seed tất định 0x4741504D31360001 , all_m16_gates_pass: true ; HTTP/3 QUIC hai ngăn xếp tiếp tục được xác m",
-    "keywords": "5. Số liệu Benchmark GAP v1.3.0 (M16) (bench/results/m16/) Lịch sử Phiên bản (M8–M22) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m16/m16_suites.json , seed tất định 0x4741504D31360001 , all_m16_gates_pass: true ; HTTP/3 QUIC hai ngăn xếp tiếp tục được xác minh qua crates/gap-transport/tests/http3.rs và crates/gap-server/tests/http3_dual_stack.rs ): Bộ 5 Benchmark Phát hành GAP v1.3.0 (M16) (bench/results/m16/m16_suites.json) Bộ Năng lực M16 Đặc tả &amp; ADR Độ trễ p50 / p95 Thông lượng / Tăng tốc An toàn / Cổng "
+    "keywords": "6. Số liệu Benchmark GAP v1.3.0 (M16) (bench/results/m16/) Lịch sử Phiên bản (M8–M23) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m16/m16_suites.json , seed tất định 0x4741504D31360001 , all_m16_gates_pass: true ; HTTP/3 QUIC hai ngăn xếp tiếp tục được xác minh qua crates/gap-transport/tests/http3.rs và crates/gap-server/tests/http3_dual_stack.rs ): Bộ 5 Benchmark Phát hành GAP v1.3.0 (M16) (bench/results/m16/m16_suites.json) Bộ Năng lực M16 Đặc tả &amp; ADR Độ trễ p50 / p95 Thông lượng / Tăng tốc An toàn / Cổng "
   },
   {
-    "title": "6. Số liệu Benchmark M8 & M9 (bench/results/m8/ & m9/) — Lịch sử Phiên bản (M8–M22) & Đo đạc",
+    "title": "7. Số liệu Benchmark M8 & M9 (bench/results/m8/ & m9/) — Lịch sử Phiên bản (M8–M23) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m8-m9-benchmarks",
     "snippet": "Số liệu Đo Thực tế GAP v1.1 (M8) &amp; v1.2a (M9) bản Release (bench/results/m8/ &amp; m9/) Bộ Năng lực Đặc tả &amp; ADR Độ trễ p50 (N=200 trừ khi ghi rõ) Thông lượng Gom lô / Cổng Biên nhận",
-    "keywords": "6. Số liệu Benchmark M8 & M9 (bench/results/m8/ & m9/) Lịch sử Phiên bản (M8–M22) & Đo đạc Số liệu Đo Thực tế GAP v1.1 (M8) &amp; v1.2a (M9) bản Release (bench/results/m8/ &amp; m9/) Bộ Năng lực Đặc tả &amp; ADR Độ trễ p50 (N=200 trừ khi ghi rõ) Thông lượng Gom lô / Cổng Biên nhận Thực thi (VC v2.0 + Merkle v2) REC-001..010 · ADR-029 2,537 ms (đồng bộ) · 0,035 ms ( BATCHED_ASYNC ) 390,2 ops/s · 26.674,5 ops/s 1 vs 200 flushes · PASS Vector NGC (Qdrant / pgvector / Chroma) VEC-001..012 · ADR-030 18,249 ms (tiền lọc Cedar trước ANN) 11.0"
+    "keywords": "7. Số liệu Benchmark M8 & M9 (bench/results/m8/ & m9/) Lịch sử Phiên bản (M8–M23) & Đo đạc Số liệu Đo Thực tế GAP v1.1 (M8) &amp; v1.2a (M9) bản Release (bench/results/m8/ &amp; m9/) Bộ Năng lực Đặc tả &amp; ADR Độ trễ p50 (N=200 trừ khi ghi rõ) Thông lượng Gom lô / Cổng Biên nhận Thực thi (VC v2.0 + Merkle v2) REC-001..010 · ADR-029 2,537 ms (đồng bộ) · 0,035 ms ( BATCHED_ASYNC ) 390,2 ops/s · 26.674,5 ops/s 1 vs 200 flushes · PASS Vector NGC (Qdrant / pgvector / Chroma) VEC-001..012 · ADR-030 18,249 ms (tiền lọc Cedar trước ANN) 11.0"
   },
   {
-    "title": "7. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (ADR-021) — Lịch sử Phiên bản (M8–M22) & Đo đạc",
+    "title": "8. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (ADR-021) — Lịch sử Phiên bản (M8–M23) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#measured-benchmarks",
     "snippet": "Trích trực tiếp từ binary release đã biên dịch ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json , bench/results/m16/m16_suites.json và bench/results/m17/m17_suites",
-    "keywords": "7. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (ADR-021) Lịch sử Phiên bản (M8–M22) & Đo đạc Trích trực tiếp từ binary release đã biên dịch ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json , bench/results/m16/m16_suites.json và bench/results/m17/m17_suites.json ): 651 tokens Chi phí schema MCP cố định từ N=10 tới 1.000 tools (vs Direct-MCP: 203.421) 8,8 us / 102,9k/s Tiền phân tích ResponseCache p50 &amp; ops/s (35,15x vs chưa cache, 58,5x vs M16) 7,61M / 748k/s Phát tán SPMC thuần Rust &amp; ghi Audit WAL kim "
+    "keywords": "8. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (ADR-021) Lịch sử Phiên bản (M8–M23) & Đo đạc Trích trực tiếp từ binary release đã biên dịch ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json , bench/results/m16/m16_suites.json và bench/results/m17/m17_suites.json ): 651 tokens Chi phí schema MCP cố định từ N=10 tới 1.000 tools (vs Direct-MCP: 203.421) 8,8 us / 102,9k/s Tiền phân tích ResponseCache p50 &amp; ops/s (35,15x vs chưa cache, 58,5x vs M16) 7,61M / 748k/s Phát tán SPMC thuần Rust &amp; ghi Audit WAL kim "
   },
   {
     "title": "20 Bất biến, OPT-001..016 & Bài báo",
