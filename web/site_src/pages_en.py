@@ -49,7 +49,7 @@ def build_en_part1() -> dict[str, dict]:
         ],
         "home_hero_html": f"""<header class="home-hero">
   <div class="home-hero-top">
-    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.2.0 · 18 Protocols, Vectorless AST/Docs &amp; Media</span>
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.2.0 · M23 Live UNO, AI Video &amp; 24-Lang AST/WASM</span>
     __COPY_MD_SLOT__
   </div>
   <h1 id="article-title" tabindex="-1">One typed supergraph for every AI tool.</h1>
@@ -71,7 +71,7 @@ def build_en_part1() -> dict[str, dict]:
         <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
         <span>gap-cli v2.2.0</span>
       </div>
-      <span>M22 Vectorless · 18 Protocols</span>
+      <span>M23 · 18 Protocols · 24-Lang AST</span>
     </div>
     <pre><code><span class="t-prompt">$</span> <span class="t-cmd">gap init my-shop-gw &amp;&amp; cd my-shop-gw</span>
 <span class="t-prompt">$</span> <span class="t-cmd">gap doctor --config gap.toml</span>
@@ -349,7 +349,7 @@ def build_en_part1() -> dict[str, dict]:
   </a>
   <a class="pillar-card" href="{esc(u('releases-and-benchmarks'))}">
     <h3>Releases &amp; Benchmarks</h3>
-    <p>v1.1–v2.2.0 changelog, M22 Vectorless AST/LSP/Docs/Media &amp; M21 Adaptive Engine.</p>
+    <p>v1.1–v2.2.0 changelog, M23 Live UNO/AI Video/WASM, M22 Vectorless &amp; M21 Adaptive Engine.</p>
   </a>
 </div>""",
             },
@@ -394,7 +394,7 @@ def build_en_part1() -> dict[str, dict]:
       <source src="{esc(a('media/gap-promo-en.mp4'))}" type="video/mp4" />
       Your browser does not support MP4 playback (<a href="{esc(a('media/gap-promo-en.mp4'))}">download English MP4</a>).
     </video>
-    <p class="diagram-caption">18 Protocols · Vectorless AST/LSP/Docs · A2A Profiles · Media <code>ArtifactRef</code> · 43/43 Zero-Unsafe Rust.</p>
+    <p class="diagram-caption">18 Protocols · 24 AST + WASM · Live UNO · 4 AI Video Providers · 43/43 Zero-Unsafe Rust.</p>
   </div>
   <div class="subcard">
     <h3 class="video-heading">GAP v2.2.0 Product Launch Overview (Vietnamese · 1080p)</h3>
@@ -402,7 +402,7 @@ def build_en_part1() -> dict[str, dict]:
       <source src="{esc(a('media/gap-promo-vi.mp4'))}" type="video/mp4" />
       Your browser does not support MP4 playback (<a href="{esc(a('media/gap-promo-vi.mp4'))}">download Vietnamese MP4</a>).
     </video>
-    <p class="diagram-caption">18 giao thức · AST/LSP/Docs Vectorless · Hồ sơ A2A · Media <code>ArtifactRef</code> · 43/43 crate không <code>unsafe</code>.</p>
+    <p class="diagram-caption">18 giao thức · 24 AST + WASM · UNO trực tiếp · 4 provider Video AI · 43/43 crate không <code>unsafe</code>.</p>
   </div>
 </div>""",
             },
@@ -414,7 +414,7 @@ Graph Agent Protocol (GAP v2.2.0 / M23) gives AI agents one safe, typed GraphQL-
 - **Visual Primers:** See all 5 interactive flows in `getting-started/visual-primers.html`.
 - **Tour of GAP:** Run ShopOps queries in `getting-started/tour-of-gap.html`.
 - **CLI, Embed SDK & Config:** Read `getting-started/install-and-rust-sdk.html` and `getting-started/production-config.html`.
-- **Releases & Benchmarks:** Full M8–M22 changelog and tables in `reference/releases-and-benchmarks.html`.
+- **Releases & Benchmarks:** Full M8–M23 changelog and tables in `reference/releases-and-benchmarks.html`.
 """,
     }
 
@@ -1030,7 +1030,7 @@ GAP-QL is a strict GraphQL profile parsed by `apollo-compiler` and differentiall
         ),
         "learn_bullets": [
             "Walk through connecting an OpenAPI REST endpoint declaratively using `x-gap-in-param`.",
-            "Compare all 13 shipped NGC adapters (covering 13 backend protocols) and their batching/sandbox rules.",
+            "Compare all 16 shipped NGC adapters (covering 18 unified backend protocols with MCP & A2A) and their batching/sandbox rules.",
             "How Propose-Not-Activate validates joins before any live traffic sees a new schema.",
         ],
         "sections": [
@@ -1072,7 +1072,7 @@ GAP-QL is a strict GraphQL profile parsed by `apollo-compiler` and differentiall
                         ["<code>gap-ngc-graphql</code>", "GraphQL subgraphs, Fed v2, Hasura, Prisma", "Hasura <code>_in</code> <code>foreach</code>, bounded SSE streams + <code>@pii</code>, Apollo Fed v2 / Prisma ingestion over <code>gap-net</code>."],
                         ["<code>gap-ngc-grpc</code>", "gRPC / Protobuf services", "Pure-Rust <code>protox</code> compilation with <code>gap-net</code> TLS/mTLS &amp; deadline propagation."],
                         ["<code>gap-ngc-cli</code>", "Local CLI executables", "Runs strictly under Bubblewrap/Seatbelt OS sandbox with allowlisted env vars."],
-                        ["<code>gap-ngc-code</code>", "Source codebases", "Uses <code>tree-sitter</code> AST indexing (calls, imports, symbols) for 208x token savings."],
+                        ["<code>gap-ngc-code</code>", "Source codebases", "Uses <code>tree-sitter</code> AST (<code>24</code> built-in langs w/ <code>lang-extended</code>) + safe-Rust <code>wasmi</code> WASM grammar sandbox (<code>ADR-061</code>, <code>ADR-067</code>)."],
                         ["<strong><code>gap-ngc-vector</code></strong>", "Qdrant, <code>pgvector</code>, Chroma", "Zero-ML driver pushing mandatory Cedar <code>EmbeddingSpace</code> + <code>tenant_id</code> pre-filters before ANN + <code>foreach</code> (<strong>11,044 ops/s</strong>, <code>8/200</code> calls)."],
                         ["<strong><code>gap-ngc-peer</code></strong>", "Remote GAP nodes (<code>NGC-042</code>)", "Supergraph federation with <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code> prefixing, tenant-salted <code>Sketch</code>, mTLS SPIFFE + RFC 8693 + dual Cedar + <code>INV-20</code> (<strong>19,575 ops/s</strong>)."],
                         ["<strong><code>gap-ngc-ndc</code></strong>", "Hasura NDC v0.2 / OpenDD", "1-RT <code>variables[]</code> <code>foreach</code> (<strong>183.0k ops/s</strong>), alias-collision guard, nested/array tenant injection &amp; raw-row <code>verify_rows_tenant</code>."],
@@ -1081,8 +1081,8 @@ GAP-QL is a strict GraphQL profile parsed by `apollo-compiler` and differentiall
                         ["<strong><code>gap-ngc-browser</code></strong>", "Browser CDP AXTree &amp; WebMCP", "Zero-ML pinned CDP WS, WebMCP <code>Permissions-Policy</code>, <code>typeSecret</code> &amp; <code>KillSwitch</code> (<code>ADR-055</code>)."],
                         ["<strong><code>gap-ngc-computer</code></strong>", "Desktop Accessibility (AX)", "Fixed-argv non-shell OS drivers, app allowlist &amp; <code>gap-approval-v2</code> (<code>ADR-056</code>)."],
                         ["<strong><code>gap-ngc-lsp</code></strong>", "Lazy sandboxed LSP bridge", "On-demand spawn, <code>sha256</code>-pinned binary, root-confined <code>file://</code>, <code>gap-approval-v2</code> refactor + replay guard (<code>ADR-062</code>)."],
-                        ["<strong><code>gap-ngc-docs</code></strong>", "Obsidian, Docs, PDF &amp; Office", "Vectorless default; pure-Rust <code>lopdf</code> &amp; OOXML; filtered <code>.canvas</code> &amp; case-insensitive <code>denied_globs</code>/<code>denied_tags</code>; zip-bomb/XXE/symlink guards (<code>ADR-063</code>)."],
-                        ["<strong><code>gap-ngc-media</code></strong>", "Media timelines &amp; <code>ArtifactRef</code>", "Zero inline base64, resumable checkpoints, Cedar cost-cap &amp; tenant-isolated <code>ffmpeg</code>/<code>remotion</code> (<code>ADR-064</code>)."],
+                        ["<strong><code>gap-ngc-docs</code></strong>", "Obsidian, Docs, PDF, Office &amp; Live UNO", "Vectorless default; pure-Rust <code>lopdf</code> &amp; OOXML; filtered <code>.canvas</code> &amp; <code>denied_globs</code>/<code>denied_tags</code>; Live LibreOffice UNO <code>.oxt</code> bridge (<code>ADR-063</code>, <code>ADR-065</code>)."],
+                        ["<strong><code>gap-ngc-media</code></strong>", "Media timelines, <code>ArtifactRef</code> &amp; AI Video", "Zero inline base64, checkpoints, Cedar cost-cap, <code>ffmpeg</code>/<code>remotion</code> &amp; <code>ComfyUI</code>/<code>Veo</code>/<code>Kling</code>/<code>OmniStudio</code> over <code>gap-net</code> (<code>ADR-064</code>, <code>ADR-066</code>)."],
                     ],
                 )
                 + """<p>All outbound HTTP/gRPC adapters dial exclusively through Layer L2 <code>gap-net</code> (<code>ADR-033</code>, enforced by <code>tools/check_egress.py</code>) and stream bounded <code>SlotRows</code> through shared <code>ForeachCollector</code> validation (<code>ADR-035</code>).</p>""",

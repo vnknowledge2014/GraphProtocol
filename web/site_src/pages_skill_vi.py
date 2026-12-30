@@ -11,7 +11,7 @@ def build_skill_vi() -> dict[str, dict]:
 
     page = {
         "lead": (
-            "Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.2.0 — gồm 18 giao thức hợp nhất (lsp, docs/Obsidian/PDF/Office, media ArtifactRef), hồ sơ [a2a] 2 tầng, Tree-sitter 0.27 vectorless AST, Động cơ Thích ứng M21 ([engine], OPT-001..016), 43/43 crate không unsafe, 64 ADR, Computer Use, System-1 Decision v2, vòng đệm LMAX Disruptor, GAPB v1, 0-3 chế độ truyền tải động và Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
+            "Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.2.0 — gồm 18 giao thức hợp nhất (lsp, cầu nối LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & provider video ComfyUI/Veo/Kling/OmniStudio), 24 ngôn ngữ AST + sandbox wasmi, hồ sơ [a2a] 2 tầng, Động cơ Thích ứng M21 ([engine], OPT-001..016), 43/43 crate không unsafe, 67 ADR, Computer Use, System-1 Decision v2, vòng đệm LMAX Disruptor, GAPB v1, 0-3 chế độ truyền tải động và Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
         ),
         "learn_bullets": [
             "Tải trọn gói gap-protocol.zip hoặc tải lẻ từng tệp SKILL.md, tài liệu tham chiếu, file cấu hình mẫu và script kiểm chứng.",
@@ -23,7 +23,7 @@ def build_skill_vi() -> dict[str, dict]:
                 "id": "download-bundle",
                 "h2": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời)",
                 "subheadings": [],
-                "html": f"""<p>Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> từ <code>skills/gap-protocol/</code>. AI Agent chỉ nạp mục lục <code>SKILL.md</code> ngắn gọn (~95 dòng) và tự tra cứu các file tham chiếu khi cần viết cấu hình hoặc mã Rust. Kết hợp cùng <a href="{esc(u('wiki-hub'))}">Bách khoa GAP Wiki</a> để tra nhanh khái niệm và 64 ADR.</p>"""
+                "html": f"""<p>Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> từ <code>skills/gap-protocol/</code>. AI Agent chỉ nạp mục lục <code>SKILL.md</code> ngắn gọn (~95 dòng) và tự tra cứu các file tham chiếu khi cần viết cấu hình hoặc mã Rust. Kết hợp cùng <a href="{esc(u('wiki-hub'))}">Bách khoa GAP Wiki</a> để tra nhanh khái niệm và 67 ADR.</p>"""
                 + render_skill_download_hub("agent-skill", "vi"),
             },
             {

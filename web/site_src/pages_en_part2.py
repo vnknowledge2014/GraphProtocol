@@ -583,7 +583,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener noreferrer">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v2.2.0 (Milestone M22: 18 protocols, 43/43 forbid(unsafe_code) crates, 67 ADRs, A2A Dual-Tier Profiles ADR-060, Tree-sitter 0.27.1 Vectorless AST ADR-061, gap-ngc-lsp ADR-062, gap-ngc-docs ADR-063, ArtifactRef + gap-ngc-media ADR-064; M21 Adaptive Engine; M20 Zero-Unsafe & Hardening; M19 Computer Use; M18 System-1 Decision v2; M17 LMAX & GAPB v1; M16 Multi-Mode Transports); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v2.2.0 (Milestone M23: 18 protocols, 43/43 forbid(unsafe_code) crates, 67 ADRs, 24 AST languages + wasmi WASM sandbox ADR-067, Live LibreOffice UNO .oxt ADR-065, AI Video Providers ComfyUI/Veo/Kling/OmniStudio ADR-066; M22 A2A Dual-Tier Profiles ADR-060, Tree-sitter 0.27.1 Vectorless AST ADR-061, gap-ngc-lsp ADR-062, gap-ngc-docs ADR-063, ArtifactRef + gap-ngc-media ADR-064; M21 Adaptive Engine; M20 Zero-Unsafe & Hardening; M19 Computer Use; M18 System-1 Decision v2; M17 LMAX & GAPB v1; M16 Multi-Mode Transports); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "en",
@@ -864,17 +864,17 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
     u, _ = _ctx("releases-and-benchmarks")
     pages["releases-and-benchmarks"] = {
         "lead": (
-            "Chronological release notes across milestones M8 through M22 (v1.1 through v2.2.0) and verified local release benchmark tables from bench/results/."
+            "Chronological release notes across milestones M8 through M23 (v1.1 through v2.2.0) and verified local release benchmark tables from bench/results/."
         ),
         "learn_bullets": [
-            "Trace every capability shipped from M8 (v1.1) to v2.2.0 (M22 Vectorless Knowledge & Media) with exact ADR, OPT, and invariant IDs.",
-            "Inspect measured throughput, memory reductions, and p50/p99 latencies across all M22, M21 Adaptive Engine, M17 LMAX, M16, M9, and M8 suites.",
+            "Trace every capability shipped from M8 (v1.1) to v2.2.0 (M23 Live UNO, AI Video & 24-Lang AST/WASM) with exact ADR, OPT, and invariant IDs.",
+            "Inspect measured throughput, memory reductions, and p50/p95/p99 latencies across all M23, M22, M21 Adaptive Engine, M17 LMAX, M16, M9, and M8 suites.",
             "Review egress, redaction, zero-FN, 43/43 forbid(unsafe_code), and cost-cap gates enforced before release.",
         ],
         "sections": [
             {
                 "id": "m8-m15-history",
-                "h2": "1. Release Changelog: GAP v1.1 (M8) to v2.2.0 (M22)",
+                "h2": "1. Release Changelog: GAP v1.1 (M8) to v2.2.0 (M23)",
                 "subheadings": [],
                 "html": f"""<ul>
   <li><strong>GAP v2.2.0 (Milestone M23 · <code>2026-12-30</code> · <code>43/43</code> zero-<code>unsafe</code> · <code>18</code> protocols · <code>67</code> ADRs · <code>198/198</code> WPs · <code>24</code> AST languages):</strong> Added <strong>Live LibreOffice UNO <code>.oxt</code> extension &amp; bridge client</strong> (<code>ADR-065</code>, <code>DOC-013</code>..<code>016</code>), <strong>AI video/film provider connectors</strong> (<code>ComfyUI</code>, <code>Veo</code>, <code>Kling</code>, <code>OmniStudio</code> over <code>gap-net</code> L2, <code>ADR-066</code>, <code>MED-009</code>..<code>014</code>), and <strong><code>Swift</code>/<code>Kotlin</code>/<code>SQL</code>/<code>Protobuf</code>/<code>GraphQL</code> grammars + safe-Rust <code>wasmi</code> WASM grammar sandbox</strong> (<code>ADR-067</code>, <code>KGR-013</code>..<code>016</code>). Measured <code>bench/results/m23/</code> (<code>3/3 PASS</code>): UNO <code>p50 = 0.202 ms / p95 = 0.681 ms</code> (<code>3/3</code> approval/replay, spotlighting ok), <strong>4/4</strong> media providers (<code>0</code> unauthorized, <strong>99.99%</strong> byte reduction <code>296 B</code> vs <code>5,592,536 B</code>), <strong>5/5</strong> grammars + cached <code>wasmi</code> <code>p50 = 0.031 ms</code> (<strong>5/5</strong> traps blocked).</li>
@@ -896,8 +896,23 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
 </ul>""",
             },
             {
+                "id": "m23-benchmarks",
+                "h2": "2. GAP v2.2.0 (M23) Release Benchmarks (`bench/results/m23/`)",
+                "subheadings": [],
+                "html": """<p>Measured directly against the compiled release binary (<code>bench/results/m23/*.json</code>, <code>Darwin 25.6.0 x86_64</code>, <code>Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz</code>, <code>16</code> cores, <code>rustc 1.98.1</code>, base commit <code>ef50c87</code>, <code>schema_version: &quot;gapbench-m23/v1&quot;</code>, <code>all_m23_gates_pass: true</code>):</p>"""
+                + data_table(
+                    "GAP v2.2.0 (M23) Three-Suite Release Benchmarks (bench/results/m23/)",
+                    ["M23 Gate", "Spec & ADR", "Measured p50 / p95 Latency", "Reduction / Pass Rate", "Safety / Verdict"],
+                    [
+                        ["<strong><code>G-M23-1</code> Live LibreOffice UNO Bridge</strong> (<code>.oxt</code> + loopback/UDS)", "<code>DOC-013..016</code> · <code>ADR-065</code>", "<code>0.202 ms / 0.681 ms</code> (<code>20</code> samples)", "<strong>3/3</strong> approval/replay matrix", "<code>spotlighting_ok = true</code> · <strong>PASS</strong>"],
+                        ["<strong><code>G-M23-2</code> AI Video/Film Providers</strong> (<code>ComfyUI</code>, <code>Veo</code>, <code>Kling</code>, <code>OmniStudio</code>)", "<code>MED-009..014</code> · <code>ADR-066</code>", "<code>20.855 ms / 23.485 ms</code> (<code>4</code> samples)", "<strong>4/4</strong> succeeded · <strong>99.99%</strong> bytes (<code>5,592,536 &rarr; 296 B</code>)", "<code>0</code> unauthorized dispatches · <strong>PASS</strong>"],
+                        ["<strong><code>G-M23-3</code> Expanded AST (<code>5</code> langs) &amp; <code>wasmi</code> Sandbox</strong>", "<code>KGR-013..016</code> · <code>ADR-067</code>", "<code>wasmi</code>: <code>0.031 ms / 0.434 ms</code> (<code>15</code> samples)", "<strong>5/5</strong> grammars (<code>swift</code>, <code>kotlin</code>, <code>sql</code>, <code>protobuf</code>, <code>graphql</code>)", "<strong>5/5</strong> traps blocked · <strong>PASS</strong>"],
+                    ],
+                ),
+            },
+            {
                 "id": "m22-benchmarks",
-                "h2": "2. GAP v2.1.1 (M22) Release Benchmarks (`bench/results/m22/`)",
+                "h2": "3. GAP v2.1.1 (M22) Release Benchmarks (`bench/results/m22/`)",
                 "subheadings": [],
                 "html": """<p>Measured directly against the compiled release binary (<code>bench/results/m22/*.json</code>, <code>Darwin 25.6.0 x86_64</code>, <code>Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz</code>, <code>16</code> cores, <code>rustc 1.100.1</code>, base commit <code>5709eee</code> / <code>c120911</code>, <code>schema_version: &quot;gapbench-m22/v1&quot;</code>, <code>all_m22_gates_pass: true</code>):</p>"""
                 + data_table(
@@ -913,7 +928,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
             },
             {
                 "id": "m21-benchmarks",
-                "h2": "3. GAP v2.0.0 (M21) Adaptive Engine Release Benchmarks (`bench/results/m21/`)",
+                "h2": "4. GAP v2.0.0 (M21) Adaptive Engine Release Benchmarks (`bench/results/m21/`)",
                 "subheadings": [],
                 "html": """<p>Measured directly against the compiled release binary (<code>bench/results/m21/m21-results.json</code>, commit <code>b38feda</code>, <code>macos x86_64</code>, SIMD <code>Avx2</code> / <code>16</code> cores / <code>64 B</code> cache line, seed <code>5134473342663852033</code>, <code>all_m21_gates_pass: true</code>):</p>"""
                 + data_table(
@@ -932,7 +947,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
             },
             {
                 "id": "m17-benchmarks",
-                "h2": "4. GAP v1.4.0 (M17) LMAX & Binary IPC Benchmarks (`bench/results/m17/`)",
+                "h2": "5. GAP v1.4.0 (M17) LMAX & Binary IPC Benchmarks (`bench/results/m17/`)",
                 "subheadings": [],
                 "html": """<p>Measured directly against the compiled release binary (<code>bench/results/m17/m17_suites.json</code>, <code>macos/x86_64</code>, seed <code>0x4741504D31370001</code>, <code>all_m17_gates_pass: true</code>):</p>"""
                 + data_table(
@@ -950,7 +965,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
             },
             {
                 "id": "m16-benchmarks",
-                "h2": "5. GAP v1.3.0 (M16) Release Benchmarks (`bench/results/m16/`)",
+                "h2": "6. GAP v1.3.0 (M16) Release Benchmarks (`bench/results/m16/`)",
                 "subheadings": [],
                 "html": """<p>Measured directly against the compiled release binary (<code>bench/results/m16/m16_suites.json</code>, deterministic seed <code>0x4741504D31360001</code>, <code>all_m16_gates_pass: true</code>; dual-stack HTTP/3 QUIC continues verified via <code>crates/gap-transport/tests/http3.rs</code> and <code>crates/gap-server/tests/http3_dual_stack.rs</code>):</p>"""
                 + data_table(
@@ -967,7 +982,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
             },
             {
                 "id": "m8-m9-benchmarks",
-                "h2": "6. M8 & M9 Release Benchmarks (`bench/results/m8/` & `m9/`)",
+                "h2": "7. M8 & M9 Release Benchmarks (`bench/results/m8/` & `m9/`)",
                 "subheadings": [],
                 "html": data_table(
                     "GAP v1.1 (M8) & v1.2a (M9) Release Benchmarks (bench/results/m8/ & m9/)",
@@ -985,7 +1000,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
             },
             {
                 "id": "measured-benchmarks",
-                "h2": "7. Token Crossover, Transport & Recovery Telemetry (`ADR-021`)",
+                "h2": "8. Token Crossover, Transport & Recovery Telemetry (`ADR-021`)",
                 "subheadings": [],
                 "html": """<p>Measured directly against compiled release binaries (<code>bench/results/gapbench/baseline.json</code>, <code>bench/results/ga_local/report.json</code>, <code>bench/results/m16/m16_suites.json</code>, and <code>bench/results/m17/m17_suites.json</code>):</p>
 <div class="kpi-grid">

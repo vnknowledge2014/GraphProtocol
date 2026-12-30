@@ -417,21 +417,21 @@ In `v2.0.1`, `gap-server/src/assemble.rs` propagates the gateway's configured `[
 - **AG-UI (`adapters/gap-agui/src/facade.rs`):** `AgUiFacade::new(...).with_limits(cfg.limits.clone())` runs `gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth` (and embedded-GAP-QL variable scanning) before emitting execution tool calls, returning `run_error` on limit violations.
 - **`LimitsConfig` Propagation (`assemble.rs`):** Propagated configured `LimitsConfig` to MCP `McpFacade::builder().limits(...)`, AG-UI `AgUiFacade::with_limits(...)`, and A2A `ServerA2aTaskBackend::with_limits(...)`, mapping A2A `ComplexityExceeded`/`DepthExceeded` to HTTP `400 INVALID_ARGUMENT`.
 
-## 13. GAP `v2.2.0` (`M22`): `[a2a]` Dual-Tier Profiles & Protocols #16–#18 (`lsp`, `docs`, `media`)
+## 13. GAP `v2.1.1`–`v2.2.0` (`M22`–`M23`): `[a2a]` Dual-Tier Profiles, Protocols #16–#18 & M23 Extensions
 
-`v2.2.0` expands the gateway to **`18` unified protocols** (`16` NGC adapter crates + MCP + A2A) across **`43/43` `#![forbid(unsafe_code)]`** crates (`64` ADRs, `spec/21`..`spec/23`, `ADR-060`..`ADR-067`):
+`v2.2.0` expands the gateway to **`18` unified protocols** (`16` NGC adapter crates + MCP + A2A) across **`43/43` `#![forbid(unsafe_code)]`** crates (`67` ADRs, `24` built-in AST languages + safe-Rust `wasmi` WASM sandbox, `spec/21`..`spec/23`, `ADR-060`..`ADR-067`):
 
 - **A2A Dual-Tier Runtime Profiles & Fleet Introspection (`[a2a]`, `spec/21-agent-profiles.md`, `ADR-060`):**
   - Default `runtime_profile = "lite"` suppresses all fleet endpoints and profile-gated `AgentCard` extensions.
   - Opt-in `runtime_profile = "enterprise"` + `[a2a.fleet_introspection] enabled = true` requires `require_mtls_or_ipc = true` (mandatory when `profile = "prod"`), caps `max_trust_tier` at `T1` (`T2` rejected), enforces Cedar `AdminSchema` + `TenantId` scoping (`INV-04`, `INV-09`), scrubs secrets via shared `Arc<Redactor>` (`INV-15`), spotlights `T1` descriptions once (`SEC-083`), and applies `INV-20` hop/loop guards.
-- **Tree-Sitter 0.27 AST & Vectorless Hierarchical Code Graph (`gap-ngc-code`, `spec/22` §1, `ADR-061`):**
-  - Feature-gated ABI-14/15 grammars (`lang-core` default, `lang-extended` opt-in) plus pure-Rust JSON/TOML/Markdown/YAML extractors and sha256-pinned `external_grammar_plugins`.
+- **Tree-Sitter 0.27 AST, `lang-extended` (24 Languages) & `wasmi` Sandbox (`gap-ngc-code`, `spec/22` §1, `ADR-061`, `ADR-067`):**
+  - Feature-gated ABI-14/15 grammars (`lang-core` default, `lang-extended` adding `Swift`/`Kotlin`/`SQL`/`Protobuf`/`GraphQL` for `24` built-in languages) plus pure-Rust JSON/TOML/Markdown/YAML extractors, sha256-pinned `external_grammar_plugins`, and safe-Rust `wasmi` `gap_wasm_grammar_v1` sandbox (`KGR-013`..`016`, 64-entry cache, fuel/memory/output caps, `no_wasi`).
   - Default `retrieval_mode = "vectorless"` (`HierarchicalTreeIndex`: L0 outline, L1 structural search, L2 symbol slice with verifiable `BLAKE3` citations) and incremental body-only topology patching (`try_patch_same_topology`).
 - **Protocol #16 — `lsp` (`gap-ngc-lsp`, `spec/22` §2, `ADR-062`):**
   - Layer `L4` (`no_ml`), lazy per-language subprocess spawn with idle TTL reaping, absolute sha256-pinned binaries (fixed argv, scrubbed env, zero shell), canonical `root_dir` `file://` confinement, bounded `Content-Length` JSON-RPC framing, read-only default (`allow_writes = false`), and `gap-approval-v2` + bounded replay-guarded symbolic refactoring.
-- **Protocol #17 — `docs` (`gap-ngc-docs`, `spec/22` §3, `ADR-063`):**
+- **Protocol #17 — `docs` & Live LibreOffice UNO (`gap-ngc-docs`, `spec/22` §3, `ADR-063`, `ADR-065`):**
   - Layer `L4` (`no_ml`), `kind = "obsidian" | "docs" | "pdf" | "office"`, default `retrieval_mode = "vectorless"`.
-  - Pure-Rust Tier-1 PDF (`lopdf`, explicit `needs_ocr`) and Office (`DOCX`/`XLSX`/`PPTX` via `zip`, `quick-xml`, `calamine`, `rust_xlsxwriter`; opt-in sandboxed `libreoffice_bin`, `allow_office_write = false`).
+  - Pure-Rust Tier-1 PDF (`lopdf`, explicit `needs_ocr`) and Office (`DOCX`/`XLSX`/`PPTX` via `zip`, `quick-xml`, `calamine`, `rust_xlsxwriter`; opt-in sandboxed `libreoffice_bin`, `allow_office_write = false`), plus Live LibreOffice UNO `.oxt` extension (`extensions/gap-libreoffice-uno/`) and loopback-HTTP / Unix-socket (`0600`) bridge client (`DOC-013`..`016`) gated by `gap-approval-v2`, replay guard, and `<gap:untrusted>` spotlighting.
   - Hardened symlink-ancestor checks, `max_file_bytes` / `max_zip_ratio` / zip-slip / XXE guards, case-insensitive `denied_globs` & `denied_tags` pre-index omission (including `.canvas` graphs), and `Connector::mutate` gating for all 6 mutating ops (`ADR-015`).
-- **Protocol #18 — `media` (`gap-ngc-media`, `spec/23-media-artifacts.md`, `ADR-067`):**
-  - Layer `L4` (`no_ml`), typed `ArtifactRef` envelopes (rejecting `data:`/`javascript:`/`about:`/`@`/`?`/`#`/`%2e`/`%00`/`%5c`/`..`, tenant-scoped TTL + `BLAKE3` check), resumable `MediaProgressCheckpoint` with server-authoritative `cost_spent_micros`, `CostBudgetCap` (`max_cost_micros`, `require_approval_above_micros <= max_cost_micros`), and fixed-argv scrubbed `ffmpeg`/`ffprobe`/`remotion` rendering under `renders/{t-blake3[..16]}/{project}/{job}/`.
+- **Protocol #18 — `media` & AI Video Providers (`gap-ngc-media`, `spec/23-media-artifacts.md`, `ADR-064`, `ADR-066`):**
+  - Layer `L4` (`no_ml`), typed `ArtifactRef` envelopes (rejecting `data:`/`javascript:`/`about:`/`@`/`?`/`#`/`%2e`/`%00`/`%5c`/`..`, tenant-scoped TTL + `BLAKE3` check), resumable `MediaProgressCheckpoint` with server-authoritative `cost_spent_micros`, `CostBudgetCap` (`max_cost_micros`, `require_approval_above_micros <= max_cost_micros`), fixed-argv scrubbed `ffmpeg`/`ffprobe`/`remotion` rendering under `renders/{t-blake3[..16]}/{project}/{job}/`, and AI video/film provider connectors (`ComfyUI`, `Veo`, `Kling`, `OmniStudio` over `gap-net` L2, `MED-009`..`014`) with magic-byte MIME verification.

@@ -510,7 +510,7 @@ def render_llms_txt() -> str:
     lines = [
         "# Graph Agent Protocol (GAP) Documentation",
         "",
-        "> Typed GraphQL-profile gateway, Vectorless Knowledge & Media Pipelines (GAP v2.1.0 / M22: 18 protocols, 43/43 forbid(unsafe_code) crates, 64 ADRs, [a2a] dual-tier profiles, Tree-sitter 0.27 AST + BLAKE3 delta, gap-ngc-lsp, gap-ngc-docs Obsidian/PDF/Office, ArtifactRef + gap-ngc-media cost-cap), Adaptive Hardware-Symbiotic Engine (M21: OPT-001..016), 0-3 hot-toggle transport modes, LMAX Disruptor rings & GAPB v1 IPC, System-1 Decision v2 over PQC HTTPS, progressive discovery (651 tokens), and post-quantum W3C VC v2.0 receipts.",
+        "> Typed GraphQL-profile gateway, Live LibreOffice UNO, AI Video/Film Providers & 24-Lang AST/WASM (GAP v2.2.0 / M23: 18 protocols, 43/43 forbid(unsafe_code) crates, 67 ADRs, 24 built-in AST languages + safe-Rust wasmi WASM sandbox, live LibreOffice UNO .oxt bridge, AI video providers ComfyUI/Veo/Kling/OmniStudio; M22 [a2a] dual-tier profiles, Tree-sitter 0.27 AST + BLAKE3 delta, gap-ngc-lsp, gap-ngc-docs Obsidian/PDF/Office, ArtifactRef + gap-ngc-media cost-cap), Adaptive Hardware-Symbiotic Engine (M21: OPT-001..016), 0-3 hot-toggle transport modes, LMAX Disruptor rings & GAPB v1 IPC, System-1 Decision v2 over PQC HTTPS, progressive discovery (651 tokens), and post-quantum W3C VC v2.0 receipts.",
         "",
         "## English Documentation",
         "",

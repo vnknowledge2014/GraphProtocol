@@ -39,7 +39,7 @@ def build_vi_part1() -> dict[str, dict]:
         ],
         "home_hero_html": f"""<header class="home-hero">
   <div class="home-hero-top">
-    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.2.0 · 18 Giao thức, Tri thức Vectorless &amp; Media</span>
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.2.0 · M23 UNO Trực tiếp, Video AI &amp; 24 Ngôn ngữ AST/WASM</span>
     __COPY_MD_SLOT__
   </div>
   <h1 id="article-title" tabindex="-1">Một siêu đồ thị cho mọi công cụ AI.</h1>
@@ -61,7 +61,7 @@ def build_vi_part1() -> dict[str, dict]:
         <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
         <span>gap-cli v2.2.0</span>
       </div>
-      <span>M22 Vectorless · 18 Giao thức</span>
+      <span>M23 · 18 Giao thức · 24 Ngôn ngữ AST</span>
     </div>
     <pre><code><span class="t-prompt">$</span> <span class="t-cmd">gap init shop-gw &amp;&amp; cd shop-gw</span>
 <span class="t-prompt">$</span> <span class="t-cmd">gap doctor --config gap.toml</span>
@@ -338,7 +338,7 @@ def build_vi_part1() -> dict[str, dict]:
   </a>
   <a class="pillar-card" href="{esc(u('releases-and-benchmarks'))}">
     <h3>Phát hành &amp; Benchmark</h3>
-    <p>Lịch sử v1.1–v2.2.0, M22 Vectorless AST/LSP/Docs/Media &amp; M21 Động cơ Thích ứng.</p>
+    <p>Lịch sử v1.1–v2.2.0, M23 UNO/Video AI/WASM, M22 Vectorless &amp; M21 Động cơ Thích ứng.</p>
   </a>
 </div>""",
             },
@@ -383,7 +383,7 @@ def build_vi_part1() -> dict[str, dict]:
       <source src="{esc(a('media/gap-promo-vi.mp4'))}" type="video/mp4" />
       Trình duyệt không hỗ trợ phát MP4 (<a href="{esc(a('media/gap-promo-vi.mp4'))}">tải video Tiếng Việt</a>).
     </video>
-    <p class="diagram-caption">18 giao thức · AST/LSP/Docs Vectorless · Hồ sơ A2A · Media <code>ArtifactRef</code> · 43/43 crate không <code>unsafe</code>.</p>
+    <p class="diagram-caption">18 giao thức · 24 AST + WASM · UNO trực tiếp · 4 provider Video AI · 43/43 crate không <code>unsafe</code>.</p>
   </div>
   <div class="subcard">
     <h3 class="video-heading">GAP v2.2.0 Product Launch Overview (Thuyết minh Tiếng Anh · 1080p)</h3>
@@ -391,7 +391,7 @@ def build_vi_part1() -> dict[str, dict]:
       <source src="{esc(a('media/gap-promo-en.mp4'))}" type="video/mp4" />
       Trình duyệt không hỗ trợ phát MP4 (<a href="{esc(a('media/gap-promo-en.mp4'))}">tải video Tiếng Anh</a>).
     </video>
-    <p class="diagram-caption">18 Protocols · Vectorless AST/LSP/Docs · A2A Profiles · Media <code>ArtifactRef</code> · 43/43 Zero-Unsafe Rust.</p>
+    <p class="diagram-caption">18 Protocols · 24 AST + WASM · Live UNO · 4 AI Video Providers · 43/43 Zero-Unsafe Rust.</p>
   </div>
 </div>""",
             },
@@ -412,7 +412,7 @@ GAP v2.2.0 (M23) hợp nhất 18 giao thức backend trên 43/43 crate Rust khô
 - [5 Hình động Tương tác](getting-started/visual-primers.html)
 - [Tour of GAP (8 Bài thực hành Trực tiếp)](getting-started/tour-of-gap.html)
 - [Học GraphQL & GAP từ Gốc](learn/learn-graphql-and-gap.html)
-- [Bản Phát hành (M8–M21) & Bảng Benchmark](reference/releases-and-benchmarks.html)
+- [Bản Phát hành (M8–M23) & Bảng Benchmark](reference/releases-and-benchmarks.html)
 """,
     }
 
@@ -1026,7 +1026,7 @@ GAP-QL tương thích 100% `apollo-compiler` và bộ kiểm thử `graphql-js 1
             },
             {
                 "id": "six-connectors",
-                "h2": "Toàn bộ 16 Adapter NGC & 18 Giao thức (`ADR-030`, `ADR-032`..`064`)",
+                "h2": "Toàn bộ 16 Adapter NGC & 18 Giao thức (`ADR-030`, `ADR-032`..`067`)",
                 "subheadings": [],
                 "html": data_table(
                     "16 Native Graph Connectors chuẩn hóa hợp đồng protobuf NGC v1 (18 giao thức tính cả MCP & A2A v1.0)",
@@ -1037,7 +1037,7 @@ GAP-QL tương thích 100% `apollo-compiler` và bộ kiểm thử `graphql-js 1
                         ["<code>gap-ngc-graphql</code>", "GraphQL subgraphs, Fed v2, Hasura, Prisma", "Gom lô <code>_in</code> <code>foreach</code>, luồng SSE + <code>@pii</code>, nhập Apollo Fed v2 / Prisma qua <code>gap-net</code>."],
                         ["<code>gap-ngc-grpc</code>", "Dịch vụ gRPC / Protobuf", "Biên dịch <code>.proto</code> thuần Rust bằng <code>protox</code>, hỗ trợ TLS/mTLS qua <code>gap-net</code>."],
                         ["<code>gap-ngc-cli</code>", "Công cụ dòng lệnh nội bộ", "Cô lập bắt buộc trong OS sandbox Bubblewrap / Seatbelt với biến môi trường giới hạn."],
-                        ["<code>gap-ngc-code</code>", "Kho mã nguồn đa ngôn ngữ", "Phân tích AST qua <code>tree-sitter</code> giúp giảm tới 208x token đọc mã nguồn."],
+                        ["<code>gap-ngc-code</code>", "Kho mã nguồn đa ngôn ngữ", "Phân tích AST <code>tree-sitter</code> (<code>24</code> ngôn ngữ với <code>lang-extended</code>) + sandbox WASM <code>wasmi</code> thuần Rust (<code>ADR-061</code>, <code>ADR-067</code>)."],
                         ["<strong><code>gap-ngc-vector</code></strong>", "Qdrant, <code>pgvector</code>, Chroma", "Adapter Zero-ML đẩy tiền lọc Cedar <code>EmbeddingSpace</code> + <code>tenant_id</code> trước ANN + <code>foreach</code> (<strong>11.044 ops/s</strong>, <code>8/200</code> calls)."],
                         ["<strong><code>gap-ngc-peer</code></strong>", "Nút GAP từ xa &amp; A2A v1.0 (<code>[branches.a2a]</code>)", "Liên kết siêu đồ thị tiền tố <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code>, <code>Sketch</code> muối tenant, mTLS SPIFFE + RFC 8693, <code>GapNetA2aTransport</code> không forward bearer token."],
                         ["<strong><code>gap-ngc-ndc</code></strong>", "Hasura NDC v0.2 / OpenDD", "Gom lô 1-RT <code>variables[]</code> <code>foreach</code> (<strong>183,0k ops/s</strong>), chống trùng alias, ép tenant procedure mảng &amp; kiểm tra <code>verify_rows_tenant</code>."],
@@ -1046,8 +1046,8 @@ GAP-QL tương thích 100% `apollo-compiler` và bộ kiểm thử `graphql-js 1
                         ["<strong><code>gap-ngc-browser</code></strong>", "Trình duyệt CDP AXTree &amp; WebMCP", "Adapter 0-ML qua CDP WS ghim DNS, WebMCP <code>Permissions-Policy</code>, <code>typeSecret</code> &amp; <code>KillSwitch</code> (<code>ADR-055</code>)."],
                         ["<strong><code>gap-ngc-computer</code></strong>", "Desktop Accessibility (AX)", "Driver OS fixed-argv không shell, allowlist app &amp; <code>gap-approval-v2</code> (<code>ADR-056</code>)."],
                         ["<strong><code>gap-ngc-lsp</code></strong>", "LSP Bridge lười trong sandbox", "Khởi động lười theo ngôn ngữ, binary ghim <code>sha256</code>, URI giới hạn <code>root_dir</code>, refactor cần <code>gap-approval-v2</code> (<code>ADR-062</code>)."],
-                        ["<strong><code>gap-ngc-docs</code></strong>", "Obsidian, Docs, PDF &amp; Office 2 tầng", "Vectorless mặc định; PDF <code>lopdf</code> thuần Rust &amp; OOXML; lọc <code>denied_globs</code>/<code>denied_tags</code> &amp; <code>.canvas</code>; chặn zip-bomb/XXE/symlink (<code>ADR-063</code>)."],
-                        ["<strong><code>gap-ngc-media</code></strong>", "Timeline media &amp; <code>ArtifactRef</code>", "Không base64 nội tuyến, checkpoint nối tiếp, giới hạn chi phí Cedar &amp; render <code>ffmpeg</code>/<code>remotion</code> cô lập tenant (<code>ADR-064</code>)."],
+                        ["<strong><code>gap-ngc-docs</code></strong>", "Obsidian, Docs, PDF, Office &amp; UNO trực tiếp", "Vectorless mặc định; PDF <code>lopdf</code> &amp; OOXML; lọc <code>denied_globs</code>/<code>denied_tags</code> &amp; <code>.canvas</code>; cầu nối LibreOffice UNO <code>.oxt</code> trực tiếp (<code>ADR-063</code>, <code>ADR-065</code>)."],
+                        ["<strong><code>gap-ngc-media</code></strong>", "Timeline media, <code>ArtifactRef</code> &amp; Video AI", "Không base64 nội tuyến, checkpoint nối tiếp, giới hạn chi phí Cedar, <code>ffmpeg</code>/<code>remotion</code> &amp; <code>ComfyUI</code>/<code>Veo</code>/<code>Kling</code>/<code>OmniStudio</code> qua <code>gap-net</code> (<code>ADR-064</code>, <code>ADR-066</code>)."],
                     ],
                 )
                 + """<p>Toàn bộ adapter HTTP/gRPC đi ra đều đi qua tầng L2 <code>gap-net</code> (<code>ADR-033</code>, kiểm định qua <code>tools/check_egress.py</code>) và truyền khung <code>SlotRows</code> bị chặn biên qua <code>ForeachCollector</code> dùng chung (<code>ADR-035</code>). Kết nối thứ 12 là máy chủ MCP (gọi ra qua <code>gap_mcp_bridge</code>) và thứ 13 là Agent A2A v1.0 (<code>[branches.a2a]</code> / <code>InProcessTaskTransport</code>).</p>""",

@@ -256,8 +256,8 @@ PAGES = [
         "GAP Wiki — Concepts & 67 ADRs",
         "GAP Wiki — Khái niệm & 67 ADR",
         10,
-        "Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 64 Architecture Decision Records (ADR-001..064) plus OPT-001..016.",
-        "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks), toàn bộ 64 Quyết định Kiến trúc (ADR-001..064) và OPT-001..016.",
+        "Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 67 Architecture Decision Records (ADR-001..067) plus OPT-001..016.",
+        "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks), toàn bộ 67 Quyết định Kiến trúc (ADR-001..067) và OPT-001..016.",
     ),
     (
         "wiki-errors-and-crates",
@@ -283,11 +283,11 @@ PAGES = [
         "releases-and-benchmarks",
         "reference/releases-and-benchmarks.html",
         "reference",
-        "Releases (M8–M22) & Benchmarks",
-        "Lịch sử Phiên bản (M8–M22) & Đo đạc",
+        "Releases (M8–M23) & Benchmarks",
+        "Lịch sử Phiên bản (M8–M23) & Đo đạc",
         9,
-        "Complete release history from GAP v1.1 (M8) through v2.2.0 (M22 Vectorless Knowledge & Media), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 benchmark tables, and verification gate artifacts.",
-        "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M22 Tri thức Vectorless & Media), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 và cổng kiểm chứng.",
+        "Complete release history from GAP v1.1 (M8) through v2.2.0 (M23 Live UNO, AI Video & 24-Lang AST/WASM), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 benchmark tables, and verification gate artifacts.",
+        "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M23 LibreOffice UNO, Video AI & 24 Ngôn ngữ AST/WASM), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 và cổng kiểm chứng.",
     ),
     (
         "invariants-and-glossary",
@@ -333,7 +333,7 @@ CHROME = {
     "en": {
         "site_name": "GAP Docs",
         "brand_sub": "Docs",
-        "version_badge": "v2.2.0 (M22)",
+        "version_badge": "v2.2.0 (M23)",
         "skip_text": "Skip to article content",
         "docs_nav_aria": "Documentation sections",
         "top_nav_aria": "Primary sections",
@@ -357,7 +357,7 @@ CHROME = {
         "prev_label": "Previous",
         "next_label": "Next",
         "footer_note": (
-            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-23, ADR-001..064, OPT-001..016, and measured M8/M9/M16/M17/M21/M22 benchmarks & gates."
+            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-23, ADR-001..067, OPT-001..016, and measured M8/M9/M16/M17/M21/M22/M23 benchmarks & gates."
         ),
         "footer_paper": "Paper (HTML)",
         "footer_pdf": "PDF",
@@ -373,7 +373,7 @@ CHROME = {
     "vi": {
         "site_name": "Tài liệu GAP",
         "brand_sub": "Tài liệu",
-        "version_badge": "v2.2.0 (M22)",
+        "version_badge": "v2.2.0 (M23)",
         "skip_text": "Chuyển tới nội dung bài viết",
         "docs_nav_aria": "Danh mục tài liệu",
         "top_nav_aria": "Nhóm tài liệu chính",
@@ -397,7 +397,7 @@ CHROME = {
         "prev_label": "Bài trước",
         "next_label": "Tiếp theo",
         "footer_note": (
-            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-23, ADR-001..064, OPT-001..016 và số liệu thực nghiệm M8/M9/M16/M17/M21/M22 cùng cổng kiểm chứng."
+            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-23, ADR-001..067, OPT-001..016 và số liệu thực nghiệm M8/M9/M16/M17/M21/M22/M23 cùng cổng kiểm chứng."
         ),
         "footer_paper": "Bài báo (HTML)",
         "footer_pdf": "PDF",

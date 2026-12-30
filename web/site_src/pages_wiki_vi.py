@@ -20,7 +20,7 @@ def build_wiki_vi() -> dict[str, dict]:
 
     wiki_hub = {
         "lead": (
-            "Bách khoa toàn thư tương tác của Graph Agent Protocol: khám phá trực quan 6 trụ cột qua đồ thị tri thức, tìm nhanh khái niệm A-Z kèm backlinks (gồm OPT-001..016 và M22 ADR-060..064), và tra cứu toàn bộ 64 Quyết định Kiến trúc (ADR-001 tới ADR-064)."
+            "Bách khoa toàn thư tương tác của Graph Agent Protocol: khám phá trực quan 6 trụ cột qua đồ thị tri thức, tìm nhanh khái niệm A-Z kèm backlinks (gồm OPT-001..016 và M22–M23 ADR-060..067), và tra cứu toàn bộ 67 Quyết định Kiến trúc (ADR-001 tới ADR-067)."
         ),
         "learn_bullets": [
             "Nhấn từng khối trên Đồ thị Tri thức SVG để lọc đồng thời mục khái niệm và các ADR liên quan.",
@@ -60,8 +60,8 @@ def build_wiki_vi() -> dict[str, dict]:
 Bách khoa tương tác song ngữ trích xuất trực tiếp từ `docs/01-DECISIONS.md`, `spec/00..23` và `tools/layers.toml`:
 
 - **Mục 1:** Đồ thị Tri thức Tương tác (`#wiki-graph-svg`).
-- **Mục 2:** Bộ thẻ Khái niệm A-Z kèm liên kết ngược (backlinks) tới mọi trang hướng dẫn (gồm `OPT-001..016` và `ADR-060..064`).
-- **Mục 3:** Đầy đủ 67 ADR từ `ADR-001` tới `ADR-064`.
+- **Mục 2:** Bộ thẻ Khái niệm A-Z kèm liên kết ngược (backlinks) tới mọi trang hướng dẫn (gồm `OPT-001..016` và `ADR-060..067`).
+- **Mục 3:** Đầy đủ 67 ADR từ `ADR-001` tới `ADR-067`.
 - **Trang song hành:** `vi/wiki/errors-and-crates.html` (49 mã lỗi `GAP_*`, 18 giao thức, 43 crate Rust).
 """,
     }

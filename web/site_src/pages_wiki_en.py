@@ -20,19 +20,19 @@ def build_wiki_en() -> dict[str, dict]:
 
     wiki_hub = {
         "lead": (
-            "Interactive encyclopedia of Graph Agent Protocol: explore the 6 architecture domains visually, search A-Z concepts with direct backlinks (incl. OPT-001..016 adaptive-engine components and M22 ADR-060..064), and audit all 64 Architecture Decision Records (ADR-001 through ADR-064)."
+            "Interactive encyclopedia of Graph Agent Protocol: explore the 6 architecture domains visually, search A-Z concepts with direct backlinks (incl. OPT-001..016 adaptive-engine components and M22–M23 ADR-060..067), and audit all 67 Architecture Decision Records (ADR-001 through ADR-067)."
         ),
         "learn_bullets": [
             "Click any hub inside the interactive Knowledge Graph SVG to filter concepts and architecture decisions together.",
             "Browse A-Z canonical GAP concepts linked directly to their deep-dive guides and runnable labs.",
-            "Search all 64 Architecture Decision Records parsed directly from docs/01-DECISIONS.md at build time.",
+            "Search all 67 Architecture Decision Records parsed directly from docs/01-DECISIONS.md at build time.",
         ],
         "sections": [
             {
                 "id": "knowledge-graph",
                 "h2": "1. Interactive Architecture Knowledge Graph",
                 "subheadings": [],
-                "html": """<p>Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 64-ADR ledger to that architectural pillar:</p>"""
+                "html": """<p>Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 67-ADR ledger to that architectural pillar:</p>"""
                 + render_wiki_graph_svg("en"),
             },
             {
@@ -60,8 +60,8 @@ def build_wiki_en() -> dict[str, dict]:
 Interactive bilingual encyclopedia generated from `docs/01-DECISIONS.md`, `spec/00..23`, and `tools/layers.toml`:
 
 - **Section 1:** Interactive Knowledge Graph (`#wiki-graph-svg`).
-- **Section 2:** Filterable A-Z Concept Cards with backlinks across docs pages (incl. `OPT-001..016` and `ADR-060..064`).
-- **Section 3:** Complete 64-row ADR Ledger (`ADR-001`..`ADR-064`).
+- **Section 2:** Filterable A-Z Concept Cards with backlinks across docs pages (incl. `OPT-001..016` and `ADR-060..067`).
+- **Section 3:** Complete 67-row ADR Ledger (`ADR-001`..`ADR-067`).
 - **Companion Page:** `wiki/errors-and-crates.html` (49 `GAP_*` error codes, 18 protocols, 43 Rust crates).
 """,
     }

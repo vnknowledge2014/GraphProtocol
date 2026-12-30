@@ -582,7 +582,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener noreferrer">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v2.2.0 (Milestone M22: 18 protocols, 43/43 forbid(unsafe_code) crates, 67 ADRs, A2A Dual-Tier Profiles ADR-060, Tree-sitter 0.27.1 Vectorless AST ADR-061, gap-ngc-lsp ADR-062, gap-ngc-docs ADR-063, ArtifactRef + gap-ngc-media ADR-064; M21 Adaptive Engine; M20 Zero-Unsafe & Hardening; M19 Computer Use; M18 System-1 Decision v2; M17 LMAX & GAPB v1; M16 Multi-Mode Transports); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v2.2.0 (Milestone M23: 18 protocols, 43/43 forbid(unsafe_code) crates, 67 ADRs, 24 AST languages + wasmi WASM sandbox ADR-067, Live LibreOffice UNO .oxt ADR-065, AI Video Providers ComfyUI/Veo/Kling/OmniStudio ADR-066; M22 A2A Dual-Tier Profiles ADR-060, Tree-sitter 0.27.1 Vectorless AST ADR-061, gap-ngc-lsp ADR-062, gap-ngc-docs ADR-063, ArtifactRef + gap-ngc-media ADR-064; M21 Adaptive Engine; M20 Zero-Unsafe & Hardening; M19 Computer Use; M18 System-1 Decision v2; M17 LMAX & GAPB v1; M16 Multi-Mode Transports); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "vi",
@@ -863,17 +863,17 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
     u, _ = _ctx("releases-and-benchmarks")
     pages["releases-and-benchmarks"] = {
         "lead": (
-            "Lịch sử phát hành qua các cột mốc M8 đến M22 (GAP v1.1 đến v2.2.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
+            "Lịch sử phát hành qua các cột mốc M8 đến M23 (GAP v1.1 đến v2.2.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
         ),
         "learn_bullets": [
-            "Theo dõi từng nâng cấp từ M8 (v1.1) đến v2.2.0 (M22 Tri thức Vectorless & Media) kèm mã ADR, OPT và bất biến tương ứng.",
-            "Tra cứu thông lượng, mức tiết kiệm RAM/wire và độ trễ p50/p99 trên toàn bộ M22, M21 Động cơ Thích ứng, M17 LMAX, M16, M9 và M8.",
+            "Theo dõi từng nâng cấp từ M8 (v1.1) đến v2.2.0 (M23 LibreOffice UNO, Video AI & 24 Ngôn ngữ AST/WASM) kèm mã ADR, OPT và bất biến tương ứng.",
+            "Tra cứu thông lượng, mức tiết kiệm RAM/wire và độ trễ p50/p95/p99 trên toàn bộ M23, M22, M21 Động cơ Thích ứng, M17 LMAX, M16, M9 và M8.",
             "Xem các cổng kiểm định egress, che bí mật, 0 FN, 43/43 forbid(unsafe_code) và giới hạn chi phí.",
         ],
         "sections": [
             {
                 "id": "m8-m15-history",
-                "h2": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.2.0 (M22)",
+                "h2": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.2.0 (M23)",
                 "subheadings": [],
                 "html": f"""<ul>
   <li><strong>GAP v2.2.0 (Cột mốc M23 · <code>2026-12-30</code> · <code>43/43</code> không <code>unsafe</code> · <code>18</code> giao thức · <code>67</code> ADR · <code>198/198</code> WP · <code>24</code> ngôn ngữ AST):</strong> Bổ sung <strong>tiện ích <code>.oxt</code> &amp; cầu nối LibreOffice UNO trực tiếp</strong> (<code>ADR-065</code>, <code>DOC-013</code>..<code>016</code>), <strong>connector video/phim AI</strong> (<code>ComfyUI</code>, <code>Veo</code>, <code>Kling</code>, <code>OmniStudio</code> qua <code>gap-net</code> L2, <code>ADR-066</code>, <code>MED-009</code>..<code>014</code>) và <strong>5 ngôn ngữ <code>Swift</code>/<code>Kotlin</code>/<code>SQL</code>/<code>Protobuf</code>/<code>GraphQL</code> + sandbox <code>wasmi</code> WASM</strong> (<code>ADR-067</code>, <code>KGR-013</code>..<code>016</code>). Đo thực tế <code>bench/results/m23/</code> (<code>3/3 PASS</code>): UNO <code>p50 = 0,202 ms / p95 = 0,681 ms</code> (ma trận <code>3/3</code>, spotlighting ok), <strong>4/4</strong> provider (<code>0</code> trái phép, giảm <strong>99,99%</strong> byte <code>296 B</code> vs <code>5.592.536 B</code>), <strong>5/5</strong> ngôn ngữ + <code>wasmi</code> cache <code>p50 = 0,031 ms</code> (chặn <strong>5/5</strong> bẫy).</li>
@@ -895,8 +895,23 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
 </ul>""",
             },
             {
+                "id": "m23-benchmarks",
+                "h2": "2. Số liệu Benchmark GAP v2.2.0 (M23) (`bench/results/m23/`)",
+                "subheadings": [],
+                "html": """<p>Đo trực tiếp trên binary release đã biên dịch (<code>bench/results/m23/*.json</code>, <code>Darwin 25.6.0 x86_64</code>, <code>Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz</code>, <code>16</code> lõi, <code>rustc 1.98.1</code>, commit gốc <code>ef50c87</code>, <code>schema_version: &quot;gapbench-m23/v1&quot;</code>, <code>all_m23_gates_pass: true</code>):</p>"""
+                + data_table(
+                    "Bộ 3 Benchmark Phát hành GAP v2.2.0 (M23) (bench/results/m23/)",
+                    ["Cổng M23", "Đặc tả & ADR", "Độ trễ p50 / p95", "Mức giảm / Tỷ lệ đạt", "An toàn / Kết luận"],
+                    [
+                        ["<strong><code>G-M23-1</code> Cầu nối LibreOffice UNO Trực tiếp</strong> (<code>.oxt</code> + loopback/UDS)", "<code>DOC-013..016</code> · <code>ADR-065</code>", "<code>0,202 ms / 0,681 ms</code> (<code>20</code> mẫu)", "Ma trận duyệt/replay <strong>3/3</strong>", "<code>spotlighting_ok = true</code> · <strong>PASS</strong>"],
+                        ["<strong><code>G-M23-2</code> Nhà cung cấp Video/Phim AI</strong> (<code>ComfyUI</code>, <code>Veo</code>, <code>Kling</code>, <code>OmniStudio</code>)", "<code>MED-009..014</code> · <code>ADR-066</code>", "<code>20,855 ms / 23,485 ms</code> (<code>4</code> mẫu)", "<strong>4/4</strong> thành công · <strong>99,99%</strong> byte (<code>5.592.536 &rarr; 296 B</code>)", "<code>0</code> lệnh trái phép · <strong>PASS</strong>"],
+                        ["<strong><code>G-M23-3</code> 5 Ngôn ngữ AST Mở rộng &amp; Sandbox <code>wasmi</code></strong>", "<code>KGR-013..016</code> · <code>ADR-067</code>", "<code>wasmi</code>: <code>0,031 ms / 0,434 ms</code> (<code>15</code> mẫu)", "<strong>5/5</strong> ngữ pháp (<code>swift</code>, <code>kotlin</code>, <code>sql</code>, <code>protobuf</code>, <code>graphql</code>)", "Chặn <strong>5/5</strong> bẫy · <strong>PASS</strong>"],
+                    ],
+                ),
+            },
+            {
                 "id": "m22-benchmarks",
-                "h2": "2. Số liệu Benchmark GAP v2.1.1 (M22) (`bench/results/m22/`)",
+                "h2": "3. Số liệu Benchmark GAP v2.1.1 (M22) (`bench/results/m22/`)",
                 "subheadings": [],
                 "html": """<p>Đo trực tiếp trên binary release đã biên dịch (<code>bench/results/m22/*.json</code>, <code>Darwin 25.6.0 x86_64</code>, <code>Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz</code>, <code>16</code> lõi, <code>rustc 1.100.1</code>, commit gốc <code>5709eee</code> / <code>c120911</code>, <code>schema_version: &quot;gapbench-m22/v1&quot;</code>, <code>all_m22_gates_pass: true</code>):</p>"""
                 + data_table(
@@ -912,7 +927,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
             },
             {
                 "id": "m21-benchmarks",
-                "h2": "3. Số liệu Benchmark Động cơ Thích ứng GAP v2.0.0 (M21) (`bench/results/m21/`)",
+                "h2": "4. Số liệu Benchmark Động cơ Thích ứng GAP v2.0.0 (M21) (`bench/results/m21/`)",
                 "subheadings": [],
                 "html": """<p>Đo trực tiếp trên binary release đã biên dịch (<code>bench/results/m21/m21-results.json</code>, commit <code>b38feda</code>, <code>macos x86_64</code>, SIMD <code>Avx2</code> / <code>16</code> lõi / cache line <code>64 B</code>, seed <code>5134473342663852033</code>, <code>all_m21_gates_pass: true</code>):</p>"""
                 + data_table(
@@ -931,7 +946,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
             },
             {
                 "id": "m17-benchmarks",
-                "h2": "4. Số liệu Benchmark LMAX & Nhị phân GAPB GAP v1.4.0 (M17) (`bench/results/m17/`)",
+                "h2": "5. Số liệu Benchmark LMAX & Nhị phân GAPB GAP v1.4.0 (M17) (`bench/results/m17/`)",
                 "subheadings": [],
                 "html": """<p>Đo trực tiếp trên binary release đã biên dịch (<code>bench/results/m17/m17_suites.json</code>, <code>macos/x86_64</code>, seed <code>0x4741504D31370001</code>, <code>all_m17_gates_pass: true</code>):</p>"""
                 + data_table(
@@ -949,7 +964,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
             },
             {
                 "id": "m16-benchmarks",
-                "h2": "5. Số liệu Benchmark GAP v1.3.0 (M16) (`bench/results/m16/`)",
+                "h2": "6. Số liệu Benchmark GAP v1.3.0 (M16) (`bench/results/m16/`)",
                 "subheadings": [],
                 "html": """<p>Đo trực tiếp trên binary release đã biên dịch (<code>bench/results/m16/m16_suites.json</code>, seed tất định <code>0x4741504D31360001</code>, <code>all_m16_gates_pass: true</code>; HTTP/3 QUIC hai ngăn xếp tiếp tục được xác minh qua <code>crates/gap-transport/tests/http3.rs</code> và <code>crates/gap-server/tests/http3_dual_stack.rs</code>):</p>"""
                 + data_table(
@@ -966,7 +981,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
             },
             {
                 "id": "m8-m9-benchmarks",
-                "h2": "6. Số liệu Benchmark M8 & M9 (`bench/results/m8/` & `m9/`)",
+                "h2": "7. Số liệu Benchmark M8 & M9 (`bench/results/m8/` & `m9/`)",
                 "subheadings": [],
                 "html": data_table(
                     "Số liệu Đo Thực tế GAP v1.1 (M8) & v1.2a (M9) bản Release (bench/results/m8/ & m9/)",
@@ -984,7 +999,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
             },
             {
                 "id": "measured-benchmarks",
-                "h2": "7. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (`ADR-021`)",
+                "h2": "8. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (`ADR-021`)",
                 "subheadings": [],
                 "html": """<p>Trích trực tiếp từ binary release đã biên dịch (<code>bench/results/gapbench/baseline.json</code>, <code>bench/results/ga_local/report.json</code>, <code>bench/results/m16/m16_suites.json</code> và <code>bench/results/m17/m17_suites.json</code>):</p>
 <div class="kpi-grid">
@@ -997,7 +1012,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
 </div>""",
             },
         ],
-        "markdown": """# Lịch sử Phát hành (M8-M22) & Benchmark Thực nghiệm
+        "markdown": """# Lịch sử Phát hành (M8-M23) & Benchmark Thực nghiệm
 
 - **v2.2.0 (M23):** `18` giao thức, `43/43` `#![forbid(unsafe_code)]`, `67` ADR, `198/198` WP, `24` ngôn ngữ AST (`ADR-065`..`067`). Đo thực tế `bench/results/m23/` (`all_m23_gates_pass = true`): `G-M23-1` UNO `p50 = 0,202 ms / p95 = 0,681 ms` (ma trận `3/3`), `G-M23-2` **4/4** provider (`0` trái phép, giảm **99,99%** byte `296 B` vs `5.592.536 B`), `G-M23-3` **5/5** ngôn ngữ + `wasmi` cache `p50 = 0,031 ms` (chặn **5/5** bẫy).
 - **v2.1.1 (M22):** `18` giao thức (`16` NGC + MCP + A2A), `43/43` `#![forbid(unsafe_code)]`, `64` ADR, `190/190` WP (`spec/21`..`23`, `ADR-060`..`064`). Đo thực tế `bench/results/m22/` (`all_m22_gates_pass = true`): `G-M22-1` giảm **91,27%** token (`p50 = 4,93 ms`, `p99 = 5,78 ms < 15,0 ms`, `max_dirty = 0`), `G-M22-2` chặn **59/59** đối kháng / **4/4 (100,0%)** từ chối fleet (`0` rò rỉ, `p99 = 0,037 ms`), `G-M22-3` **0** rò rỉ Obsidian/`.canvas` (`full_index = 5,16 ms`, `p50 = 2,08 ms`, `p99 = 2,59 ms`), `G-M22-4` giảm **99,92%** byte (`349.592 -> 284 B`, `p99 = 1,36 ms`, **6/6** ma trận khớp).

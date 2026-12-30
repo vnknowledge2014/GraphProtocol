@@ -229,14 +229,14 @@ CRATE_ROLES: dict[str, tuple[str, str]] = {
     "gap-ngc-sql": ("Relational SQL schema projector & foreign-key @join batcher", "Connector SQL ánh xạ khóa ngoại & gom truy vấn @join"),
     "gap-ngc-surreal": ("BSL-free SurrealDB 3.x/4.x HTTP REST connector & INSIDE $ids foreach", "Connector SurrealDB 3.x/4.x sạch BSL qua HTTP & INSIDE $ids foreach"),
     "gap-ngc-cli": ("Sandboxed local CLI runner connector (zero shell injection)", "Connector chạy lệnh CLI trong sandbox cách ly an toàn"),
-    "gap-ngc-code": ("Multi-language tree-sitter AST & symbol graph connector", "Connector phân tích đồ thị ký hiệu & cây AST đa ngôn ngữ"),
+    "gap-ngc-code": ("24-language tree-sitter AST, vectorless graph & safe-Rust wasmi sandbox (ADR-061, ADR-067)", "Đồ thị AST 24 ngôn ngữ tree-sitter, vectorless & sandbox wasmi (ADR-061, ADR-067)"),
     "gap-ngc-vector": ("Zero-ML vector store connector (Qdrant/pgvector/Chroma) + Cedar pushdown", "Connector vector 0-ML (Qdrant/pgvector/Chroma) đẩy lọc Cedar trước ANN"),
     "gap-ngc-peer": ("Zero-ML NGC-042 multi-node peer connector with Sketch & hop trace", "Connector liên kết nhiều node GAP (NGC-042) với Sketch & vết hop INV-20"),
     "gap-ngc-browser": ("Zero-ML semantic-first browser AXTree & W3C WebMCP connector over pinned CDP WS", "Connector trình duyệt 0-ML ngữ nghĩa AXTree & W3C WebMCP qua CDP WS ghim DNS"),
     "gap-ngc-computer": ("Zero-ML sandboxed desktop accessibility connector (fixed-argv non-shell OS drivers)", "Connector desktop 0-ML cô lập theo AX tree (driver OS argv cố định không dùng shell)"),
     "gap-ngc-lsp": ("Zero-ML lazy sandboxed LSP bridge & guarded symbolic refactoring (ADR-062)", "Cầu nối LSP lười trong sandbox 0-ML & refactor ký hiệu có bảo vệ (ADR-062)"),
-    "gap-ngc-docs": ("Zero-ML universal vectorless docs, Obsidian, 2-tier PDF & 2-tier Office adapter (ADR-063)", "Adapter tài liệu vectorless đa năng 0-ML: Obsidian, PDF & Office 2 tầng (ADR-063)"),
-    "gap-ngc-media": ("Zero-ML ArtifactRef media timeline graph, resumable checkpoints & Cedar cost-cap (ADR-064)", "Adapter media ArtifactRef 0-ML, checkpoint tiếp tục & giới hạn chi phí Cedar (ADR-064)"),
+    "gap-ngc-docs": ("Zero-ML universal vectorless docs, Obsidian, 2-tier PDF/Office & live UNO .oxt (ADR-063, ADR-065)", "Adapter tài liệu vectorless 0-ML: Obsidian, PDF/Office 2 tầng & UNO .oxt (ADR-063, ADR-065)"),
+    "gap-ngc-media": ("Zero-ML ArtifactRef timelines, cost-cap & AI video providers (ADR-064, ADR-066)", "Adapter media ArtifactRef 0-ML, giới hạn chi phí & video AI (ADR-064, ADR-066)"),
     "gap-server": ("Gateway assembler, TransportModeController (0-3 modes), embed-minimal & embed-ipc", "Bộ lắp ráp gateway, TransportModeController (0-3 chế độ), embed-minimal & embed-ipc"),
     "gap-cli": ("Unified `gap` binary (22 subcommands incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`)", "Binary `gap` hợp nhất (22 lệnh con gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub`)"),
     "gap-conformance": ("Multi-protocol conformance harness & NGC certification kit", "Bộ kiểm tra tuân thủ đa giao thức & chứng nhận NGC"),
@@ -299,14 +299,14 @@ def parse_crates_matrix() -> list[dict]:
     return rows
 
 
-# 18 unified backend protocols across 16 NGC crates + MCP + A2A (gap-core/src/config.rs + ADR-040..064)
+# 18 unified backend protocols across 16 NGC crates + MCP + A2A (gap-core/src/config.rs + ADR-040..067)
 PROTOCOL_MATRIX = [
     ("OpenAPI 3.x REST", "`openapi`", "`gap-ngc-openapi`", "T0 / T1 / T2", "`x-gap-in-param` batching, OAuth/API key"),
     ("GraphQL Subgraph", "`graphql`", "`gap-ngc-graphql`", "T0 / T1 / T2", "Federation v2 ingest + batched entity/root fetch"),
     ("Relational SQL", "`sql`", "`gap-ngc-sql`", "T0 / T1", "Foreign-key projector + bounded `IN (...)` joins"),
     ("gRPC / Protobuf", "`grpc`", "`gap-ngc-grpc`", "T0 / T1", "Server reflection + deadline propagation (`INV-12`)"),
     ("Sandboxed CLI", "`cli`", "`gap-ngc-cli`", "T1 / T2", "Argv allowlist, zero shell interpolation, timeout"),
-    ("Code / Tree-Sitter AST", "`code`", "`gap-ngc-code`", "T0 / T1", "AST symbol graph + deterministic file slice read"),
+    ("Code / Tree-Sitter AST", "`code`", "`gap-ngc-code`", "T0 / T1", "24-lang AST (`lang-extended`) + safe-Rust `wasmi` sandbox (`ADR-061`, `ADR-067`)"),
     ("Vector Store", "`vector`", "`gap-ngc-vector`", "T0 / T1", "Qdrant/pgvector/Chroma + Cedar filter before ANN (`ADR-030`)"),
     ("Hasura NDC v0.2", "`ndc`", "`gap-ngc-ndc`", "T0 / T1", "Tenant injection + 1-RT `variables[]` foreach (`ADR-038`)"),
     ("Analytical OLAP", "`olap`", "`gap-ngc-olap`", "T0 / T1", "Read-only default + `GAP_PARTITION_KEY_REQUIRED` (`ADR-039`)"),
@@ -317,8 +317,8 @@ PROTOCOL_MATRIX = [
     ("Browser AXTree & WebMCP", "`browser`", "`gap-ngc-browser`", "T2 default", "Pinned RFC 6455 CDP WS, WebMCP hints, `typeSecret` (`ADR-055`)"),
     ("Desktop Accessibility", "`computer`", "`gap-ngc-computer`", "T2 default", "Sandboxed default, non-shell AX drivers, denylist (`ADR-056`)"),
     ("Sandboxed LSP Bridge", "`lsp`", "`gap-ngc-lsp`", "T1 / T2", "Lazy spawn, pinned non-shell binary, `gap-approval-v2` refactor (`ADR-062`)"),
-    ("Vectorless Docs / Obsidian / PDF / Office", "`docs`", "`gap-ngc-docs`", "T1 / T2", "Obsidian `.canvas`, pure-Rust PDF/OOXML, `denied_globs`/`denied_tags` (`ADR-063`)"),
-    ("Media Artifacts & Timeline", "`media`", "`gap-ngc-media`", "T1 / T2", "`ArtifactRef`, resumable checkpoints, Cedar cost-cap, fixed-argv (`ADR-064`)"),
+    ("Vectorless Docs / Obsidian / PDF / Office", "`docs`", "`gap-ngc-docs`", "T1 / T2", "Obsidian `.canvas`, pure-Rust PDF/OOXML, live LibreOffice UNO `.oxt` (`ADR-063`, `ADR-065`)"),
+    ("Media Artifacts & Timeline", "`media`", "`gap-ngc-media`", "T1 / T2", "`ArtifactRef`, cost-cap, `ComfyUI`/`Veo`/`Kling`/`OmniStudio` (`ADR-064`, `ADR-066`)"),
 ]
 
 
@@ -452,7 +452,7 @@ CONCEPT_ENTRIES = [
         "title_vi": "18 Giao Thức Hợp Nhất Qua 16 Adapter NGC, MCP & A2A",
         "body_en": "Every backend protocol—OpenAPI, GraphQL, SQL, gRPC, sandboxed CLI, Code AST, Vector, Hasura NDC v0.2, OLAP, BSL-free SurrealDB 3/4, Federated Peer, Browser AXTree/WebMCP, Desktop AX, LSP, Docs/Obsidian/PDF/Office, Media, MCP, and A2A v1.0—streams bounded frames over L2 gap-net with zero ML on the request path (ARC-002).",
         "body_vi": "Mọi nguồn dữ liệu—OpenAPI, GraphQL, SQL, gRPC, CLI sandbox, AST mã nguồn, Vector, Hasura NDC, OLAP, SurrealDB 3/4, Peer GAP, Browser AXTree/WebMCP, Desktop AX, LSP, Docs/Obsidian/PDF/Office, Media, MCP và A2A v1.0—đều chạy không ML trên đường thực thi (ARC-002).",
-        "specs": ["ADR-030", "ADR-055", "ADR-062", "ADR-063", "ADR-064"],
+        "specs": ["ADR-030", "ADR-055", "ADR-062", "ADR-063", "ADR-064", "ADR-065", "ADR-066", "ADR-067"],
         "backlinks": [
             ("connectors-overview", "six-connectors", "NGC Connectors Overview", "Tổng quan 16 NGC Adapter"),
             ("wiki-errors-and-crates", "protocol-matrix", "18-Protocol Comparison Matrix", "Ma trận 18 Giao thức"),
@@ -525,8 +525,8 @@ CONCEPT_ENTRIES = [
         "cat_vi": "Công cụ Cho AI Agent",
         "title_en": "agentskills.io Developer Skill Bundle (gap-protocol.zip)",
         "title_vi": "Gói Skill Cho AI Coding Agent (gap-protocol.zip)",
-        "body_en": "A validated 9-file agentskills.io bundle teaching Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi exact GAP v2.2.0 starter configs (18 protocols, [a2a] dual-tier profiles, lsp/docs/media, [engine] AdaptiveEngineConfig, OPT-001..016), zero-unsafe 43/43 workspace notes, [router] System-1 v2 / TLS settings, LMAX runtime/cache profiles, Cedar templates, and Rust embed patterns—distinct from the slim 651-token runtime MCP catalog.",
-        "body_vi": "Bộ skill 9 tệp chuẩn agentskills.io giúp các trợ lý AI viết đúng cấu hình gap.toml v2.2.0 (18 giao thức, [a2a] 2 tầng, lsp/docs/media, [engine] AdaptiveEngineConfig, OPT-001..016), lưu ý 43/43 crate không unsafe, [router] System-1 v2 / TLS, chế độ truyền tải/LMAX/cache, chính sách Cedar và mã nhúng Rust—tách biệt rạch ròi với 5 tool MCP gọn nhẹ (651 tokens) lúc chạy thật.",
+        "body_en": "A validated 9-file agentskills.io bundle teaching Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi exact GAP v2.2.0 starter configs (18 protocols, 24 AST langs + wasmi sandbox, live LibreOffice UNO .oxt, AI video providers, [a2a] dual-tier profiles, lsp/docs/media, [engine] AdaptiveEngineConfig, OPT-001..016), zero-unsafe 43/43 workspace notes, [router] System-1 v2 / TLS settings, LMAX runtime/cache profiles, Cedar templates, and Rust embed patterns—distinct from the slim 651-token runtime MCP catalog.",
+        "body_vi": "Bộ skill 9 tệp chuẩn agentskills.io giúp các trợ lý AI viết đúng cấu hình gap.toml v2.2.0 (18 giao thức, 24 ngôn ngữ AST + wasmi sandbox, LibreOffice UNO .oxt, provider video AI, [a2a] 2 tầng, lsp/docs/media, [engine] AdaptiveEngineConfig, OPT-001..016), lưu ý 43/43 crate không unsafe, [router] System-1 v2 / TLS, chế độ truyền tải/LMAX/cache, chính sách Cedar và mã nhúng Rust—tách biệt rạch ròi với 5 tool MCP gọn nhẹ (651 tokens) lúc chạy thật.",
         "specs": ["CMP-029", "SEC-114", "OPS-053", "OPT-016"],
         "backlinks": [
             ("agent-skill", "download-bundle", "Download AI Agent Skill", "Tải Gói Agent Skill (.zip)"),
@@ -727,10 +727,10 @@ def render_adr_ledger_table(lang: str) -> str:
     """Render filterable `<table id="wiki-adr-table">` covering all 67 ADRs."""
     adrs = parse_adrs()
     if lang == "en":
-        cap = "Complete Architecture Decision Records Ledger (ADR-001 to ADR-064)"
+        cap = "Complete Architecture Decision Records Ledger (ADR-001 to ADR-067)"
         headers = ["ADR", "Title", "Status", "Key Architecture Decision"]
     else:
-        cap = "Toàn bộ 64 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-064)"
+        cap = "Toàn bộ 67 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-067)"
         headers = ["ADR", "Tiêu đề (Nhân bản từ 01-DECISIONS.md)", "Trạng thái", "Quyết định Kiến trúc Chính"]
 
     col_vars = " ".join(
