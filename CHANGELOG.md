@@ -10,6 +10,24 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-31
+
+### Added & Changed — GAP `v2.3.0` (40 AST Languages, Flagship Web Portal & Automated Release/Pages CI/CD)
+
+- **40 Built-In AST Languages & Reproducible WASM Grammar Pack (`ADR-067`, `KGR-001`, `KGR-013`..`016`):**
+  - Added `lang-fp` (10 functional programming languages: `Haskell`, `OCaml` `.ml`/`.mli`, `F#`, `Elm`, `Elixir`, `Erlang`, `Gleam`, `Scala`, `Nix`, plus pure-Rust `Clojure` S-expression parser) and expanded `lang-extended` with 6 more grammars (`Dart`, `Zig`, `Lua`, `HCL`/Terraform, `Dockerfile`/`Containerfile`, `Solidity`) for **40 built-in languages** total (`9` `lang-core` + `17` `lang-extended` + `10` `lang-fp` + `4` structured).
+  - Enabled `code-all-grammars` (`lang-extended` + `lang-fp` + `wasm-grammars`) by default in `gap-cli` while keeping `gap-server` library profiles (`embed-minimal`, `embed-ipc`, `full`) lean.
+  - Shipped reproducible zero-import `gap_wasm_grammar_v1` reference pack in `examples/wasm-grammar-pack/` (`starlark.wasm`, `scheme.wasm`, `manifest.json`, `gap.toml`) with dynamic extraction and byte-for-byte WAT reproducibility tests.
+- **Zero-Coupling `omni-rust` Mount & Stateful MCP Negotiation (`CMP-010`):**
+  - Negotiates published stateful MCP revisions (`2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`) after probing stateless `2026-07-28`, echoing the negotiated version in `MCP-Protocol-Version`.
+  - Added `examples/omni-rust-mount/` (`gap.toml`, Cedar policy, `just omni-rust-audit`).
+- **Flagship Bilingual GitHub Pages Portal (`Taste Skill v2.1.5` × `Primer Craft v3.1.0`):**
+  - Re-architected `web/index.html` and `web/vi/index.html` using `one-motif` (`seed 1863220627`), `Sky and sand` (`#cbe4f2` / `#f1e3b5` / `#ffc013` / `#0a0a0a` / `#8f1d73`), and `Bricolage Grotesque` with compact 9-section `DESIGN.md` (`2,233` chars, `primer check-design` OK), 4 bespoke architectural WebP plates + 2 video posters, interactive Supergraph Token & Config Simulator (`Undo Ctrl+Z` / `Reset`), `Index with preview` gallery, `<details>` accordion, open workspace configurator dialog, and monumental chamfered SVG `G A P` block mark (`Taste Skill`: `0 FAIL` on EN/VI across `1440`/`768`/`390` px; `Lighthouse 13.9.1` mobile median-of-3: `99 / 100 / 100 / 100 / 100`, `LCP 1.6s`, `CLS 0.003`, `TBT 0 ms`).
+- **Automated CI/CD, Pages & Signed Release Pipelines (`.github/workflows/`):**
+  - Added `.github/workflows/pages.yml` to validate and publish the bilingual portal + `paper/` + `DESIGN.md` + `skills/gap-protocol.zip` onto `gh-pages` automatically on `main` pushes and published releases.
+  - Upgraded `.github/workflows/release.yml` to enforce tag == `Cargo.toml` version, run `extensions/` + `gap-ngc-code` (full & core-only) + `cargo deny` + `validate-gap-skill.py` + `web/build_site.py --check`, generate deterministic SBOM timestamps, attach `gap-protocol-skill-${TAG}.zip`, `gap-wasm-grammar-pack-${TAG}.tar.gz`, `SHA256SUMS.txt`, keyless Cosign signatures, SLSA v1.0 provenance, and structured release notes across all 6 binary targets and 2 Distroless container arches.
+  - Hardened `.github/workflows/ci.yml` by excluding the uninstrumented timing assertion `inv_16_publish_1000_branches_single_delta_under_1ms` from `llvm-cov` (still strictly enforced in `Build, Lint & Test` on Linux & macOS) and adding a single retry on the release `gapbench` timing check.
+
 ## [2.2.0] - 2026-12-30
 
 ### Added & Changed — GAP `v2.2.0` (`Milestone M23`, `WP-M23-01`..`WP-M23-08`, `ADR-065`..`ADR-067`)

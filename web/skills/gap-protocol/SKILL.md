@@ -1,15 +1,15 @@
 ---
 name: gap-protocol
-description: Use when installing, configuring, embedding, or operating Graph Agent Protocol (GAP v2.2.0) — 18 unified protocols across 43 zero-unsafe crates (`#![forbid(unsafe_code)]`, 67 ADRs, `spec/00`–`23`): A2A dual-tier runtime profiles & opt-in `T0/T1` fleet introspection (`[a2a]`), Tree-sitter 0.27 AST + `BLAKE3` symbol delta + Vectorless `HierarchicalTreeIndex` (`gap-ngc-code`), lazy sandboxed LSP bridge (`gap-ngc-lsp`), universal vectorless docs / Obsidian / 2-tier PDF & Office (`gap-ngc-docs`), `ArtifactRef` + resumable media timelines + Cedar cost-cap (`gap-ngc-media`), M21 Adaptive Engine (`[engine]`, `OPT-001`..`016`), Computer Use (`gap-ngc-browser`, `gap-ngc-computer`), System-1 Decision v2, LMAX Disruptor rings, `GAPB` v1 IPC/LAN, 0-3 hot-toggle transports, GAP-QL (651 tokens), `Query.gap.decide`, `embed-minimal`/`embed-ipc` Rust SDKs, PQC TLS 1.3, and MCP/A2A/AG-UI.
+description: Use when installing, configuring, embedding, or operating Graph Agent Protocol (GAP v2.3.0) — 18 unified protocols across 43 zero-unsafe crates (`#![forbid(unsafe_code)]`, 67 ADRs, `spec/00`–`23`): A2A dual-tier runtime profiles & opt-in `T0/T1` fleet introspection (`[a2a]`), Tree-sitter 0.27 AST (40 languages incl. 10 FP `lang-fp`) + `BLAKE3` symbol delta + Vectorless `HierarchicalTreeIndex`, lazy sandboxed LSP (`gap-ngc-lsp`), universal vectorless docs / Obsidian / LibreOffice UNO (`gap-ngc-docs`), `ArtifactRef` + AI video (`gap-ngc-media`), M21 Adaptive Engine, Computer Use, System-1 Decision v2, LMAX rings, `GAPB` v1 IPC/LAN, 0-3 hot-toggle transports, GAP-QL (651 tokens), `Query.gap.decide`, `embed-minimal`/`embed-ipc` Rust SDKs, PQC TLS 1.3, and MCP/A2A/AG-UI.
 license: Apache-2.0
 compatibility: Requires Rust 1.98.1+ (edition 2024) and Cargo; optional Docker Engine for integration databases (SurrealDB v4.0, ClickHouse, Qdrant, Postgres) and optional external binaries (ffmpeg, ffprobe, remotion, libreoffice, LSP servers) for Tier-2 / media / LSP branches.
 metadata:
   author: Duy Duc Nguyen <office@infiniteagentlabs.com>
-  version: "2.2.0"
+  version: "2.3.0"
   repository: https://github.com/vnknowledge2014/GraphProtocol
 ---
 
-# Graph Agent Protocol (`GAP v2.2.0`) Integration Skill
+# Graph Agent Protocol (`GAP v2.3.0`) Integration Skill
 
 Use this skill when building, deploying, or connecting applications and AI agents to **Graph Agent Protocol (`GAP`)** — a Rust-built, typed GraphQL-profile gateway and zero-trust execution plane (`spec/00`–`spec/23`, `ADR-001`..`ADR-067`, **`43/43` `#![forbid(unsafe_code)]`** workspace crates including `gap-s1` after `M20` retired `UNS-001`..`005`) unifying **`18` backend protocols** (`16` NGC adapters + MCP + A2A) behind constant-token progressive discovery (`651` tokens vs `203,421` Direct-MCP at `N=1,000` tools), **Live LibreOffice UNO, AI Video Providers & 40-Lang AST/WASM (`M23` / `v2.2.0`, `ADR-065`..`ADR-067`)**, **Vectorless Knowledge & Media Pipelines (`M22` / `v2.1.1`, `ADR-060`..`ADR-064`)**, **Adaptive Hardware-Symbiotic Engine (`M21`, `OPT-001`..`OPT-016`)**, **LMAX Disruptor Mechanical Sympathy**, **0–3 hot-toggle runtime transport modes**, **offline PQC LAN pairing**, **`embed-minimal` / `embed-ipc` Rust embedding**, **System-1 `Query.gap.decide` v2**, batched DataLoader joins, Cedar authorization, and pure-Rust post-quantum security.
 

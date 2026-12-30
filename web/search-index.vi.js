@@ -621,7 +621,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Tích hợp AI Agent",
     "href": "vi/agents/agent-skill.html",
     "snippet": "Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi.",
-    "keywords": "Tải Skill cho AI Agent Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi. Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.2.0 — gồm 18 giao thức hợp nhất (lsp, cầu nối LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & provider video ComfyUI/Veo/Kling/OmniStudio), 40 ngôn ngữ AST (gồm 10 FP lang-fp; code-all-grammars mặc định trên gap CLI) + sandbox wasmi & examples/wasm-grammar-pack/, hồ sơ [a2a] 2 tầng, Động cơ Thích ứng M21 ([engine], OPT-001..016), 43/43 crate không unsafe, 67 ADR, Computer Use, System-1 Decision v2, vòng đệm LMAX Disruptor, GAPB v1, 0-3 chế độ truyền tải động và Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
+    "keywords": "Tải Skill cho AI Agent Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi. Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.3.0 — gồm 18 giao thức hợp nhất (lsp, cầu nối LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & provider video ComfyUI/Veo/Kling/OmniStudio), 40 ngôn ngữ AST (gồm 10 FP lang-fp; code-all-grammars mặc định trên gap CLI) + sandbox wasmi & examples/wasm-grammar-pack/, hồ sơ [a2a] 2 tầng, Động cơ Thích ứng M21 ([engine], OPT-001..016), 43/43 crate không unsafe, 67 ADR, Computer Use, System-1 Decision v2, vòng đệm LMAX Disruptor, GAPB v1, 0-3 chế độ truyền tải động và Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
   },
   {
     "title": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời) — Tải Skill cho AI Agent",
@@ -802,8 +802,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Lịch sử Phiên bản (M8–M23) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html",
-    "snippet": "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M23 LibreOffice UNO, Video AI & 40 Ngôn ngữ AST/WASM), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 và cổng kiểm chứng.",
-    "keywords": "Lịch sử Phiên bản (M8–M23) & Đo đạc Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M23 LibreOffice UNO, Video AI & 40 Ngôn ngữ AST/WASM), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 và cổng kiểm chứng. Lịch sử phát hành qua các cột mốc M8 đến M23 (GAP v1.1 đến v2.2.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
+    "snippet": "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.3.0 (cổng web Taste Skill x Primer Craft, CI/CD Pages/Release tự động, 40 ngôn ngữ AST/WASM & M23), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 và cổng kiểm chứng.",
+    "keywords": "Lịch sử Phiên bản (M8–M23) & Đo đạc Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.3.0 (cổng web Taste Skill x Primer Craft, CI/CD Pages/Release tự động, 40 ngôn ngữ AST/WASM & M23), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 và cổng kiểm chứng. Lịch sử phát hành qua các cột mốc M8 đến M23 (GAP v1.1 đến v2.2.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
   },
   {
     "title": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.2.0 (M23) — Lịch sử Phiên bản (M8–M23) & Đo đạc",

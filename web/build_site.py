@@ -22,6 +22,7 @@ REPO_ROOT = WEB_DIR.parent
 if str(WEB_DIR) not in sys.path:
     sys.path.insert(0, str(WEB_DIR))
 
+from site_src.landing import render_landing_page  # noqa: E402
 from site_src.nav import (  # noqa: E402
     CHROME,
     PAGES,
@@ -62,22 +63,19 @@ INTERACTIVE_SLUGS = {
 
 EXPECTED_PAGE_IDS = {
     "home": {
-        "home-tok-n",
-        "home-tok-n-val",
-        "home-tok-suite",
-        "home-tok-cached",
-        "home-tok-output",
-        "home-tok-chart",
-        "home-dataflow-svg",
-        "home-dataflow-toggle",
-        "home-l-runner",
-        "home-l-tablist",
-        "home-l-prev",
-        "home-l-next",
-        "home-l-reset",
-        "home-l-req",
-        "home-l-resp",
-        "home-l-meta",
+        "showcase-plate-img",
+        "showcase-title",
+        "live-router",
+        "router-suite",
+        "router-scale",
+        "router-cached",
+        "router-undo",
+        "router-reset",
+        "router-toml",
+        "index-preview-img",
+        "gap-promo-video",
+        "cta-proj-name",
+        "cta-copy-btn",
     },
     "learn-graphql-and-gap": {"query-builder-widget", "qb-graphql-code", "qb-json-code"},
     "academy-hub": {"academy-hub-progress", "academy-total-count", "academy-total-fill"},
@@ -510,7 +508,7 @@ def render_llms_txt() -> str:
     lines = [
         "# Graph Agent Protocol (GAP) Documentation",
         "",
-        "> Typed GraphQL-profile gateway, Live LibreOffice UNO, AI Video/Film Providers & 40-Lang AST/WASM (GAP v2.2.0 / M23: 18 protocols, 43/43 forbid(unsafe_code) crates, 67 ADRs, 40 built-in AST languages [lang-core 9 + lang-extended 17 + lang-fp 10 FP + 4 structured; code-all-grammars default in gap CLI] + safe-Rust wasmi WASM sandbox & examples/wasm-grammar-pack/, live LibreOffice UNO .oxt bridge, AI video providers ComfyUI/Veo/Kling/OmniStudio; M22 [a2a] dual-tier profiles, Tree-sitter 0.27 AST + BLAKE3 delta, gap-ngc-lsp, gap-ngc-docs Obsidian/PDF/Office, ArtifactRef + gap-ngc-media cost-cap), Adaptive Hardware-Symbiotic Engine (M21: OPT-001..016), 0-3 hot-toggle transport modes, LMAX Disruptor rings & GAPB v1 IPC, System-1 Decision v2 over PQC HTTPS, progressive discovery (651 tokens), and post-quantum W3C VC v2.0 receipts.",
+        "> Typed GraphQL-profile gateway, Live LibreOffice UNO, AI Video/Film Providers & 40-Lang AST/WASM (GAP v2.3.0: 18 protocols, 43/43 forbid(unsafe_code) crates, 67 ADRs, 40 built-in AST languages [lang-core 9 + lang-extended 17 + lang-fp 10 FP + 4 structured; code-all-grammars default in gap CLI] + safe-Rust wasmi WASM sandbox & examples/wasm-grammar-pack/, live LibreOffice UNO .oxt bridge, AI video providers ComfyUI/Veo/Kling/OmniStudio; M22 [a2a] dual-tier profiles, Tree-sitter 0.27 AST + BLAKE3 delta, gap-ngc-lsp, gap-ngc-docs Obsidian/PDF/Office, ArtifactRef + gap-ngc-media cost-cap), Adaptive Hardware-Symbiotic Engine (M21: OPT-001..016), 0-3 hot-toggle transport modes, LMAX Disruptor rings & GAPB v1 IPC, System-1 Decision v2 over PQC HTTPS, progressive discovery (651 tokens), and post-quantum W3C VC v2.0 receipts.",
         "",
         "## English Documentation",
         "",
@@ -688,7 +686,8 @@ def write_site() -> int:
         for slug in expected_slugs:
             out_file = WEB_DIR / page_out_path(slug, lang)
             out_file.parent.mkdir(parents=True, exist_ok=True)
-            out_file.write_text(render_page(slug, lang, pdata[slug]), encoding="utf-8")
+            html_out = render_landing_page(lang) if slug == "home" else render_page(slug, lang, pdata[slug])
+            out_file.write_text(html_out, encoding="utf-8")
             written += 1
 
         idx = build_search_index(lang, pdata)
@@ -888,6 +887,14 @@ def validate_site() -> list[str]:
                     )
 
     for aux in (
+        "landing.css",
+        "landing.js",
+        "images/plate-supergraph.webp",
+        "images/plate-ast-wasm.webp",
+        "images/plate-zero-trust.webp",
+        "images/plate-local-mesh.webp",
+        "images/promo-poster-en.jpg",
+        "images/promo-poster-vi.jpg",
         "search-index.en.js",
         "search-index.vi.js",
         "llms.txt",

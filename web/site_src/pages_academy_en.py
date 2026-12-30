@@ -51,7 +51,7 @@ def build_academy_en() -> dict[str, dict]:
         ),
         "learn_bullets": [
             "Visualize a GAP Supergraph as a single coordinated order counter in front of REST, SQL, gRPC, MCP, and Code backends.",
-            "Read schemas effortlessly: Object types (`shop_CustomersResult`), Scalars (`Int`, `String`, `JSON`), Enums, Lists, and Non-Null (`!`).",
+            "Read schemas clearly: Object types (`shop_CustomersResult`), Scalars (`Int`, `String`, `JSON`), Enums, Lists, and Non-Null (`!`).",
             "Use the Interactive Query Builder below to toggle fields and watch valid GAP-QL match its JSON output 1:1.",
         ],
         "sections": [

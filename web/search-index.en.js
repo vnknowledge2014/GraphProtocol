@@ -621,7 +621,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "AI Agent Hosts & Routers",
     "href": "agents/agent-skill.html",
     "snippet": "Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi.",
-    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v2.2.0—covering 18 unified protocols (incl. lsp, live LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & ComfyUI/Veo/Kling/OmniStudio video providers), 40 built-in AST languages (incl. 10 FP lang-fp; code-all-grammars default in gap CLI) + safe-Rust wasmi sandbox & examples/wasm-grammar-pack/, [a2a] dual-tier profiles, M21 Adaptive Engine ([engine], OPT-001..016), 43/43 forbid(unsafe_code) crates, 67 ADRs, Computer Use, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, 0-3 hot-toggle transports, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
+    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v2.3.0—covering 18 unified protocols (incl. lsp, live LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & ComfyUI/Veo/Kling/OmniStudio video providers), 40 built-in AST languages (incl. 10 FP lang-fp; code-all-grammars default in gap CLI) + safe-Rust wasmi sandbox & examples/wasm-grammar-pack/, [a2a] dual-tier profiles, M21 Adaptive Engine ([engine], OPT-001..016), 43/43 forbid(unsafe_code) crates, 67 ADRs, Computer Use, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, 0-3 hot-toggle transports, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
   },
   {
     "title": "1. Download the Validated AI Agent Skill (.zip & Raw Files) — AI Agent Skill (Download)",
@@ -802,8 +802,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Releases (M8–M23) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html",
-    "snippet": "Complete release history from GAP v1.1 (M8) through v2.2.0 (M23 Live UNO, AI Video & 40-Lang AST/WASM), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 benchmark tables, and verification gate artifacts.",
-    "keywords": "Releases (M8–M23) & Benchmarks Complete release history from GAP v1.1 (M8) through v2.2.0 (M23 Live UNO, AI Video & 40-Lang AST/WASM), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M23 (v1.1 through v2.2.0) and verified local release benchmark tables from bench/results/."
+    "snippet": "Complete release history from GAP v1.1 (M8) through v2.3.0 (Taste Skill x Primer Craft portal, automated Pages/Release CI/CD, 40-lang AST/WASM & M23), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 benchmark tables, and verification gate artifacts.",
+    "keywords": "Releases (M8–M23) & Benchmarks Complete release history from GAP v1.1 (M8) through v2.3.0 (Taste Skill x Primer Craft portal, automated Pages/Release CI/CD, 40-lang AST/WASM & M23), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M23 (v1.1 through v2.2.0) and verified local release benchmark tables from bench/results/."
   },
   {
     "title": "1. Release Changelog: GAP v1.1 (M8) to v2.2.0 (M23) — Releases (M8–M23) & Benchmarks",

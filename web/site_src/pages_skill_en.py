@@ -11,7 +11,7 @@ def build_skill_en() -> dict[str, dict]:
 
     page = {
         "lead": (
-            "Give any AI coding assistant instant mastery of GAP v2.2.0—covering 18 unified protocols (incl. lsp, live LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & ComfyUI/Veo/Kling/OmniStudio video providers), 40 built-in AST languages (incl. 10 FP lang-fp; code-all-grammars default in gap CLI) + safe-Rust wasmi sandbox & examples/wasm-grammar-pack/, [a2a] dual-tier profiles, M21 Adaptive Engine ([engine], OPT-001..016), 43/43 forbid(unsafe_code) crates, 67 ADRs, Computer Use, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, 0-3 hot-toggle transports, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
+            "Give any AI coding assistant instant mastery of GAP v2.3.0—covering 18 unified protocols (incl. lsp, live LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & ComfyUI/Veo/Kling/OmniStudio video providers), 40 built-in AST languages (incl. 10 FP lang-fp; code-all-grammars default in gap CLI) + safe-Rust wasmi sandbox & examples/wasm-grammar-pack/, [a2a] dual-tier profiles, M21 Adaptive Engine ([engine], OPT-001..016), 43/43 forbid(unsafe_code) crates, 67 ADRs, Computer Use, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, 0-3 hot-toggle transports, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
         ),
         "learn_bullets": [
             "Download the self-contained gap-protocol.zip archive or individual SKILL.md, references, starter assets, and validator script.",
@@ -66,7 +66,7 @@ def build_skill_en() -> dict[str, dict]:
                 "subheadings": [],
                 "html": """<p>After installing the skill (or pasting <code>SKILL.md</code> into custom instructions), start with a focused prompt like this:</p>"""
                 + code_block(
-                    "Read the gap-protocol skill and inspect our repository.\nHelp me configure a production-hardened GAP v2.2.0 gateway using assets/gap.starter.toml and assets/policy.starter.cedar (including [a2a] dual-tier profiles, lsp/docs/media branches, [engine] AdaptiveEngineConfig, [router] System-1 v2/TLS, [server.runtime], [gateway.fast_path], [transport_modes], SnapshotCache, optional [gateway.response_cache], or embed-minimal/embed-ipc in Rust), run gap config check && gap doctor, and verify gap hub / gap exec --framing auto / Query.gap.decide without leaking secrets or disabling Cedar default-deny.",
+                    "Read the gap-protocol skill and inspect our repository.\nHelp me configure a production-hardened GAP v2.3.0 gateway using assets/gap.starter.toml and assets/policy.starter.cedar (including [a2a] dual-tier profiles, lsp/docs/media branches, [engine] AdaptiveEngineConfig, [router] System-1 v2/TLS, [server.runtime], [gateway.fast_path], [transport_modes], SnapshotCache, optional [gateway.response_cache], or embed-minimal/embed-ipc in Rust), run gap config check && gap doctor, and verify gap hub / gap exec --framing auto / Query.gap.decide without leaking secrets or disabling Cedar default-deny.",
                     "text",
                     "skill-starter-prompt",
                     "en",

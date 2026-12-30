@@ -1,667 +1,247 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
-  <meta name="color-scheme" content="light dark" />
-  <script>
-    try {
-      var s = localStorage.getItem("gap-color-scheme");
-      if (s === "light" || s === "dark") {
-        document.querySelector('meta[name="color-scheme"]').content = s;
-      }
-    } catch (_e) {}
-  </script>
-  <title>GAP Documentation Hub — GAP Docs</title>
-  <meta name="description" content="Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents." />
-  <meta property="og:type" content="website" />
-  <meta property="og:title" content="GAP Documentation Hub — GAP Docs" />
-  <meta property="og:description" content="Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents." />
-  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/index.html" />
-  <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/index.html" />
-  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/index.html" />
-  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/GraphProtocol/vi/index.html" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f766e&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="styles.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; media-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <script>document.documentElement.classList.add("has-js");</script>
+  <title>GAP v2.3.0 — Typed Supergraph for 18 Protocols &amp; 40 AST Languages</title>
+  <meta name="description" content="Graph Agent Protocol (GAP v2.3.0): zero-unsafe Rust gateway unifying 18 protocols (MCP, A2A, AG-UI, SQL, gRPC, LSP, Obsidian/LibreOffice UNO, AI Video) and 40 AST languages at 651 fixed tokens.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="GAP v2.3.0 — Typed Supergraph for 18 Protocols &amp; 40 AST Languages">
+  <meta property="og:description" content="Graph Agent Protocol (GAP v2.3.0): zero-unsafe Rust gateway unifying 18 protocols (MCP, A2A, AG-UI, SQL, gRPC, LSP, Obsidian/LibreOffice UNO, AI Video) and 40 AST languages at 651 fixed tokens.">
+  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/index.html">
+  <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/index.html">
+  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/index.html">
+  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/GraphProtocol/vi/index.html">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Cpolygon points=&#x27;0,0 24,0 32,8 32,32 0,32&#x27; fill=&#x27;%238f1d73&#x27;/%3E%3Cpath d=&#x27;M9 11h11v4h-7v6h7v-3h-3v-3h7v10H9V11z&#x27; fill=&#x27;%23ffffff&#x27;/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="landing.css">
 </head>
-<body data-slug="home" data-lang="en" data-section="start-here" data-web-root="">
-  <a class="skip-link" href="#article-title">Skip to article content</a>
+<body data-slug="home" data-lang="en">
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <div id="live-status" class="sr-only" aria-live="polite"></div>
 
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="topbar-left">
-        <button type="button" id="drawer-open" class="drawer-open-btn" aria-label="Open documentation menu" aria-controls="docs-drawer">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-            <path d="M4 6h16M4 12h16M4 18h16" />
-          </svg>
-        </button>
-        <a class="brand-link" href="index.html">
-          <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Docs</span></span>
-          <span class="badge-ver">v2.2.0 (M23)</span>
-        </a>
-      </div>
-
-      <nav class="top-nav" aria-label="Primary sections">
-        <a href="getting-started/visual-primers.html" class="top-link">Primers</a><a href="getting-started/tour-of-gap.html" class="top-link">Tour</a><a href="learn/graphql-and-gap-basics.html" class="top-link">Learn</a><a href="academy/index.html" class="top-link">Academy</a><a href="concepts/architecture.html" class="top-link">Architecture</a><a href="agents/agent-skill.html" class="top-link">Skill</a><a href="wiki/index.html" class="top-link">Wiki</a><a href="security/zero-trust.html" class="top-link">Security</a><a href="reference/cli-and-ops.html" class="top-link">Reference</a>
+  <div class="hero-zone dark-zone">
+    <header class="site-header">
+      <a class="wordmark" href="index.html">
+        <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true"><polygon points="0,0 24,0 32,8 32,32 0,32" fill="#8f1d73"/><path d="M9 11h11v4h-7v6h7v-3h-3v-3h7v10H9V11z" fill="#ffffff"/></svg>
+        <span>Graph Agent Protocol</span>
+      </a>
+      <nav class="nav-row" aria-label="Primary">
+        <ul class="nav-links">
+          <li><a href="getting-started/what-is-gap.html">Docs</a></li><li><a href="getting-started/visual-primers.html">Primers</a></li><li><a href="getting-started/tour-of-gap.html">Tour</a></li><li><a href="academy/index.html">Academy</a></li><li><a href="agents/agent-skill.html">Skill</a></li>
+        </ul>
+        <a class="lang-switch" href="vi/index.html" hreflang="vi" lang="vi">VI</a>
+        <a class="btn-motif" href="#cta">Install v2.3.0</a>
       </nav>
+    </header>
 
-      <div class="topbar-controls">
-        <search class="search-wrap">
-          <label class="visually-hidden" for="global-search">Search GAP documentation across all guides</label>
-          <input id="global-search" type="search" placeholder="Search docs, Academy, INV... [/]" autocomplete="off" />
-          <div id="search-results" class="search-results scroller" role="region" aria-live="polite" hidden></div>
-        </search>
-        <nav class="lang-switch" aria-label="Language">
-          <span class="lang-current" aria-current="true">EN</span>
-          <a class="lang-alt" href="vi/index.html" hreflang="vi" lang="vi">VI</a>
-        </nav>
-        <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle Light / Dark theme">
-          <svg class="icon-to-dark" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-          </svg>
-          <svg class="icon-to-light" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="4" />
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-          </svg>
-        </button>
-      </div>
+    <div class="hero-head-block">
+      <h1 class="hero-title" id="article-title" tabindex="-1">One graph.<br>Every tool.</h1>
+      <p class="hero-sub">Zero-unsafe Rust gateway unifying 18 protocols and 40 AST languages at 651 fixed tokens.</p>
     </div>
-  </header>
 
-  <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
-    <nav class="Drawer-nav scroller" aria-label="Documentation sections">
-      <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> Docs</span>
-        <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
-      </div>
-      <div class="nav-group" data-section-id="start-here">
-  <p class="nav-group-title" id="drawer-start-here">Start Here</p>
-  <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link is-active" href="index.html" aria-current="page">GAP Documentation Hub</a></li><li><a class="nav-link" href="getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="getting-started/visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link" href="getting-started/tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="getting-started/install-and-rust-sdk.html">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="getting-started/production-config.html">Multi-Mode, Cache, Embeddings &amp; PQC</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="learn">
-  <p class="nav-group-title" id="drawer-learn">Learn Basics</p>
-  <ul aria-labelledby="drawer-learn">
-    <li><a class="nav-link" href="learn/graphql-and-gap-basics.html">GraphQL &amp; GAP Basics</a></li><li><a class="nav-link" href="learn/queries-mutations-joins.html">Arguments, Mutations &amp; Joins</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="academy">
-  <p class="nav-group-title" id="drawer-academy">GAP Academy (Courses)</p>
-  <ul aria-labelledby="drawer-academy">
-    <li><a class="nav-link" href="academy/index.html">GAP Academy — Hands-On Courses</a></li><li><a class="nav-link" href="academy/liftoff-first-supergraph.html">Course 1: Lift-Off — First Supergraph</a></li><li><a class="nav-link" href="academy/mcp-and-ai-assistants.html">Course 2: MCP, AG-UI &amp; AI Assistants</a></li><li><a class="nav-link" href="academy/connectors-and-batching.html">Course 3: REST, SQL &amp; N+1 Batching</a></li><li><a class="nav-link" href="academy/enterprise-zero-trust.html">Course 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="concepts">
-  <p class="nav-group-title" id="drawer-concepts">Core Concepts</p>
-  <ul aria-labelledby="drawer-concepts">
-    <li><a class="nav-link" href="concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="connectors">
-  <p class="nav-group-title" id="drawer-connectors">Connect Data &amp; Tools (NGC)</p>
-  <ul aria-labelledby="drawer-connectors">
-    <li><a class="nav-link" href="connectors/overview.html">18 Protocols &amp; 16 Connectors (NGC)</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="agents">
-  <p class="nav-group-title" id="drawer-agents">AI Agent Hosts &amp; Routers</p>
-  <ul aria-labelledby="drawer-agents">
-    <li><a class="nav-link" href="agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="agents/agent-skill.html">AI Agent Skill (Download)</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="security">
-  <p class="nav-group-title" id="drawer-security">Zero-Trust Governance</p>
-  <ul aria-labelledby="drawer-security">
-    <li><a class="nav-link" href="security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="lab">
-  <p class="nav-group-title" id="drawer-lab">Interactive Lab</p>
-  <ul aria-labelledby="drawer-lab">
-    <li><a class="nav-link" href="lab/playground.html">Interactive Lab &amp; Calculator</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="wiki">
-  <p class="nav-group-title" id="drawer-wiki">Wiki &amp; Knowledge Base</p>
-  <ul aria-labelledby="drawer-wiki">
-    <li><a class="nav-link" href="wiki/index.html">GAP Wiki — Concepts &amp; 67 ADRs</a></li><li><a class="nav-link" href="wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 43 Crates</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="reference">
-  <p class="nav-group-title" id="drawer-reference">Operations &amp; Reference</p>
-  <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="reference/cli-and-ops.html">CLI, Runbooks &amp; 43 Crates</a></li><li><a class="nav-link" href="reference/releases-and-benchmarks.html">Releases (M8–M23) &amp; Benchmarks</a></li><li><a class="nav-link" href="reference/invariants-and-glossary.html">20 Invariants, OPT-001..016 &amp; Paper</a></li>
-  </ul>
-</div>
-    </nav>
-    <button type="button" id="drawer-backdrop-close" class="Drawer-backdrop" aria-label="Close documentation menu"></button>
-  </dialog>
-
-  <div class="docs-shell">
-    <aside class="sidebar scroller" aria-label="Documentation sections">
-      <nav aria-label="Documentation sections">
-        <div class="nav-group" data-section-id="start-here">
-  <p class="nav-group-title" id="side-start-here">Start Here</p>
-  <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link is-active" href="index.html" aria-current="page">GAP Documentation Hub</a></li><li><a class="nav-link" href="getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="getting-started/visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link" href="getting-started/tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="getting-started/install-and-rust-sdk.html">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="getting-started/production-config.html">Multi-Mode, Cache, Embeddings &amp; PQC</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="learn">
-  <p class="nav-group-title" id="side-learn">Learn Basics</p>
-  <ul aria-labelledby="side-learn">
-    <li><a class="nav-link" href="learn/graphql-and-gap-basics.html">GraphQL &amp; GAP Basics</a></li><li><a class="nav-link" href="learn/queries-mutations-joins.html">Arguments, Mutations &amp; Joins</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="academy">
-  <p class="nav-group-title" id="side-academy">GAP Academy (Courses)</p>
-  <ul aria-labelledby="side-academy">
-    <li><a class="nav-link" href="academy/index.html">GAP Academy — Hands-On Courses</a></li><li><a class="nav-link" href="academy/liftoff-first-supergraph.html">Course 1: Lift-Off — First Supergraph</a></li><li><a class="nav-link" href="academy/mcp-and-ai-assistants.html">Course 2: MCP, AG-UI &amp; AI Assistants</a></li><li><a class="nav-link" href="academy/connectors-and-batching.html">Course 3: REST, SQL &amp; N+1 Batching</a></li><li><a class="nav-link" href="academy/enterprise-zero-trust.html">Course 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="concepts">
-  <p class="nav-group-title" id="side-concepts">Core Concepts</p>
-  <ul aria-labelledby="side-concepts">
-    <li><a class="nav-link" href="concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="connectors">
-  <p class="nav-group-title" id="side-connectors">Connect Data &amp; Tools (NGC)</p>
-  <ul aria-labelledby="side-connectors">
-    <li><a class="nav-link" href="connectors/overview.html">18 Protocols &amp; 16 Connectors (NGC)</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="agents">
-  <p class="nav-group-title" id="side-agents">AI Agent Hosts &amp; Routers</p>
-  <ul aria-labelledby="side-agents">
-    <li><a class="nav-link" href="agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="agents/agent-skill.html">AI Agent Skill (Download)</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="security">
-  <p class="nav-group-title" id="side-security">Zero-Trust Governance</p>
-  <ul aria-labelledby="side-security">
-    <li><a class="nav-link" href="security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="lab">
-  <p class="nav-group-title" id="side-lab">Interactive Lab</p>
-  <ul aria-labelledby="side-lab">
-    <li><a class="nav-link" href="lab/playground.html">Interactive Lab &amp; Calculator</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="wiki">
-  <p class="nav-group-title" id="side-wiki">Wiki &amp; Knowledge Base</p>
-  <ul aria-labelledby="side-wiki">
-    <li><a class="nav-link" href="wiki/index.html">GAP Wiki — Concepts &amp; 67 ADRs</a></li><li><a class="nav-link" href="wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 43 Crates</a></li>
-  </ul>
-</div>
-<div class="nav-group" data-section-id="reference">
-  <p class="nav-group-title" id="side-reference">Operations &amp; Reference</p>
-  <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="reference/cli-and-ops.html">CLI, Runbooks &amp; 43 Crates</a></li><li><a class="nav-link" href="reference/releases-and-benchmarks.html">Releases (M8–M23) &amp; Benchmarks</a></li><li><a class="nav-link" href="reference/invariants-and-glossary.html">20 Invariants, OPT-001..016 &amp; Paper</a></li>
-  </ul>
-</div>
-      </nav>
-      <div class="sidebar-status" role="status" aria-live="polite">
-        <span id="server-status-dot" class="status-dot" aria-hidden="true"></span>
-        <span id="server-status-text">Static Docs Mode</span>
-      </div>
-    </aside>
-
-    <main id="main-content" class="doc-main">
-      <article class="doc-article">
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># GAP Documentation Hub
-
-Graph Agent Protocol (GAP v2.2.0 / M23) gives AI agents one safe, typed GraphQL-profile gateway unifying 18 backend protocols across 43/43 zero-unsafe Rust crates (67 ADRs, 198/198 WPs, 40 built-in AST languages incl. 10 FP `lang-fp` + wasmi WASM sandbox &amp; `examples/wasm-grammar-pack/`): live LibreOffice UNO .oxt bridge (p50 0.202 ms), ComfyUI/Veo/Kling/OmniStudio AI video providers (0 unauthorized, 99.99% byte reduction), A2A dual-tier profiles, Tree-sitter 0.27.1 vectorless AST (91.27% token savings), gap-ngc-lsp, gap-ngc-docs (Obsidian/PDF/Office, 0 leaks), ArtifactRef + gap-ngc-media, M21 Adaptive Engine, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, and 0-3 hot-toggle transport modes.
-
-- **Visual Primers:** See all 5 interactive flows in `getting-started/visual-primers.html`.
-- **Tour of GAP:** Run ShopOps queries in `getting-started/tour-of-gap.html`.
-- **CLI, Embed SDK &amp; Config:** Read `getting-started/install-and-rust-sdk.html` and `getting-started/production-config.html`.
-- **Releases &amp; Benchmarks:** Full M8–M23 changelog and tables in `reference/releases-and-benchmarks.html`.</textarea>
-        <header class="home-hero">
-  <div class="home-hero-top">
-    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.2.0 · M23 Live UNO, AI Video &amp; 40-Lang AST/WASM</span>
-    <span class="copy copy-md-wrap"><button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src"><span class="icon" aria-hidden="true"></span><span class="btn-label">Copy as Markdown</span></button><span class="tip" role="status"></span></span>
-  </div>
-  <h1 id="article-title" tabindex="-1">One typed supergraph for every AI tool.</h1>
-  <p class="article-lead home-hero-lead">Discover hundreds of REST, SQL, gRPC, CLI, MCP, and A2A tools via <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-home-disc" popovertarget="gl-home-disc" popovertargetaction="show" aria-label="Explain 3-drawer loading: Progressive Discovery (L0 -&gt; L1 -&gt; L2)">3-drawer loading</button><span id="gl-home-disc" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Progressive Discovery (L0 -&gt; L1 -&gt; L2)</strong><span class="gloss-body">Loading only a tiny directory at first (651 tokens) and opening detailed tool schemas one card at a time when needed.</span><span class="gloss-spec">Holds MCP <code>tools/list</code> flat from N=10 to N=1,000 tools.</span></span></span> fixed at 651 tokens, auto-batch N+1 joins, and enforce <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-home-cedar" popovertarget="gl-home-cedar" popovertargetaction="show" aria-label="Explain Cedar rules: Cedar Default-Deny Policy">Cedar rules</button><span id="gl-home-cedar" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Cedar Default-Deny Policy</strong><span class="gloss-body">Strict deterministic code rules that block actions unless explicitly permitted—never letting an AI model guess permissions.</span><span class="gloss-spec">Evaluated before execution in <code>gap-sec</code> (<code>&lt; 0.1 ms</code>, <code>INV-04</code>).</span></span></span>.</p>
-  <div class="hero-cta-row">
-    <a class="btn btn-primary" href="getting-started/visual-primers.html">See 5 Visual Primers</a>
-    <a class="btn" href="getting-started/tour-of-gap.html">Start 15-Min Tour</a>
-    <a class="btn btn-ghost" href="agents/agent-skill.html">AI Agent Skill (.zip)</a>
-  </div>
-  <div class="home-kpi-bar" aria-label="Measured GAP benchmarks">
-    <div class="home-kpi-cell"><span class="stat-num">651</span><span class="stat-label">tokens vs 203,421</span></div>
-    <div class="home-kpi-cell"><span class="stat-num">91.27%</span><span class="stat-label">vectorless AST token savings</span></div>
-    <div class="home-kpi-cell"><span class="stat-num">99.92%</span><span class="stat-label">ArtifactRef vs base64</span></div>
-    <div class="home-kpi-cell"><span class="stat-num">43/43</span><span class="stat-label">forbid(unsafe_code)</span></div>
-  </div>
-  <div class="hero-console" aria-label="Quick CLI verification preview">
-    <div class="hero-console-bar">
-      <div class="hero-console-left">
-        <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>gap-cli v2.2.0</span>
-      </div>
-      <span>M23 · 18 Protocols · 40-Lang AST</span>
-    </div>
-    <pre><code><span class="t-prompt">$</span> <span class="t-cmd">gap init my-shop-gw &amp;&amp; cd my-shop-gw</span>
-<span class="t-prompt">$</span> <span class="t-cmd">gap doctor --config gap.toml</span>
-<span class="t-ok">[ok]</span> config.parse     2 branches · SnapshotCache BLAKE3 warm
-<span class="t-ok">[ok]</span> cedar.policy     default-deny rules compiled (0-ML)
-<span class="t-ok">[ok]</span> egress.guard     SSRF rules active · IMDS blocked
-<span class="t-ok">[ok]</span> transport.modes  <span class="t-val">local_ipc</span> · <span class="t-val">offline_lan (PQC)</span> · <span class="t-val">http_server</span>
-<span class="t-ok">[ok]</span> engine.adaptive  simd=Avx2 · bloom=ok · 0 unsafe (43/43)
-<span class="t-ok">[ok]</span> mesh.ready       18 protocols · <span class="t-val">651 tokens</span> fixed</code></pre>
-    <div class="hero-console-foot">
-      <span><strong>651</strong> schema tokens</span>
-      <span><strong>16</strong> NGC adapters</span>
-      <span><strong>99.2%</strong> ResponseCache DB offload</span>
-      <span><strong>0</strong> SSRF leaks</span>
+    <div class="folder-stack" aria-label="Jump to sections">
+      <a class="folder-band folder-1" href="#showcase" data-reveal style="--delay:50ms"><span class="folder-tab">651 Tokens</span><div class="folder-summary"><span>18 protocols behind 5 fixed tools</span><span class="folder-meta">651 Tokens</span></div></a><a class="folder-band folder-2" href="#how-it-works" data-reveal style="--delay:100ms"><span class="folder-tab">4-Stage Flow</span><div class="folder-summary"><span>Cedar 54.9 ns, @join, VC receipt</span><span class="folder-meta">4-Stage Flow</span></div></a><a class="folder-band folder-3" href="#stats" data-reveal style="--delay:150ms"><span class="folder-tab">Benchmarks</span><div class="folder-summary"><span>43/43 zero-unsafe Rust crates</span><span class="folder-meta">Benchmarks</span></div></a><a class="folder-band folder-4" href="#features" data-reveal style="--delay:200ms"><span class="folder-tab">Live Router</span><div class="folder-summary"><span>Test token savings live with Undo</span><span class="folder-meta">Live Router</span></div></a><div class="folder-band folder-5" data-reveal style="--delay:250ms"><span class="folder-tab">Start Here</span><div class="folder-front-row"><div class="folder-actions"><a class="btn-motif" href="getting-started/visual-primers.html">See 5 Visual Primers</a><a class="btn-ink" href="getting-started/tour-of-gap.html">Start 15-Min Tour</a></div><p class="folder-proof">Apache-2.0 · Linux, macOS (Intel &amp; ARM64), Windows · PQC TLS 1.3</p></div></div>
     </div>
   </div>
-</header>
-        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#get-started-paths">Start Exploring</a><a class="toc-inline-link" href="#token-calculator">Interactive Token Calculator (N = 10..1,000)</a><a class="toc-inline-link" href="#execution-dataflow">How Every Request Flows Safely (Zero ML on Hot Path)</a><a class="toc-inline-link" href="#progressive-query-runner">Try Progressive Discovery Inline (L0 → L1 → L2 → Execute)</a><a class="toc-inline-link" href="#core-capabilities">Why Teams Adopt GAP</a><a class="toc-inline-link" href="#gap-v11-m8">Latest Release: GAP v2.2.0 (M23 Live LibreOffice UNO, AI Video Providers &amp; 40-Lang AST/WASM)</a><a class="toc-inline-link" href="#launch-videos">Product Launch Overview Videos (1080p)</a></nav></details>
 
-        <section id="get-started-paths" tabindex="-1" class="doc-section">
-  <h2>Start Exploring</h2>
-  <div class="bento-grid">
-  <a class="track-card bento-card track-card--beginner" href="getting-started/visual-primers.html">
-    <div class="bento-card-head"><span class="track-badge track-badge--beginner">Visual · 5 Min</span><svg class="bento-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
-    <h3>Interactive Visual Primers</h3>
-    <p>Step through 5 clickable animations covering 651-token discovery, DataLoader batching, safety gates, zero-ML routing, and embedded mesh.</p>
-  </a>
-  <a class="track-card bento-card track-card--intermediate" href="getting-started/tour-of-gap.html">
-    <div class="bento-card-head"><span class="track-badge track-badge--intermediate">Hands-On · 15 Min</span><svg class="bento-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
-    <h3>Tour of GAP Sandbox</h3>
-    <p>Edit ShopOps queries directly in your browser and inspect live JSON + Packet Trace output.</p>
-  </a>
-  <a class="track-card bento-card track-card--beginner" href="learn/graphql-and-gap-basics.html">
-    <div class="bento-card-head"><span class="track-badge track-badge--beginner">Basics &amp; Academy</span><svg class="bento-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
-    <h3>Learn GraphQL &amp; 16-Lesson Academy</h3>
-    <p>Master GAP-QL with an interactive 1:1 Query Builder and 4 guided ShopOps courses.</p>
-  </a>
-  <a class="track-card bento-card track-card--expert" href="getting-started/install-and-rust-sdk.html">
-    <div class="bento-card-head"><span class="track-badge track-badge--expert">v2.2.0 · Dev &amp; Ops</span><svg class="bento-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
-    <h3>CLI Hub, Embed SDK &amp; Multi-Mode</h3>
-    <p>Configure <code>embed-ipc</code>, local UDS or PQC LAN hubs, caches, and Cedar policies.</p>
-  </a>
-</div>
-</section><section id="token-calculator" tabindex="-1" class="doc-section">
-  <h2>Interactive Token Calculator (N = 10..1,000)</h2>
-  <p>Drag from <code>10</code> to <code>1,000</code> tools to compare flat GAP discovery against full raw tool definitions:</p>
-<div class="subcard home-calc-card">
-  <div class="home-calc-controls">
-    <div class="control-row">
-      <label for="home-tok-suite"><strong>Workload:</strong></label>
-      <select id="home-tok-suite">
-        <option value="cross_branch_join" selected>Cross-Branch Join (4 turns Direct vs 2 turns GAP)</option>
-        <option value="discovery_scaling">Schema-Only tools/list Prompt Tax</option>
-        <option value="api_lookup">Single-Step API Lookup (Honest Small-N Tradeoff)</option>
-      </select>
-      <label class="home-tok-check" for="home-tok-cached">
-        <input id="home-tok-cached" type="checkbox" />
-        <span>0.10x Prompt Cache</span>
-      </label>
-    </div>
-    <div class="tok-slider-wrap">
-      <label for="home-tok-n"><strong>Tool Catalog Scale (N):</strong></label>
-      <input id="home-tok-n" type="range" min="10" max="1000" step="10" value="1000" aria-valuetext="1,000 tools" />
-      <output id="home-tok-n-val" for="home-tok-n" class="pill">1,000</output>
-    </div>
-    <div class="chip-group tok-presets" role="group" aria-label="Measured benchmark presets">
-      <span class="tok-presets-lbl">Measured points:</span>
-      <button type="button" class="chip home-tok-preset" data-n="10" aria-pressed="false">N = 10</button>
-      <button type="button" class="chip home-tok-preset" data-n="50" aria-pressed="false">N = 50</button>
-      <button type="button" class="chip home-tok-preset" data-n="200" aria-pressed="false">N = 200</button>
-      <button type="button" class="chip home-tok-preset" data-n="1000" aria-pressed="true">N = 1,000</button>
-    </div>
-  </div>
-  <div class="home-calc-grid">
-    <div id="home-tok-output" class="home-tok-output" aria-live="polite">
-      <div class="tok-meta-row">
-        <span class="pill tok-anchor-pill">Measured GAPBench anchor</span>
-        <span class="tok-suite-note">Cross-branch join (customer + orders + notes): GAP uses @join DataLoader batching (2 turns vs 4).</span>
-      </div>
-      <div class="bar-row">
-        <span>Direct-MCP:</span>
-        <div class="bar-track"><div class="bar-fill direct" style="inline-size:100%"></div></div>
-        <strong>814,959.8 tok</strong>
-      </div>
-      <div class="bar-row">
-        <span>GAP Facade:</span>
-        <div class="bar-track"><div class="bar-fill" style="inline-size:2.5%"></div></div>
-        <strong>8,547.9 tok</strong>
-      </div>
-      <div class="tok-stats-row">
-        <span><strong>Token savings:</strong> <strong style="color:var(--ok);">99.0% (95.3x fewer)</strong></span>
-        <span><strong>tools/list schema:</strong> 203,421 vs <strong>651 tok</strong></span>
-        <span><strong>Agent turns:</strong> 4 vs <strong>2</strong></span>
-      </div>
-    </div>
-    <figure class="diagram-frame tok-chart-frame">
-      <svg id="home-tok-chart" class="tok-curve-svg" role="img" aria-label="Token scaling curve from N=10 to N=1,000 comparing Direct-MCP and GAP" viewBox="0 0 560 210" width="560" height="210" xmlns="http://www.w3.org/2000/svg">
-        <title>Token Scaling Curve (N = 10 to 1,000)</title>
-        <desc>Line chart showing Direct-MCP steep linear token growth versus flat GAP token usage from 10 to 1,000 tools.</desc>
-        <line x1="64" y1="28" x2="536" y2="28" stroke="var(--border)" stroke-dasharray="3 3"/>
-        <line x1="64" y1="100" x2="536" y2="100" stroke="var(--border)" stroke-dasharray="3 3"/>
-        <line x1="64" y1="172" x2="536" y2="172" stroke="var(--border)" stroke-width="1.5"/>
-        <line x1="64" y1="28" x2="64" y2="172" stroke="var(--border)" stroke-width="1.5"/>
-        <text id="home-tok-ymax" x="58" y="32" text-anchor="end" fill="var(--muted)" font-size="10">815k</text>
-        <text id="home-tok-ymid" x="58" y="104" text-anchor="end" fill="var(--muted)" font-size="10">407k</text>
-        <text x="58" y="175" text-anchor="end" fill="var(--muted)" font-size="10">0</text>
-        <text x="64" y="192" text-anchor="start" fill="var(--muted)" font-size="10">N=10</text>
-        <text x="177" y="192" text-anchor="middle" fill="var(--muted)" font-size="10">250</text>
-        <text x="298" y="192" text-anchor="middle" fill="var(--muted)" font-size="10">500</text>
-        <text x="418" y="192" text-anchor="middle" fill="var(--muted)" font-size="10">750</text>
-        <text x="536" y="192" text-anchor="end" fill="var(--muted)" font-size="10">N=1,000</text>
-        <line x1="68" y1="13" x2="86" y2="13" stroke="var(--warn)" stroke-width="3"/>
-        <text x="92" y="17" fill="var(--warn)" font-size="11" font-weight="700">Direct-MCP</text>
-        <line x1="184" y1="13" x2="202" y2="13" stroke="var(--ok)" stroke-width="3"/>
-        <text x="208" y="17" fill="var(--ok)" font-size="11" font-weight="700">GAP Facade</text>
-        <path id="home-tok-path-direct" d="M 64.0 170.4 L 83.1 164.7 L 154.6 143.1 L 536.0 28.0" fill="none" stroke="var(--warn)" stroke-width="2.5" stroke-linejoin="round"/>
-        <path id="home-tok-path-gap" d="M 64.0 170.5 L 83.1 170.5 L 154.6 170.5 L 536.0 170.5" fill="none" stroke="var(--ok)" stroke-width="2.75" stroke-linejoin="round"/>
-        <line id="home-tok-cursor" x1="536" y1="28" x2="536" y2="172" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="4 3"/>
-        <circle id="home-tok-dot-direct" cx="536.0" cy="28.0" r="5" fill="var(--warn)" stroke="var(--surface)" stroke-width="1.5"/>
-        <circle id="home-tok-dot-gap" cx="536.0" cy="170.5" r="5" fill="var(--ok)" stroke="var(--surface)" stroke-width="1.5"/>
-      </svg>
-      <figcaption class="diagram-caption">Piecewise linear scaling curve across measured N = 10, 50, 200, and 1,000 anchors.</figcaption>
-    </figure>
-  </div>
-</div>
-</section><section id="execution-dataflow" tabindex="-1" class="doc-section">
-  <h2>How Every Request Flows Safely (Zero ML on Hot Path)</h2>
-  <p>Once a request arrives, no AI model decides permissions or touches live backends. Every query passes four predictable Rust checks—pin a <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-home-snap" popovertarget="gl-home-snap" popovertargetaction="show" aria-label="Explain sealed snapshot: Immutable Snapshot">sealed snapshot</button><span id="gl-home-snap" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Immutable Snapshot</strong><span class="gloss-body">A sealed, read-only package of approved schemas, indexes, and access rules shared safely by every incoming request.</span><span class="gloss-spec">Compiled in Plane 3; published atomically via <code>gap-snapshot</code>.</span></span></span>, verify Cedar permissions, batch upstream calls cleanly, and return exact JSON.</p>
-<div class="df-toolbar">
-  <button type="button" id="home-dataflow-toggle" class="btn btn-sm" data-pause="Pause animation" data-play="Play animation">Pause animation</button>
-</div><figure class="diagram-frame dataflow-svg-frame">
-  <div class="diagram-scroll">
-    <svg id="home-dataflow-svg" class="dataflow-svg" role="img" aria-labelledby="exec-dataflow-en-title exec-dataflow-en-desc" viewBox="0 0 860 220" width="860" height="220" xmlns="http://www.w3.org/2000/svg">
-      <title id="exec-dataflow-en-title">4-Stage Hot-Path Execution Flow (Zero-ML)</title>
-      <desc id="exec-dataflow-en-desc">Four deterministic execution steps: Pin Snapshot, Cedar Permit, Batch &amp; EgressGuard, and Audited 1:1 Response.</desc>
-      <defs>
-      <marker id="df-arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--muted)"/>
-      </marker>
-      <marker id="df-arr-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--accent)"/>
-      </marker>
-      <marker id="df-arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--ok)"/>
-      </marker>
-      <marker id="df-arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--warn)"/>
-      </marker>
-    </defs>
-    <!-- Static connector arrows drawn before nodes -->
-    <line x1="204" y1="76" x2="224" y2="76" stroke="var(--accent)" stroke-width="2" marker-end="url(#df-arr-accent)"/>
-    <line x1="416" y1="76" x2="436" y2="76" stroke="var(--ok)" stroke-width="2" marker-end="url(#df-arr-ok)"/>
-    <line x1="628" y1="76" x2="648" y2="76" stroke="var(--accent)" stroke-width="2" marker-end="url(#df-arr-accent)"/>
-
-    <!-- Animated dashed track behind cards -->
-    <line class="df-flow-track" x1="108" y1="76" x2="752" y2="76" stroke="var(--accent)" stroke-width="2" stroke-opacity="0.35"/>
-
-    <g class="df-stage df-stage-1">
-      <rect class="df-box" x="16" y="20" width="188" height="112" rx="6" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.75"/>
-      <text x="110" y="46" text-anchor="middle" fill="var(--accent)" font-size="13" font-weight="700">1. Pin Request</text>
-      <text x="110" y="70" text-anchor="middle" fill="var(--text)" font-size="11">POST /graphql · /mcp</text>
-      <text x="110" y="92" text-anchor="middle" fill="var(--muted)" font-size="11">Lock-free ArcSwap</text>
-      <text x="110" y="116" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">INGRESS</text>
-    </g>
-
-    <g class="df-stage df-stage-2">
-      <rect class="df-box df-box-cedar" x="228" y="20" width="188" height="112" rx="6" fill="var(--surface)" stroke="var(--ok)" stroke-width="2"/>
-      <text x="322" y="46" text-anchor="middle" fill="var(--ok)" font-size="13" font-weight="700">2. Cedar Policy</text>
-      <text x="322" y="70" text-anchor="middle" fill="var(--text)" font-size="11">Default-deny check</text>
-      <text x="322" y="92" text-anchor="middle" fill="var(--ok)" font-size="11" font-weight="700">Zero-ML · &lt; 0.1 ms</text>
-      <text x="322" y="116" text-anchor="middle" fill="var(--ok)" font-size="10.5" font-weight="600">POLICY</text>
-    </g>
-
-    <g class="df-stage df-stage-3">
-      <rect class="df-box" x="440" y="20" width="188" height="112" rx="6" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.75"/>
-      <text x="534" y="46" text-anchor="middle" fill="var(--accent)" font-size="13" font-weight="700">3. Fetch &amp; Batch</text>
-      <text x="534" y="70" text-anchor="middle" fill="var(--text)" font-size="11">DataLoader BatchJoin</text>
-      <text x="534" y="92" text-anchor="middle" fill="var(--muted)" font-size="11">SSRF EgressGuard pin</text>
-      <text x="534" y="116" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">UPSTREAM</text>
-    </g>
-
-    <g class="df-stage df-stage-4">
-      <rect class="df-box" x="652" y="20" width="192" height="112" rx="6" fill="var(--surface)" stroke="var(--ok)" stroke-width="1.75"/>
-      <text x="748" y="46" text-anchor="middle" fill="var(--ok)" font-size="13" font-weight="700">4. Return &amp; Audit</text>
-      <text x="748" y="70" text-anchor="middle" fill="var(--text)" font-size="11">Exact 1:1 JSON shape</text>
-      <text x="748" y="92" text-anchor="middle" fill="var(--muted)" font-size="11">BLAKE3 log + T2 wrap</text>
-      <text x="748" y="116" text-anchor="middle" fill="var(--ok)" font-size="10.5" font-weight="600">EGRESS</text>
-    </g>
-
-    <circle class="df-packet" cx="110" cy="12" r="5" fill="var(--ok)" stroke="var(--surface)" stroke-width="1.5"/>
-
-    <rect x="16" y="156" width="828" height="48" rx="6" fill="var(--surface-alt)" stroke="var(--ok)" stroke-width="1.5"/>
-    <text x="430" y="185" text-anchor="middle" fill="var(--ok)" font-size="12.5" font-weight="700">Plane 1 Hot Path: Zero-ML deterministic execution (&lt; 0.1 ms policy checks)</text>
-    </svg>
-  </div>
-  <figcaption class="diagram-caption">Four-stage execution flow (automatically static under prefers-reduced-motion: reduce).</figcaption>
-</figure><div class="df-legend" aria-label="Execution flow stage summary">
-  <span class="pill">1. Pin Snapshot (~15 ns)</span>
-  <span class="pill df-pill-ok">2. Cedar Permit (Zero-ML)</span>
-  <span class="pill">3. BatchJoin + EgressGuard</span>
-  <span class="pill df-pill-ok">4. 1:1 JSON + Audit Log</span>
-</div>
-</section><section id="progressive-query-runner" tabindex="-1" class="doc-section">
-  <h2>Try Progressive Discovery Inline (L0 → L1 → L2 → Execute)</h2>
-  <p>Step through how an AI client discovers and calls tools without loading all schemas upfront. Want animated packet inspection? Open the full <a href="getting-started/visual-primers.html">5 Visual Primers</a>.</p>
-<div id="home-l-runner" class="l-runner">
-  <div class="l-runner-bar">
-    <div id="home-l-tablist" class="tablist" role="tablist" aria-label="Progressive disclosure steps L0 through L3">
-      <button type="button" role="tab" id="home-l-tab-0" data-step="0" aria-selected="true">L0: Map</button>
-      <button type="button" role="tab" id="home-l-tab-1" data-step="1" aria-selected="false" tabindex="-1">L1: Search</button>
-      <button type="button" role="tab" id="home-l-tab-2" data-step="2" aria-selected="false" tabindex="-1">L2: One Type</button>
-      <button type="button" role="tab" id="home-l-tab-3" data-step="3" aria-selected="false" tabindex="-1">L3: Execute</button>
-    </div>
-    <div class="l-runner-actions">
-      <button type="button" id="home-l-prev" class="btn btn-sm" disabled>Previous</button>
-      <button type="button" id="home-l-next" class="btn btn-sm btn-primary">Next Step</button>
-      <button type="button" id="home-l-reset" class="btn btn-sm">Reset</button>
-    </div>
-  </div>
-  <div id="home-l-panel" class="tabpanel-card l-runner-panel" role="tabpanel" aria-labelledby="home-l-tab-0" tabindex="0">
-    <div class="l-panel-head">
-      <h3 id="home-l-title">Level L0 — Compact Branch Directory</h3>
-      <div class="l-panel-pills">
-        <span id="home-l-endpoint" class="pill">POST /mcp</span>
-        <span id="home-l-tokens" class="pill l-tok-pill">~58 tokens (2 branches)</span>
-      </div>
-    </div>
-    <p id="home-l-meta" class="l-meta" aria-live="polite">Step 1 of 4 · Fixed 651-token tools/list</p>
-    <p id="home-l-summary" class="l-summary">Start by reading a tiny directory listing available branches without dumping full JSON schemas.</p>
-    <div class="qb-panes">
-      <figure class="code-figure">
-        <div class="code-toolbar">
-          <div class="code-meta">
-            <span class="code-lang">json</span>
-            <span class="code-title">Request Payload</span>
+  <main id="main">
+    <section class="showcase-section" id="showcase" aria-labelledby="showcase-title">
+      <div class="wrap showcase-split">
+        <div class="plate-frame" data-reveal>
+          <img id="showcase-plate-img" src="images/plate-supergraph.webp" alt="Chamfered matte-black routing prism converging 18 glass conduits on pale sky-blue drafting surface" width="960" height="960">
+        </div>
+        <div class="showcase-right" data-reveal style="--delay:80ms">
+          <div class="showcase-tabs" role="tablist" aria-label="Core capabilities">
+            <button type="button" role="tab" class="showcase-tab" data-showcase-tab="0" aria-selected="true">651-Token Mesh</button><button type="button" role="tab" class="showcase-tab" data-showcase-tab="1" aria-selected="false">40 AST &amp; WASM</button><button type="button" role="tab" class="showcase-tab" data-showcase-tab="2" aria-selected="false">UNO &amp; AI Video</button><button type="button" role="tab" class="showcase-tab" data-showcase-tab="3" aria-selected="false">Cedar &amp; PQC</button>
           </div>
-          <span class="copy">
-            <button type="button" class="copy-button" command="--copy" commandfor="home-l-req" aria-label="Copy request payload">
-              <span class="icon" aria-hidden="true"></span>
-            </button>
-            <span class="tip" role="status"></span>
-          </span>
-        </div>
-        <pre role="region" aria-label="Request Payload" tabindex="0"><code id="home-l-req" class="language-json">{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "method": "tools/call",
-  "params": {
-    "name": "gap_describe",
-    "arguments": { "overview": true }
-  }
-}</code></pre>
-      </figure>
-      <figure class="code-figure">
-        <div class="code-toolbar">
-          <div class="code-meta">
-            <span class="code-lang">json</span>
-            <span class="code-title">Canned Gateway Response</span>
+          <div class="showcase-copy">
+            <h2 id="showcase-title" class="showcase-title">651 fixed tokens</h2>
+            <p id="showcase-desc" class="showcase-desc">Instead of dumping 203,421 schema tokens, agents call 5 meta-tools and load only requested types.</p>
+            <p id="showcase-spec" class="showcase-spec">99.7% smaller schema at N = 1,000 tools</p>
           </div>
-          <span class="copy">
-            <button type="button" class="copy-button" command="--copy" commandfor="home-l-resp" aria-label="Copy response payload">
-              <span class="icon" aria-hidden="true"></span>
-            </button>
-            <span class="tip" role="status"></span>
-          </span>
+          <div class="showcase-actions">
+            <a class="cell-action cell-action--ink" href="getting-started/tour-of-gap.html">Start 15-Min Tour</a>
+            <a class="cell-action cell-action--tone" href="getting-started/what-is-gap.html">Read Full Docs</a>
+          </div>
         </div>
-        <pre role="region" aria-label="Canned Gateway Response" tabindex="0"><code id="home-l-resp" class="language-json">{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "result": {
-    "structuredContent": {
-      "data": {
-        "overview": {
-          "generation": 1,
-          "tokensEstimate": 58,
-          "branches": [
-            { "id": "notes", "protocol": "MCP", "trust": "T1", "status": "ACTIVE", "operationCount": 1 },
-            { "id": "shop", "protocol": "REST", "trust": "T1", "status": "ACTIVE", "operationCount": 4 }
-          ]
-        }
-      }
-    }
-  }
-}</code></pre>
-      </figure>
-    </div>
-  </div>
-</div>
-</section><section id="core-capabilities" tabindex="-1" class="doc-section">
-  <h2>Why Teams Adopt GAP</h2>
-  <div class="problem-grid">
-  <div class="problem-card">
-    <div class="prob-icon" aria-hidden="true">01</div>
-    <h3>Fixed 651 Tokens</h3>
-    <p><strong>651 tokens</strong> flat vs 203,421 at 1,000 tools.</p>
-  </div>
-  <div class="problem-card">
-    <div class="prob-icon" aria-hidden="true">02</div>
-    <h3>No N+1 Loops</h3>
-    <p>Join keys coalesce into batched backend calls.</p>
-  </div>
-  <div class="problem-card">
-    <div class="prob-icon" aria-hidden="true">03</div>
-    <h3>Rug-Pull Defense</h3>
-    <p>Pinned hashes freeze drift; DNS checks block SSRF.</p>
-  </div>
-  <div class="problem-card">
-    <div class="prob-icon" aria-hidden="true">04</div>
-    <h3>Code-Only Auth</h3>
-    <p>Deterministic Cedar rules replace prompt guessing.</p>
-  </div>
-</div>
-<div class="pillar-grid" style="margin-top:1.1rem;">
-  <a class="pillar-card" href="concepts/architecture.html">
-    <h3>Three-Plane Engine</h3>
-    <p>Discovery, 0-ML execution, and signed snapshots.</p>
-  </a>
-  <a class="pillar-card" href="connectors/overview.html">
-    <h3>15 Protocols</h3>
-    <p>REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A.</p>
-  </a>
-  <a class="pillar-card" href="security/zero-trust.html">
-    <h3>Zero-Trust &amp; PQC</h3>
-    <p>Cedar, W3C receipts, EgressGuard, PQC TLS 1.3.</p>
-  </a>
-  <a class="pillar-card" href="reference/releases-and-benchmarks.html">
-    <h3>Releases &amp; Benchmarks</h3>
-    <p>v1.1–v2.2.0 changelog, M23 Live UNO/AI Video/WASM, M22 Vectorless &amp; M21 Adaptive Engine.</p>
-  </a>
-</div>
-</section><section id="gap-v11-m8" tabindex="-1" class="doc-section">
-  <h2>Latest Release: GAP v2.2.0 (M23 Live LibreOffice UNO, AI Video Providers &amp; 40-Lang AST/WASM)</h2>
-  <ul>
-  <li><strong>GAP <code>v2.2.0</code> (<code>M23</code>, <code>2026-12-30</code>, <code>18</code> protocols, <code>43/43</code> <code>#![forbid(unsafe_code)]</code>, <code>67</code> ADRs, <code>198/198</code> WPs, <code>40</code> AST languages):</strong> Adds <strong>Live LibreOffice UNO <code>.oxt</code> Extension &amp; Bridge Client</strong> (<code>ADR-065</code>, <code>DOC-013</code>..<code>016</code>), <strong>AI Video/Film Provider Connectors</strong> (<code>ComfyUI</code>, <code>Veo</code>, <code>Kling</code>, <code>OmniStudio</code> over <code>gap-net</code> L2, <code>ADR-066</code>, <code>MED-009</code>..<code>014</code>), and <strong><code>lang-extended</code> (17) + <code>lang-fp</code> (10 FP incl. pure-Rust Clojure) for 40 built-in languages (default in <code>gap</code> CLI via <code>code-all-grammars</code>) + safe-Rust <code>wasmi</code> WASM grammar sandbox &amp; <code>examples/wasm-grammar-pack/</code></strong> (<code>ADR-067</code>, <code>KGR-013</code>..<code>016</code>).</li>
-  <li><strong>Measured M23 Release Benchmarks (<code>bench/results/m23/</code>, <code>3/3 PASS</code>):</strong> <code>G-M23-1</code> UNO <code>p50 = 0.202 ms / p95 = 0.681 ms</code> (<code>3/3</code> approval/replay, <code>spotlighting_ok = true</code>); <code>G-M23-2</code> <strong>4/4</strong> media providers (<code>0</code> unauthorized, <strong>99.99%</strong> byte reduction <code>296 B</code> vs <code>5,592,536 B</code>, <code>p50 = 20.855 ms</code>); <code>G-M23-3</code> <strong>5/5</strong> grammars + cached <code>wasmi</code> <code>p50 = 0.031 ms</code> (cold <code>p95 = 0.434 ms</code>, <strong>5/5</strong> traps blocked).</li>
-  <li><strong>GAP <code>v2.1.1</code> (<code>M22</code>, <code>2026-12-29</code>, <code>64</code> ADRs, <code>190/190</code> WPs):</strong> Adds <strong>A2A Dual-Tier Profiles &amp; opt-in <code>T0/T1</code> Fleet Introspection</strong> (<code>ADR-060</code>, <code>PROF-001</code>..<code>008</code>), <strong>Tree-sitter <code>0.27.1</code> AST + <code>BLAKE3</code> delta + Vectorless <code>HierarchicalTreeIndex</code></strong> (<code>ADR-061</code>, <code>KGR-001</code>..<code>012</code>), <strong><code>gap-ngc-lsp</code></strong> lazy sandboxed LSP bridge with <code>gap-approval-v2</code> replay guard (<code>ADR-062</code>), <strong><code>gap-ngc-docs</code></strong> Obsidian / 2-tier pure-Rust PDF &amp; Office adapter (<code>ADR-063</code>), and <strong><code>ArtifactRef</code> + <code>gap-ngc-media</code></strong> resumable cost-capped timelines (<code>ADR-064</code>).</li>
-  <li><strong>Measured M22 Release Benchmarks (<code>bench/results/m22/</code>, <code>4/4 PASS</code>):</strong> <code>G-M22-1</code> <strong>91.27%</strong> token reduction (<code>48</code> files, <code>57,718 &rarr; 5,037</code> tokens, <code>max_dirty = 0</code>, <code>p50 = 4.93 ms</code>, <code>p99 = 5.78 ms &lt; 15.0 ms</code>); <code>G-M22-2</code> <strong>59/59</strong> adversarial rejected &amp; <strong>4/4 (100.0%)</strong> fleet denials (<code>0</code> leaks, <code>p50 = 0.015 ms</code>, <code>p99 = 0.037 ms</code>); <code>G-M22-3</code> <strong>0</strong> Obsidian/<code>.canvas</code> leaks (<code>full_index = 5.16 ms</code>, <code>p50 = 2.08 ms</code>, <code>p99 = 2.59 ms</code>); <code>G-M22-4</code> <strong>99.92%</strong> byte reduction vs base64 (<code>349,592 &rarr; 284 B</code>, <code>p99 = 1.36 ms</code>, <strong>6/6</strong> cost/approval matrix exact).</li>
-  <li><strong>Security Patch <code>v2.0.1</code> (<code>M20 r7–r12</code>) &amp; Adaptive Engine <code>v2.0.0</code> (<code>M21</code>, <code>ADR-057</code>..<code>059</code>, <code>OPT-001</code>..<code>016</code>):</strong> Zero-<code>unsafe</code> workspace, fragment/<code>submitTask</code>/<code>@skip</code> hardening (<code>m20_security_hardening</code> <code>14/14</code>), Aho-Corasick <code>Redactor</code> <strong>8.19x</strong>, Cedar eq-class bitsets <strong>61.51x</strong> (20 pol.), Block-Max WAND BM25 <strong>58.11x</strong>, CSR-HNSW <strong>90.4 us</strong> (<code>R@10 1.0000</code>), Bloom semi-join <strong>-94.24%</strong> wire, SoA <strong>-70.49%</strong> RAM, SQLite shield <strong>100.00%</strong> bypass, and <code>SlotPoolRing</code> <strong>4.8 M ops/s</strong>.</li>
-  <li><strong>Hardening, Computer Use &amp; System-1 v2 (<code>M20</code> <code>v1.5.1</code> / <code>M19</code> <code>v1.5.0</code> / <code>M18</code> <code>v1.4.1</code>, <code>ADR-054</code>..<code>056</code>):</strong> Zero <code>unsafe</code> across 100% of production crates, <code>gap-approval-v2</code>, <code>gap-ngc-browser</code> &amp; <code>gap-ngc-computer</code> (<code>15</code> protocols, W3C WebMCP, <code>typeSecret</code>, <code>KillSwitch</code>), plus <code>gemini_decisions</code> (<code>gemini-decision-2</code>), TypeSafe <code>Jev 1.16.0 LTSafe</code>, and <code>laya_serve</code> (Laya <code>0.6.0</code> / <code>Vega-U</code>) over native <code>gap-net</code> <code>https://</code> TLS.</li>
-  <li><strong>Safe-Rust LMAX Disruptor, <code>GAPB</code> v1 IPC &amp; <code>ThreadPerCore</code> (<code>M17</code>, <code>ADR-051</code>..<code>053</code>):</strong> <code>SpmcBroadcastRing</code> hits <strong>7,610,179.0 ops/s</strong>; <code>NonBlockingAuditSequencer</code> hits <strong>748,157.2 ops/s</strong> enqueue / <strong>125.0x</strong> SQLite WAL <code>fsync</code> batching; pre-parse <code>ResponseCache</code> reaches <strong>8.8 us</strong> p50 / <strong>102,921.4 ops/s</strong>; pipelined <code>"GAPB"</code> v1 hits <strong>47,147.3 ops/s</strong>; <code>MicroBatchCoalescer</code> collapses <code>128 &rarr; 8</code> (<strong>93.75%</strong>).</li>
-</ul>
-<div class="hero-actions">
-  <a class="btn btn-primary" href="getting-started/install-and-rust-sdk.html">Install CLI &amp; Embed SDK</a>
-  <a class="btn" href="agents/agent-skill.html">AI Agent Skill (.zip)</a>
-  <a class="btn" href="wiki/index.html">GAP Wiki</a>
-  <a class="btn" href="getting-started/production-config.html">Production &amp; Embeddings</a>
-  <a class="btn" href="reference/releases-and-benchmarks.html">Releases &amp; Benchmarks</a>
-  <a class="btn" href="https://github.com/vnknowledge2014/GraphProtocol" target="_blank" rel="noopener noreferrer">GitHub</a>
-</div><figure class="code-figure">
-  <div class="code-toolbar">
-    <div class="code-meta">
-      <span class="code-lang">terminal</span>
-      <span class="code-title">Try GAP in 30 seconds</span>
-    </div>
-    <span class="copy">
-      <button type="button" class="copy-button" command="--copy" commandfor="home-init" aria-label="Copy terminal code snippet (Try GAP in 30 seconds)">
-        <span class="icon" aria-hidden="true"></span>
-      </button>
-      <span class="tip" role="status"></span>
-    </span>
-  </div>
-  <pre role="region" aria-label="Try GAP in 30 seconds" tabindex="0"><code id="home-init" class="language-terminal">cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked
-gap init my-gateway &amp;&amp; cd my-gateway
-gap doctor --config gap.toml</code></pre>
-</figure>
-</section><section id="launch-videos" tabindex="-1" class="doc-section">
-  <h2>Product Launch Overview Videos (1080p)</h2>
-  <p>Watch the human-fluent 1080p launch overview videos for <strong>GAP v2.2.0 (M23)</strong> — narrated locally with <code>Kokoro-82M af_heart</code> (EN, 87s) and <code>VieNeu-TTS v3 Turbo Hải Đăng</code> (VI, 70s), covering 18 unified protocols, 43/43 zero-unsafe Rust crates, 40 AST languages (incl. 10 FP) + <code>wasmi</code> WASM sandbox, Obsidian + live LibreOffice UNO <code>.oxt</code>, and 4 AI video providers (see <a href="reference/releases-and-benchmarks.html">Releases &amp; Benchmarks</a> for full tables):</p>
-<div class="lab-grid videos-grid heavy-section-deferred">
-  <div class="subcard">
-    <h3 class="video-heading">GAP v2.2.0 Product Launch Overview (English · 1080p)</h3>
-    <video class="promo-video" controls preload="none" playsinline width="1920" height="1080">
-      <source src="media/gap-promo-en.mp4" type="video/mp4" />
-      Your browser does not support MP4 playback (<a href="media/gap-promo-en.mp4">download English MP4</a>).
-    </video>
-    <p class="diagram-caption">18 Protocols · 40 AST (10 FP) + WASM · Live UNO · 4 AI Video Providers · 43/43 Zero-Unsafe Rust.</p>
-  </div>
-  <div class="subcard">
-    <h3 class="video-heading">GAP v2.2.0 Product Launch Overview (Vietnamese · 1080p)</h3>
-    <video class="promo-video" controls preload="none" playsinline width="1920" height="1080">
-      <source src="media/gap-promo-vi.mp4" type="video/mp4" />
-      Your browser does not support MP4 playback (<a href="media/gap-promo-vi.mp4">download Vietnamese MP4</a>).
-    </video>
-    <p class="diagram-caption">18 giao thức · 40 AST (10 FP) + WASM · UNO trực tiếp · 4 provider Video AI · 43/43 crate không <code>unsafe</code>.</p>
-  </div>
-</div>
-</section>
-
-        <nav class="doc-pager" aria-label="Article pagination"><span class="pager-spacer" aria-hidden="true"></span><a class="pager-card pager-next" href="getting-started/what-is-gap.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">What is GAP?</span></a></nav>
-      </article>
-
-      <footer class="doc-footer">
-        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-23, ADR-001..067, OPT-001..016, and measured M8/M9/M16/M17/M21/M22/M23 benchmarks &amp; gates.</p>
-        <div class="footer-links">
-          <a href="paper/gap-paper.html">Paper (HTML)</a>
-          <a href="paper/gap-paper.pdf">PDF</a>
-          <a href="agents/agent-skill.html">Agent Skill (.zip)</a>
-          <a href="wiki/index.html">Wiki</a>
-          <a href="DESIGN.md">DESIGN.md</a>
-          <a href="llms.txt">llms.txt</a>
-          <a href="vi/index.html" hreflang="vi" lang="vi">Tiếng Việt</a>
-        </div>
-      </footer>
-    </main>
-
-    <aside class="toc-right" aria-label="On this page">
-      <div class="toc-sticky scroller">
-        <p class="toc-title">On this page</p>
-        <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
-          <a class="toc-link" href="#get-started-paths">Start Exploring</a><a class="toc-link" href="#token-calculator">Interactive Token Calculator (N = 10..1,000)</a><a class="toc-link" href="#execution-dataflow">How Every Request Flows Safely (Zero ML on Hot Path)</a><a class="toc-link" href="#progressive-query-runner">Try Progressive Discovery Inline (L0 → L1 → L2 → Execute)</a><a class="toc-link" href="#core-capabilities">Why Teams Adopt GAP</a><a class="toc-link" href="#gap-v11-m8">Latest Release: GAP v2.2.0 (M23 Live LibreOffice UNO, AI Video Providers &amp; 40-Lang AST/WASM)</a><a class="toc-link" href="#launch-videos">Product Launch Overview Videos (1080p)</a>
-        </nav>
       </div>
-    </aside>
-  </div>
+      <script id="showcase-data" type="application/json">[{"img": "images/plate-supergraph.webp", "alt": "Chamfered matte-black routing prism converging 18 glass conduits on pale sky-blue drafting surface", "title": "651 fixed tokens", "desc": "Instead of dumping 203,421 schema tokens, agents call 5 meta-tools and load only requested types.", "spec": "99.7% smaller schema at N = 1,000 tools"}, {"img": "images/plate-ast-wasm.webp", "alt": "Chamfered syntax lattice structure beside a sealed warm-sand and amber pure-compute chamber", "title": "40 built-in languages", "desc": "Ships 9 lang-core, 17 lang-extended, 10 functional lang-fp, and 4 structured parsers in gap CLI.", "spec": "91.27% vectorless token cut + wasmi sandbox"}, {"img": "images/plate-local-mesh.webp", "alt": "Three chamfered aluminum node blocks linked by amber cable and 35mm cinema film on sand mat", "title": "Live docs and film", "desc": "Drive LibreOffice UNO via .oxt and route ComfyUI, Veo, Kling, and OmniStudio through ArtifactRef.", "spec": "UNO p50 0.202 ms · 99.99% fewer video bytes"}, {"img": "images/plate-zero-trust.webp", "alt": "Chamfered matte-obsidian vault cylinder with plum-magenta locking pin on sky-blue studio table", "title": "Zero-ML governance", "desc": "Every call passes default-deny Cedar rules, SSRF egress guards, and hybrid Ed25519 + ML-DSA-65 receipts.", "spec": "Cedar 54.9 ns/res · 43/43 forbid(unsafe_code)"}]</script>
+    </section>
 
-  <script defer src="search-index.en.js"></script>
-  <script defer src="data.en.js"></script>
-  <script defer src="app.js"></script>
+    <section class="flow-section" id="how-it-works" aria-label="One request, four fields">
+      <div class="flow-strip">
+        <article class="flow-field flow-field--1" data-reveal style="--delay:60ms"><h2 class="flow-head">One request, four fields</h2><div class="req-card" data-ui><p class="req-stage">Step one</p><p class="req-title">3-drawer search</p><code class="req-code">tools/list -&gt; 651 tok</code><p class="req-foot">gap_search filtered by Cedar</p></div><p class="flow-clause">First it finds the exact type.</p></article><article class="flow-field flow-field--2" data-reveal style="--delay:120ms"><div class="flow-head-spacer" aria-hidden="true"></div><div class="req-card" data-ui><p class="req-stage">Step two</p><p class="req-title">Cedar decision</p><code class="req-code">Permit (54.9 ns, 0-ML)</code><p class="req-foot">Default-deny, tenant isolated</p></div><p class="flow-clause">Then deterministic rules gate it.</p></article><article class="flow-field flow-field--3" data-reveal style="--delay:180ms"><div class="flow-head-spacer" aria-hidden="true"></div><div class="req-card" data-ui><p class="req-stage">Step three</p><p class="req-title">Batched @join</p><code class="req-code">50 ids -&gt; 1 lookup</code><p class="req-foot">No sequential N+1 waterfalls</p></div><p class="flow-clause">Next keys batch in one trip.</p></article><article class="flow-field flow-field--4" data-reveal style="--delay:240ms"><div class="flow-head-spacer" aria-hidden="true"></div><div class="req-card" data-ui><p class="req-stage">Step four</p><p class="req-title">PQ receipt</p><code class="req-code">Ed25519 + ML-DSA-65</code><p class="req-foot">W3C VC v2.0 + BLAKE3 chain</p></div><p class="flow-clause">Last it signs verifiable proof.</p></article>
+      </div>
+    </section>
+
+    <section class="stats-section" id="stats" aria-labelledby="stats-heading">
+      <div class="wrap stats-grid">
+        <div class="stats-heading-notch" data-reveal>
+          <h2 id="stats-heading" class="sec-heading">Measured in release</h2>
+        </div>
+        <article class="stat-tile stat-tile--tall" data-reveal style="--delay:40ms">
+          <p class="stat-figure">651</p>
+          <p class="stat-caption">schema tokens fixed whether mounting 10 or 1,000 tools (vs 203,421 in Direct-MCP).</p>
+        </article>
+        <article class="stat-tile stat-tile--mid" data-reveal style="--delay:100ms">
+          <p class="stat-figure">40</p>
+          <p class="stat-caption">built-in AST languages including 10 functional lang-fp grammars plus wasmi WASM packs.</p>
+        </article>
+        <article class="stat-tile stat-tile--low" data-reveal style="--delay:160ms">
+          <p class="stat-figure">43/43</p>
+          <p class="stat-caption">Rust workspace crates enforcing #![forbid(unsafe_code)] with 0 egress violations.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="features-section" id="features" aria-labelledby="features-heading">
+      <div class="wrap">
+        <div class="features-head-row" data-reveal>
+          <h2 id="features-heading" class="sec-heading">Route live</h2>
+          <p class="features-lead">Adjust catalog scale, swap real protocol presets, undo with Ctrl+Z, and copy working gap.toml blocks.</p>
+        </div>
+
+        <div class="router-panel" id="live-router" data-ui data-reveal>
+          <div class="router-top">
+            <h3 class="router-title">Supergraph Token &amp; Config Simulator</h3>
+            <div class="router-history-btns">
+              <button type="button" class="ctl-btn" id="router-undo" disabled>Undo (Ctrl+Z)</button>
+              <button type="button" class="ctl-btn" id="router-reset">Reset</button>
+            </div>
+          </div>
+          <div class="preset-row" role="group" aria-label="Presets">
+            <button type="button" class="preset-btn" data-preset="rust_fp" aria-pressed="true">Rust + 10 FP AST</button><button type="button" class="preset-btn" data-preset="uno_live" aria-pressed="false">LibreOffice UNO</button><button type="button" class="preset-btn" data-preset="video_ai" aria-pressed="false">ComfyUI Video AI</button><button type="button" class="preset-btn" data-preset="omni_mcp" aria-pressed="false">omni-rust MCP</button>
+          </div>
+          <div class="router-grid">
+            <div class="router-controls">
+              <div class="field-group">
+                <label for="router-suite">Workload</label>
+                <select id="router-suite" class="field-select"><option value="cross_branch_join">Cross-branch join (4 vs 2 turns)</option><option value="discovery_scaling">Schema-only tools/list tax</option><option value="api_lookup">Single lookup (small-N tradeoff)</option></select>
+              </div>
+              <div class="field-group">
+                <label for="router-scale">Tool Catalog Scale (N)</label>
+                <div class="range-wrap">
+                  <input id="router-scale" type="range" min="10" max="1000" step="10" value="1000">
+                  <span id="router-scale-val" class="range-val">1,000</span>
+                </div>
+              </div>
+              <label class="toggle-line" for="router-cached">
+                <input id="router-cached" type="checkbox">
+                <span>Enable 0.10x Prompt Cache</span>
+              </label>
+            </div>
+            <div class="router-output">
+              <div class="router-metrics">
+                <div class="rm-cell"><span id="router-gap-tok" class="rm-num rm-num--accent">3,451 tok</span><span class="rm-lbl">GAP Supergraph</span></div>
+                <div class="rm-cell"><span id="router-direct-tok" class="rm-num">818,284 tok</span><span class="rm-lbl">Direct-MCP</span></div>
+                <div class="rm-cell"><span id="router-gain" class="rm-num">-99.6%</span><span class="rm-lbl">Difference</span></div>
+              </div>
+              <div class="bar-compare">
+                <div class="bar-row"><span>Direct-MCP</span><div class="bar-track"><div id="router-bar-direct" class="bar-fill bar-fill--direct" style="width:100%"></div></div></div>
+                <div class="bar-row"><span>GAP Supergraph</span><div class="bar-track"><div id="router-bar-gap" class="bar-fill bar-fill--gap" style="width:4%"></div></div></div>
+              </div>
+              <pre class="router-snippet"><code id="router-toml"></code></pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="index-preview-wrap">
+          <div class="index-list">
+            <button type="button" class="index-row" data-idx="0" data-preview-img="images/plate-supergraph.webp" data-preview-alt="Chamfered prism converging 18 glass conduits" data-preview-cap="16 NGC adapters + MCP + A2A behind one typed GraphQL gateway." aria-pressed="false" data-reveal style="--delay:0ms"><span class="index-row-title">18 unified protocols</span><span class="index-row-desc">REST, GraphQL, gRPC, SQL, CLI, Code, Vector, Peer, NDC, OLAP, Surreal, MCP, A2A, Browser, Computer, LSP, Docs, Media.</span></button><button type="button" class="index-row" data-idx="1" data-preview-img="images/plate-ast-wasm.webp" data-preview-alt="Crystalline AST lattice beside amber sandbox chamber" data-preview-cap="Ships reproducible starlark.wasm and scheme.wasm with zero WASI imports." aria-pressed="true" data-reveal style="--delay:45ms"><span class="index-row-title">40 AST &amp; WASM sandbox</span><span class="index-row-desc">9 lang-core, 17 lang-extended, 10 lang-fp (Haskell, OCaml, F#, Elm, Elixir, Erlang, Gleam, Scala, Clojure, Nix) and 4 structured.</span></button><button type="button" class="index-row" data-idx="2" data-preview-img="images/plate-zero-trust.webp" data-preview-alt="Obsidian vault mechanism and geometric steel seals" data-preview-cap="Zero aws-lc-rs, zero webpki-roots, zero ML on the execution hot path." aria-pressed="false" data-reveal style="--delay:90ms"><span class="index-row-title">Cedar &amp; post-quantum</span><span class="index-row-desc">Hybrid X25519MLKEM768 TLS 1.3, ML-DSA-65 receipts, lock-free Aho-Corasick redactor, and negative-only Bloom shields.</span></button><button type="button" class="index-row" data-idx="3" data-preview-img="images/plate-local-mesh.webp" data-preview-alt="Local aluminum node blocks and 35mm film strip" data-preview-cap="RFC 10073 SAS/QR TOFU pairing backed by safe-Rust LMAX Disruptor rings." aria-pressed="false" data-reveal style="--delay:135ms"><span class="index-row-title">0–3 local / LAN modes</span><span class="index-row-desc">Run in-process embed-ipc, local Unix/stdio/SSH hub, offline lan+pqc:// mesh, or HTTP/3 QUIC.</span></button>
+          </div>
+          <div class="preview-stage" data-reveal>
+            <div class="preview-frame">
+              <img id="index-preview-img" src="images/plate-ast-wasm.webp" alt="Crystalline AST lattice beside amber sandbox chamber" width="960" height="960" loading="lazy">
+            </div>
+            <p id="index-preview-cap" class="preview-caption">Ships reproducible starlark.wasm and scheme.wasm with zero WASI imports.</p>
+            <div class="plate-gallery" role="group" aria-label="Architecture plates">
+              <button type="button" class="plate-gal-btn" data-gal-idx="0" aria-label="18 unified protocols" aria-pressed="false"><img src="images/plate-supergraph.webp" alt="Chamfered prism converging 18 glass conduits" width="960" height="960" loading="lazy"></button><button type="button" class="plate-gal-btn" data-gal-idx="1" aria-label="40 AST &amp; WASM sandbox" aria-pressed="true"><img src="images/plate-ast-wasm.webp" alt="Crystalline AST lattice beside amber sandbox chamber" width="960" height="960" loading="lazy"></button><button type="button" class="plate-gal-btn" data-gal-idx="2" aria-label="Cedar &amp; post-quantum" aria-pressed="false"><img src="images/plate-zero-trust.webp" alt="Obsidian vault mechanism and geometric steel seals" width="960" height="960" loading="lazy"></button><button type="button" class="plate-gal-btn" data-gal-idx="3" aria-label="0–3 local / LAN modes" aria-pressed="false"><img src="images/plate-local-mesh.webp" alt="Local aluminum node blocks and 35mm film strip" width="960" height="960" loading="lazy"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="film-block" data-reveal>
+          <div class="film-copy">
+            <h3>Watch 87s overview</h3>
+            <p>Human-fluent launch walkthrough (Kokoro-82M af_heart) covering GAP architecture, live LibreOffice UNO, and 4 AI video providers.</p>
+            <div class="film-controls">
+              <button type="button" class="btn-ink" id="film-play-btn">Play film</button>
+              <button type="button" class="btn-motif" id="film-mute-btn" aria-pressed="true">Unmute</button>
+            </div>
+          </div>
+          <div class="film-frame">
+            <video id="gap-promo-video" muted loop playsinline preload="metadata" poster="images/promo-poster-en.jpg" width="1280" height="720">
+              <source src="media/gap-promo-en.mp4" type="video/mp4">
+            </video>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="faq-section" id="faq" aria-labelledby="faq-heading">
+      <div class="wrap faq-grid">
+        <div class="faq-heading-col" data-reveal>
+          <h2 id="faq-heading" class="sec-heading">Common questions</h2>
+          <p class="faq-sub">Straight answers engineers ask before adopting GAP.</p>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item" name="gap-faq" open data-reveal style="--delay:0ms"><summary><span>Does GAP replace MCP or A2A?</span><span class="faq-plus" aria-hidden="true"></span></summary><p class="faq-answer">No. GAP unifies MCP, A2A, REST, gRPC, SQL, LSP, Docs, and Media behind one typed graph so agents avoid schema bloat.</p></details><details class="faq-item" name="gap-faq" data-reveal style="--delay:35ms"><summary><span>When is Direct-MCP cheaper than GAP?</span><span class="faq-plus" aria-hidden="true"></span></summary><p class="faq-answer">On tiny flat workloads with prompt caching (N = 10 or N = 50), Direct-MCP uses fewer tokens. GAP pulls far ahead on joins and large catalogs.</p></details><details class="faq-item" name="gap-faq" data-reveal style="--delay:70ms"><summary><span>Do 40 AST languages bloat embedded builds?</span><span class="faq-plus" aria-hidden="true"></span></summary><p class="faq-answer">No. Only gap-cli enables code-all-grammars by default. gap-server embed-minimal and embed-ipc profiles stay lean.</p></details><details class="faq-item" name="gap-faq" data-reveal style="--delay:105ms"><summary><span>Are System-1 models or GPUs required?</span><span class="faq-plus" aria-hidden="true"></span></summary><p class="faq-answer">No. Cedar authorization, baseline routing (INV-17), and vectorless retrieval run zero-ML in pure Rust on CPU.</p></details><details class="faq-item" name="gap-faq" data-reveal style="--delay:140ms"><summary><span>Does GAP ship for both Intel and Apple Silicon Macs?</span><span class="faq-plus" aria-hidden="true"></span></summary><p class="faq-answer">Yes. Release pipelines publish reproducible binaries for x86_64-apple-darwin, aarch64-apple-darwin, Universal macOS, Linux x86_64/ARM64, and Windows MSVC.</p></details><details class="faq-item" name="gap-faq" data-reveal style="--delay:175ms"><summary><span>How do I teach my AI coding assistant GAP?</span><span class="faq-plus" aria-hidden="true"></span></summary><p class="faq-answer">Download gap-protocol.zip (agentskills.io standard, 9 files) from the Agent Skill page and drop it into Claude, Cursor, Antigravity, Codex, or Pi.</p></details><details class="faq-item" name="gap-faq" data-reveal style="--delay:210ms"><summary><span>How are release binaries verified?</span><span class="faq-plus" aria-hidden="true"></span></summary><p class="faq-answer">Every v*.*.* tag ships CycloneDX SBOM, SHA256SUMS.txt, keyless Sigstore Cosign bundles, and SLSA v1.0 build provenance.</p></details>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-section dark-zone" id="cta" aria-labelledby="cta-title">
+      <div class="wrap cta-split">
+        <div data-reveal>
+          <h2 id="cta-title" class="cta-title">Mount your first graph</h2>
+          <p class="cta-desc">Name a project to generate the exact gap CLI or agentskills.io install command.</p>
+        </div>
+        <div class="cta-dialog" data-ui data-reveal style="--delay:80ms">
+          <h3>Name your workspace</h3>
+          <div class="field-group">
+            <label for="cta-proj-name">Project folder name</label>
+            <input id="cta-proj-name" class="field-input" type="text" value="shop-gw" autocomplete="off">
+          </div>
+          <div class="seg-switch" role="group" aria-label="Install mode">
+            <button type="button" class="seg-btn" data-cta-mode="cli" aria-pressed="true">gap CLI</button>
+            <button type="button" class="seg-btn" data-cta-mode="skill" aria-pressed="false">Agent Skill</button>
+          </div>
+          <pre class="cta-cmd"><code id="cta-cmd-out"></code></pre>
+          <button type="button" class="btn-motif" id="cta-copy-btn">Copy command</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer dark-zone">
+    <div class="wrap">
+      <div class="big-mark-wrap" data-reveal>
+        <svg viewBox="0 0 1200 220" role="img" aria-labelledby="gap-mark-title gap-mark-desc"><title id="gap-mark-title">Graph Agent Protocol block mark</title><desc id="gap-mark-desc">Monumental chamfered geometric G A P block construction closing the page.</desc><polygon points="0,24 348,24 388,64 388,220 0,220" fill="#cbe4f2"/><path d="M84,78 H292 V114 H136 V166 H254 V142 H200 V116 H292 V194 H84 Z" fill="#0a0a0a"/><polygon points="404,0 756,0 796,40 796,220 404,220" fill="#f1e3b5"/><path d="M494,194 L568,48 H632 L706,194 H654 L640,164 H560 L546,194 Z M575,130 H625 L600,76 Z" fill="#0a0a0a"/><polygon points="812,44 1160,44 1200,84 1200,220 812,220" fill="#8f1d73"/><path d="M902,88 H1084 V156 H950 V194 H902 Z M950,122 V126 H1036 V122 Z" fill="#ffffff"/></svg>
+      </div>
+      <div class="footer-grid">
+        <div><p class="footer-col-title">Start</p><ul class="footer-links"><li><a href="getting-started/what-is-gap.html">What is GAP?</a></li><li><a href="getting-started/visual-primers.html">5 Visual Primers</a></li><li><a href="getting-started/tour-of-gap.html">15-Min Tour</a></li><li><a href="getting-started/quickstart.html">Quickstart</a></li></ul></div><div><p class="footer-col-title">Learn</p><ul class="footer-links"><li><a href="learn/graphql-and-gap-basics.html">GraphQL Basics</a></li><li><a href="academy/index.html">16-Lesson Academy</a></li><li><a href="lab/playground.html">Interactive Lab</a></li><li><a href="getting-started/install-and-rust-sdk.html">Rust &amp; TS SDK</a></li></ul></div><div><p class="footer-col-title">Architecture</p><ul class="footer-links"><li><a href="concepts/architecture.html">Three Planes</a></li><li><a href="connectors/overview.html">18 NGC Protocols</a></li><li><a href="wiki/index.html">Deep-Wiki</a></li></ul></div><div><p class="footer-col-title">Reference</p><ul class="footer-links"><li><a href="reference/releases-and-benchmarks.html">Releases &amp; Benchmarks</a></li><li><a href="agents/agent-skill.html">Agent Skill Pack</a></li><li><a href="reference/cli-and-ops.html">CLI &amp; Runbooks</a></li><li><a href="reference/invariants-and-glossary.html">Invariants &amp; Glossary</a></li></ul></div>
+        <div>
+          <p class="footer-col-title">Source &amp; Standards</p>
+          <ul class="footer-links">
+            <li><a href="https://github.com/vnknowledge2014/GraphProtocol" rel="noopener noreferrer">GitHub Repository</a></li>
+            <li><a href="DESIGN.md">DESIGN.md</a></li>
+            <li><a href="llms.txt">llms.txt</a></li>
+            <li><a href="skills/gap-protocol.zip">gap-protocol.zip</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>Copyright 2026 Duy Duc Nguyen · Infinite Agent Labs · Apache-2.0</span>
+        <a class="btn-sand" href="getting-started/what-is-gap.html">Open Full Docs</a>
+      </div>
+    </div>
+  </footer>
+
+  <script defer src="landing.js"></script>
 </body>
 </html>
