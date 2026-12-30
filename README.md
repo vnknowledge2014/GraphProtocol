@@ -238,7 +238,12 @@ python3 examples/walking-skeleton/fixtures/rest_fixture.py --port 9101 &
 python3 examples/walking-skeleton/fixtures/mcp_fixture.py --port 9102 &
 ./target/dist/gap serve --config examples/walking-skeleton/gap.toml
 
-# 2. Export signing public key and verify a portable W3C VC v2.0 execution receipt offline (REC-010)
+# 2. Optional zero-coupling Rust toolchain supergraph (`omni-rust` MCP + `rust-analyzer` LSP + AST + Docs)
+./target/dist/gap config check examples/omni-rust-mount/gap.toml
+./target/dist/gap policy check --schema policies/schema.cedarschema --policy examples/omni-rust-mount/policy.cedar
+just omni-rust-audit   # optional read-only audit (excludes `.local/vendor/`)
+
+# 3. Export signing public key and verify a portable W3C VC v2.0 execution receipt offline (REC-010)
 ./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem
 ./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --anchor anchor-v2.json
 
@@ -264,10 +269,11 @@ python3 tools/wp.py validate && python3 tools/check_layers.py && python3 tools/c
 | **Academic Paper (LaTeX / HTML / PDF / Markdown)** | [`paper/main.tex`](paper/main.tex) · [`paper/gap-paper.pdf`](paper/gap-paper.pdf) · [`paper/gap-paper.html`](paper/gap-paper.html) · [`docs/paper/GAP-PAPER.md`](docs/paper/GAP-PAPER.md) |
 | **ASD-STE100 Aircraft Manual (Karpathy Style + Linter)** | [`docs/ste100/README.md`](docs/ste100/README.md) · `python3 dist/check-ste100.py` |
 | **arXiv / Zenodo DOI Publication & Linux GA Playbook** | [`docs/paper/PUBLICATION-AND-GA-PLAYBOOK.md`](docs/paper/PUBLICATION-AND-GA-PLAYBOOK.md) · [`dist/set-author.py`](dist/set-author.py) |
-| **Release & Hardening Gates (`1.0-RC`, `M8`–`M21`)** | [`docs/gates/M21.md`](docs/gates/M21.md) · [`docs/gates/M19.md`](docs/gates/M19.md) · [`docs/gates/M18.md`](docs/gates/M18.md) · [`docs/gates/M17.md`](docs/gates/M17.md) · [`docs/gates/M16.md`](docs/gates/M16.md) · [`docs/gates/M15.md`](docs/gates/M15.md) · [`docs/gates/M14.md`](docs/gates/M14.md) · [`docs/gates/M13.md`](docs/gates/M13.md) · [`docs/gates/M12.md`](docs/gates/M12.md) · [`docs/gates/M11.md`](docs/gates/M11.md) · [`docs/gates/M10.md`](docs/gates/M10.md) · [`docs/gates/M9.md`](docs/gates/M9.md) · [`docs/gates/M9-hardening.md`](docs/gates/M9-hardening.md) · [`docs/gates/M8.md`](docs/gates/M8.md) · [`docs/gates/M8-hardening.md`](docs/gates/M8-hardening.md) · [`docs/known-issues.md`](docs/known-issues.md) · [`docs/gates/RC.md`](docs/gates/RC.md) · [`docs/traceability.md`](docs/traceability.md) |
+| **Release & Hardening Gates (`1.0-RC`, `M8`–`M23`)** | [`docs/gates/M23.md`](docs/gates/M23.md) · [`docs/gates/M22.md`](docs/gates/M22.md) · [`docs/gates/M21.md`](docs/gates/M21.md) · [`docs/gates/M19.md`](docs/gates/M19.md) · [`docs/gates/M18.md`](docs/gates/M18.md) · [`docs/gates/M17.md`](docs/gates/M17.md) · [`docs/gates/M16.md`](docs/gates/M16.md) · [`docs/gates/M15.md`](docs/gates/M15.md) · [`docs/gates/M14.md`](docs/gates/M14.md) · [`docs/gates/M13.md`](docs/gates/M13.md) · [`docs/gates/M12.md`](docs/gates/M12.md) · [`docs/gates/M11.md`](docs/gates/M11.md) · [`docs/gates/M10.md`](docs/gates/M10.md) · [`docs/gates/M9.md`](docs/gates/M9.md) · [`docs/gates/M9-hardening.md`](docs/gates/M9-hardening.md) · [`docs/gates/M8.md`](docs/gates/M8.md) · [`docs/gates/M8-hardening.md`](docs/gates/M8-hardening.md) · [`docs/known-issues.md`](docs/known-issues.md) · [`docs/gates/RC.md`](docs/gates/RC.md) · [`docs/traceability.md`](docs/traceability.md) |
+| **Reference Examples (`examples/`)** | [`walking-skeleton/`](examples/walking-skeleton/) · [`lsp-serena-mount/`](examples/lsp-serena-mount/) · [`film-pipeline/`](examples/film-pipeline/) · [`omni-rust-mount/`](examples/omni-rust-mount/) (zero-coupling `omni-rust` MCP + `rust-analyzer` + AST + docs) |
 | **Install, SDK, Design System, Security & Migration Guides** | [`DESIGN.md`](DESIGN.md) · [`docs/guides/install-and-rust-sdk.md`](docs/guides/install-and-rust-sdk.md) · [`docs/guides/quickstart.md`](docs/guides/quickstart.md) · [`docs/guides/concepts.md`](docs/guides/concepts.md) · [`docs/guides/connector-authoring.md`](docs/guides/connector-authoring.md) · [`docs/guides/security-hardening.md`](docs/guides/security-hardening.md) · [`docs/guides/operations.md`](docs/guides/operations.md) · [`docs/guides/migration.md`](docs/guides/migration.md) |
-| **Normative Specification (`00`–`20`), ADRs (`001`–`059`) & Design Review** | [`spec/`](spec/) · [`docs/01-DECISIONS.md`](docs/01-DECISIONS.md) · [`docs/00-REVIEW.md`](docs/00-REVIEW.md) |
-| **Wire Contracts & Work Packages (`M0`–`M21`, `180/180`)** | [`proto/`](proto/) · [`work/work-packages.toml`](work/work-packages.toml) · [`work/status.toml`](work/status.toml) |
+| **Normative Specification (`00`–`23`), ADRs (`001`–`067`) & Design Review** | [`spec/`](spec/) · [`docs/01-DECISIONS.md`](docs/01-DECISIONS.md) · [`docs/00-REVIEW.md`](docs/00-REVIEW.md) |
+| **Wire Contracts & Work Packages (`M0`–`M23`, `198/198`)** | [`proto/`](proto/) · [`work/work-packages.toml`](work/work-packages.toml) · [`work/status.toml`](work/status.toml) |
 
 ---
 

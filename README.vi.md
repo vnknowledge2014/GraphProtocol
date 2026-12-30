@@ -211,7 +211,12 @@ python3 examples/walking-skeleton/fixtures/rest_fixture.py --port 9101 &
 python3 examples/walking-skeleton/fixtures/mcp_fixture.py --port 9102 &
 ./target/dist/gap serve --config examples/walking-skeleton/gap.toml
 
-# 2. Kiểm tra biên nhận W3C VC v2.0 ngoại tuyến (REC-010)
+# 2. Siêu đồ thị toolchain Rust tách rời không phụ thuộc (`omni-rust` MCP + `rust-analyzer` LSP + AST + Docs)
+./target/dist/gap config check examples/omni-rust-mount/gap.toml
+./target/dist/gap policy check --schema policies/schema.cedarschema --policy examples/omni-rust-mount/policy.cedar
+just omni-rust-audit   # audit chỉ đọc tùy chọn (loại trừ `.local/vendor/`)
+
+# 3. Kiểm tra biên nhận W3C VC v2.0 ngoại tuyến (REC-010)
 ./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem
 ./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --anchor anchor-v2.json
 
@@ -221,7 +226,7 @@ cargo run --release -p gapbench --offline --locked -- --verify-results bench/res
 cargo run --release -p gapbench --offline --locked -- --verify-m16 bench/results/m16
 cargo test --offline --release -p gapbench -- --test-threads=1
 
-# 4. Kiểm tra đặc tả, phân tầng 40 crates, egress hygiene (0/487), ma trận truy vết và bài báo
+# 4. Kiểm tra đặc tả, phân tầng 43 crates, egress hygiene (0/525), ma trận truy vết và bài báo
 python3 tools/wp.py validate && python3 tools/check_layers.py && python3 tools/check_egress.py && python3 tools/spec_trace.py --strict
 ./paper/build-arxiv-bundle.sh
 ```
@@ -237,10 +242,11 @@ python3 tools/wp.py validate && python3 tools/check_layers.py && python3 tools/c
 | **Bài báo Khoa học (LaTeX / HTML / PDF / Markdown)** | [`paper/main.tex`](paper/main.tex) · [`paper/gap-paper.pdf`](paper/gap-paper.pdf) · [`paper/gap-paper.html`](paper/gap-paper.html) · [`docs/paper/GAP-PAPER.md`](docs/paper/GAP-PAPER.md) |
 | **Sổ tay Kỹ thuật Chuẩn ASD-STE100 (Kèm Linter)** | [`docs/ste100/README.md`](docs/ste100/README.md) · `python3 dist/check-ste100.py` |
 | **Hướng dẫn Nộp arXiv / Zenodo DOI & Chạy GA Linux** | [`docs/paper/PUBLICATION-AND-GA-PLAYBOOK.md`](docs/paper/PUBLICATION-AND-GA-PLAYBOOK.md) · [`dist/set-author.py`](dist/set-author.py) |
-| **Cổng Kiểm định Phát hành (`1.0-RC`, `M8`–`M21` & Cứng hóa)** | [`docs/gates/M21.md`](docs/gates/M21.md) · [`docs/gates/M19.md`](docs/gates/M19.md) · [`docs/gates/M18.md`](docs/gates/M18.md) · [`docs/gates/M17.md`](docs/gates/M17.md) · [`docs/gates/M16.md`](docs/gates/M16.md) · [`docs/gates/M15.md`](docs/gates/M15.md) · [`docs/gates/M14.md`](docs/gates/M14.md) · [`docs/gates/M13.md`](docs/gates/M13.md) · [`docs/gates/M12.md`](docs/gates/M12.md) · [`docs/gates/M11.md`](docs/gates/M11.md) · [`docs/gates/M10.md`](docs/gates/M10.md) · [`docs/gates/M9.md`](docs/gates/M9.md) · [`docs/gates/M9-hardening.md`](docs/gates/M9-hardening.md) · [`docs/gates/M8.md`](docs/gates/M8.md) · [`docs/gates/M8-hardening.md`](docs/gates/M8-hardening.md) · [`docs/known-issues.md`](docs/known-issues.md) · [`docs/gates/RC.md`](docs/gates/RC.md) · [`docs/traceability.md`](docs/traceability.md) |
+| **Cổng Kiểm định Phát hành (`1.0-RC`, `M8`–`M23` & Cứng hóa)** | [`docs/gates/M23.md`](docs/gates/M23.md) · [`docs/gates/M22.md`](docs/gates/M22.md) · [`docs/gates/M21.md`](docs/gates/M21.md) · [`docs/gates/M19.md`](docs/gates/M19.md) · [`docs/gates/M18.md`](docs/gates/M18.md) · [`docs/gates/M17.md`](docs/gates/M17.md) · [`docs/gates/M16.md`](docs/gates/M16.md) · [`docs/gates/M15.md`](docs/gates/M15.md) · [`docs/gates/M14.md`](docs/gates/M14.md) · [`docs/gates/M13.md`](docs/gates/M13.md) · [`docs/gates/M12.md`](docs/gates/M12.md) · [`docs/gates/M11.md`](docs/gates/M11.md) · [`docs/gates/M10.md`](docs/gates/M10.md) · [`docs/gates/M9.md`](docs/gates/M9.md) · [`docs/gates/M9-hardening.md`](docs/gates/M9-hardening.md) · [`docs/gates/M8.md`](docs/gates/M8.md) · [`docs/gates/M8-hardening.md`](docs/gates/M8-hardening.md) · [`docs/known-issues.md`](docs/known-issues.md) · [`docs/gates/RC.md`](docs/gates/RC.md) · [`docs/traceability.md`](docs/traceability.md) |
+| **Cấu hình Mẫu Tham chiếu (`examples/`)** | [`walking-skeleton/`](examples/walking-skeleton/) · [`lsp-serena-mount/`](examples/lsp-serena-mount/) · [`film-pipeline/`](examples/film-pipeline/) · [`omni-rust-mount/`](examples/omni-rust-mount/) (gắn `omni-rust` MCP + `rust-analyzer` + AST + docs không phụ thuộc vòng) |
 | **Thiết kế, Cài đặt, SDK, Khái niệm & Bảo mật** | [`DESIGN.md`](DESIGN.md) · [`docs/guides/install-and-rust-sdk.md`](docs/guides/install-and-rust-sdk.md) · [`docs/guides/quickstart.md`](docs/guides/quickstart.md) · [`docs/guides/concepts.md`](docs/guides/concepts.md) · [`docs/guides/connector-authoring.md`](docs/guides/connector-authoring.md) · [`docs/guides/security-hardening.md`](docs/guides/security-hardening.md) · [`docs/guides/operations.md`](docs/guides/operations.md) · [`docs/guides/migration.md`](docs/guides/migration.md) |
-| **Đặc tả Chuẩn (`00`–`20`), Quyết định Kiến trúc (`001`–`059`) & Rà soát** | [`spec/`](spec/) · [`docs/01-DECISIONS.md`](docs/01-DECISIONS.md) · [`docs/00-REVIEW.md`](docs/00-REVIEW.md) |
-| **Hợp đồng Wire Proto & Gói Công việc (`M0`–`M21`, `180/180`)** | [`proto/`](proto/) · [`work/work-packages.toml`](work/work-packages.toml) · [`work/status.toml`](work/status.toml) |
+| **Đặc tả Chuẩn (`00`–`23`), Quyết định Kiến trúc (`001`–`067`) & Rà soát** | [`spec/`](spec/) · [`docs/01-DECISIONS.md`](docs/01-DECISIONS.md) · [`docs/00-REVIEW.md`](docs/00-REVIEW.md) |
+| **Hợp đồng Wire Proto & Gói Công việc (`M0`–`M23`, `198/198`)** | [`proto/`](proto/) · [`work/work-packages.toml`](work/work-packages.toml) · [`work/status.toml`](work/status.toml) |
 
 ---
 

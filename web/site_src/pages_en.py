@@ -1085,7 +1085,7 @@ GAP-QL is a strict GraphQL profile parsed by `apollo-compiler` and differentiall
                         ["<strong><code>gap-ngc-media</code></strong>", "Media timelines, <code>ArtifactRef</code> &amp; AI Video", "Zero inline base64, checkpoints, Cedar cost-cap, <code>ffmpeg</code>/<code>remotion</code> &amp; <code>ComfyUI</code>/<code>Veo</code>/<code>Kling</code>/<code>OmniStudio</code> over <code>gap-net</code> (<code>ADR-064</code>, <code>ADR-066</code>)."],
                     ],
                 )
-                + """<p>All outbound HTTP/gRPC adapters dial exclusively through Layer L2 <code>gap-net</code> (<code>ADR-033</code>, enforced by <code>tools/check_egress.py</code>) and stream bounded <code>SlotRows</code> through shared <code>ForeachCollector</code> validation (<code>ADR-035</code>).</p>""",
+                + """<p>All outbound HTTP/gRPC adapters dial exclusively through Layer L2 <code>gap-net</code> (<code>ADR-033</code>, enforced by <code>tools/check_egress.py</code>) and stream bounded <code>SlotRows</code> through shared <code>ForeachCollector</code> validation (<code>ADR-035</code>). Ready-to-run reference blueprints live under <code>examples/walking-skeleton/</code>, <code>examples/lsp-serena-mount/</code>, <code>examples/film-pipeline/</code>, and <code>examples/omni-rust-mount/</code> (zero-coupling 4-branch <code>omni-rust</code> MCP + <code>rust-analyzer</code> LSP + vectorless AST + docs supergraph).</p>""",
             },
             {
                 "id": "propose-not-activate",

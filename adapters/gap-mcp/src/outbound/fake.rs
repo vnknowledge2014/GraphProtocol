@@ -23,6 +23,8 @@ pub enum ServerEra {
     Modern,
     /// Stateful `2025-11-25` only (`server/discover` is unknown).
     Legacy,
+    /// Stateful `2024-11-05` only (`server/discover` is unknown).
+    Legacy20241105,
     /// Legacy server whose `initialize` answers a version the client does not know.
     LegacyWrongVersion,
 }
@@ -394,10 +396,10 @@ impl FakeMcpServer {
             }
             "initialize" => {
                 self.st().initialize_count += 1;
-                let version = if era == ServerEra::LegacyWrongVersion {
-                    "2024-11-05"
-                } else {
-                    "2025-11-25"
+                let version = match era {
+                    ServerEra::Legacy20241105 => "2024-11-05",
+                    ServerEra::LegacyWrongVersion => "1999-01-01",
+                    _ => "2025-11-25",
                 };
                 Outcome::Result(
                     json!({"protocolVersion": version, "capabilities": {"tools": {}, "resources": {}}, "serverInfo": {"name": "fake", "version": "1"}}),

@@ -1,0 +1,96 @@
+# GAP Example — Zero-Coupling Rust Toolchain Supergraph (`omni-rust` MCP + LSP + AST + Docs)
+#
+# Spec refs: CMP-010..CMP-015, ADR-061..ADR-063, ADR-067, LSP-001..LSP-008, KGR-001..KGR-016, SEC-061, SEC-070.
+#
+# Why zero-coupling?
+#   - Keeps GAP's 43/43 zero-`unsafe` workspace 100% app-agnostic with 0 new Cargo dependencies.
+#   - Avoids circular dependencies with `gap-ngc-sdk` and keeps CI builds fast.
+#   - Enforces `sha256` binary pinning, `env_clear()`, and Cedar default-deny across every tool call.
+#
+# Replace every placeholder `0000...` `sha256` and absolute binary path with the real values
+# computed on your machine (`shasum -a 256 /abs/path/to/binary`).
+
+profile = "dev"
+
+[server]
+listen = "127.0.0.1:8080"
+shutdown_grace_ms = 5000
+
+[gateway]
+default_tenant = "default"
+facade_spotlight = true
+
+[auth]
+allow_anonymous = false
+
+[telemetry]
+log_level = "info"
+log_json = true
+service_name = "gap-omni-rust-mount"
+
+# 1. Omni-Rust MCP stdio branch (6 static tools at ~600 tokens).
+#    GAP negotiates MCP `2024-11-05` automatically via CMP-010 stateful fallback.
+#    Wait for `omni-rust serve-ngc` to speak `gap.ngc.*` protobuf JSON/GAPB v1 before switching to `protocol = "peer"`.
+[[branches]]
+id = "omni_rust"
+protocol = "mcp"
+trust = "T1"
+
+[branches.mcp]
+transport = "stdio"
+command = "/usr/local/bin/omni-rust"
+args = ["serve-mcp"]
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+# 2. Exact compiler-backed semantic queries via `rust-analyzer` (`gap-ngc-lsp`).
+[[branches]]
+id = "rust_lsp"
+protocol = "lsp"
+trust = "T1"
+
+[branches.lsp]
+root_dir = "."
+allow_writes = false
+allow_unpinned_dev = false
+max_frame_bytes = 16777216
+idle_ttl_ms = 300000
+request_timeout_ms = 10000
+
+[[branches.lsp.servers]]
+language = "rust"
+command = "/usr/local/bin/rust-analyzer"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+args = []
+idle_ttl_ms = 300000
+request_timeout_ms = 10000
+max_in_flight = 16
+
+# 3. Vectorless AST + structural code graph fallback (`gap-ngc-code`).
+[[branches]]
+id = "code"
+protocol = "code"
+trust = "T1"
+
+[branches.code]
+repo_id = "rust-workspace"
+root_dir = "."
+retrieval_mode = "vectorless"
+enabled_languages = ["rust"]
+
+# 4. Vectorless architecture docs & playbooks vault (`gap-ngc-docs`).
+[[branches]]
+id = "docs"
+protocol = "docs"
+trust = "T1"
+
+[branches.docs]
+kind = "docs"
+root_dir = "docs"
+retrieval_mode = "vectorless"
+
+[[api_keys]]
+id = "dev-agent"
+# Replace with blake3(<your-local-dev-key>) before running the gateway daemon.
+key_hash = "8a7d1134387be2f4aeb799122161c9868d94bdbec857230c917947a746ac8ba3"
+tenant = "default"
+scopes = ["read"]

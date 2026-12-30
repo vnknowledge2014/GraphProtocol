@@ -13,8 +13,17 @@ pub mod stdio;
 
 /// MCP protocol version of the stateless era (`2026-07-28`).
 pub const VERSION_MODERN: &str = "2026-07-28";
-/// MCP protocol version of the stateful legacy era (`2025-11-25`).
+/// Preferred MCP protocol version requested during stateful legacy fallback (`2025-11-25`).
 pub const VERSION_LEGACY: &str = "2025-11-25";
+/// Published stateful MCP protocol revisions accepted during `initialize` negotiation (`CMP-010`).
+pub const SUPPORTED_LEGACY_VERSIONS: &[&str] =
+    &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// Returns `true` when `version` is a published stateful MCP protocol revision (`CMP-010`).
+#[must_use]
+pub fn is_supported_legacy_version(version: &str) -> bool {
+    SUPPORTED_LEGACY_VERSIONS.contains(&version)
+}
 
 /// Per-call options.
 #[derive(Debug, Clone)]

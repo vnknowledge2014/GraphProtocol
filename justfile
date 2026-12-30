@@ -59,3 +59,14 @@ spec-trace:
 # Run Python tooling unit tests; fail if any test is skipped
 tools-test:
     python3 -c "import sys, unittest; s = unittest.defaultTestLoader.discover('tools', pattern='test_*.py'); r = unittest.TextTestRunner(verbosity=2).run(s); sys.exit(0 if (r.wasSuccessful() and len(r.skipped) == 0 and r.testsRun > 0) else 1)"
+
+# Optional read-only omni-rust audit (not part of `just verify`; excludes `.local/vendor/`)
+omni-rust-audit:
+    BIN="${OMNI_RUST_BIN:-omni-rust}"; \
+    if ! command -v "$BIN" >/dev/null 2>&1 && [ ! -x "$BIN" ]; then \
+        echo "omni-rust not found (set OMNI_RUST_BIN=/abs/path/to/omni-rust to enable); skipping."; \
+        exit 0; \
+    fi; \
+    "$BIN" doctor --json; \
+    "$BIN" lint crates --json; \
+    "$BIN" lint adapters --json

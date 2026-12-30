@@ -848,3 +848,30 @@ async fn outbound_redacts_secrets_crossing_200_char_boundary_in_rpc_and_tool_err
         );
     }
 }
+
+// spec: CMP-010
+#[tokio::test(start_paused = true)]
+async fn outbound_connector_reports_negotiated_2024_11_05_in_health_metadata() {
+    let server = echo_server(ServerEra::Legacy20241105);
+    let connector = stdio_connector(&server, McpConfig::default());
+    let _ = connector
+        .describe(DescribeRequest::default(), scope(30))
+        .await
+        .expect("describe");
+    let health = connector
+        .health(HealthRequest::default(), scope(30))
+        .await
+        .expect("health");
+    assert_eq!(health.status, ServingStatus::Serving as i32);
+    let proto = health
+        .details
+        .as_ref()
+        .and_then(|s| s.fields.get("protocol_version"))
+        .and_then(|v| v.kind.as_ref());
+    assert_eq!(
+        proto,
+        Some(&prost_types::value::Kind::StringValue(
+            "2024-11-05".to_owned()
+        ))
+    );
+}

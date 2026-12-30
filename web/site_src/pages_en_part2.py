@@ -63,7 +63,8 @@ def build_en_part2() -> dict[str, dict]:
                     "host-mcp-http",
                     "en",
                     title="Terminal — Live HTTP MCP 2026-07-28 Call",
-                ),
+                )
+                + """<p><strong>Outbound MCP Version Negotiation (<code>CMP-010</code>):</strong> When mounting external MCP servers (e.g., <code>omni-rust serve-mcp</code>, <code>serena</code>, <code>cocoindex-code</code>) over hash-pinned <code>stdio://</code> or HTTP, GAP probes stateless <code>2026-07-28</code> first and automatically falls back across published stateful revisions (<code>2025-11-25</code>, <code>2025-06-18</code>, <code>2025-03-26</code>, <code>2024-11-05</code>), echoing the negotiated revision in <code>MCP-Protocol-Version</code> and rejecting unrecognized revisions fail-closed. See <code>examples/omni-rust-mount/</code> and <code>examples/lsp-serena-mount/</code>.</p>""",
             },
             {
                 "id": "a2a-and-agui",

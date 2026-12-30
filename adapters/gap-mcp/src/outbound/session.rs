@@ -8,7 +8,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{Map, Value, json};
 
 use super::error::McpError;
-use super::transport::{CallOptions, HeaderHints, McpTransport, VERSION_LEGACY, VERSION_MODERN};
+use super::transport::{
+    CallOptions, HeaderHints, McpTransport, VERSION_LEGACY, VERSION_MODERN,
+    is_supported_legacy_version,
+};
 
 /// `_meta` key of the protocol version (`2026-07-28`).
 pub const META_PROTOCOL_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
@@ -49,6 +52,7 @@ pub struct ClientInfo {
 #[derive(Debug, Default)]
 struct State {
     era: Option<Era>,
+    negotiated_version: Option<String>,
     session_id: Option<String>,
     capabilities: Value,
 }
@@ -103,6 +107,12 @@ impl<T: McpTransport> Session<T> {
         self.state().era
     }
 
+    /// The exact protocol version negotiated with the server, if the handshake happened (`CMP-010`).
+    #[must_use]
+    pub fn negotiated_version(&self) -> Option<String> {
+        self.state().negotiated_version.clone()
+    }
+
     /// Capabilities the server announced during the handshake (`Null` before it).
     #[must_use]
     pub fn server_capabilities(&self) -> Value {
@@ -134,7 +144,10 @@ impl<T: McpTransport> Session<T> {
 
     fn hints(&self, era: Era, name: Option<&str>) -> HeaderHints {
         HeaderHints {
-            protocol_version: Some(era.version().to_owned()),
+            protocol_version: Some(
+                self.negotiated_version()
+                    .unwrap_or_else(|| era.version().to_owned()),
+            ),
             mcp_name: name.map(str::to_owned),
             session_id: if era == Era::Legacy {
                 self.session_id()
@@ -205,6 +218,7 @@ impl<T: McpTransport> Session<T> {
                 }
                 let mut state = self.state();
                 state.era = Some(Era::Modern);
+                state.negotiated_version = Some(VERSION_MODERN.to_owned());
                 state.capabilities = value.get("capabilities").cloned().unwrap_or(Value::Null);
                 Ok(Era::Modern)
             }
@@ -232,14 +246,20 @@ impl<T: McpTransport> Session<T> {
                 opts.clone(),
             )
             .await?;
-        if reply.value.get("protocolVersion").and_then(Value::as_str) != Some(VERSION_LEGACY) {
+        let Some(negotiated) = reply
+            .value
+            .get("protocolVersion")
+            .and_then(Value::as_str)
+            .filter(|v| is_supported_legacy_version(v))
+        else {
             return Err(McpError::Protocol(
                 "server does not speak a supported MCP version",
             ));
-        }
+        };
         {
             let mut state = self.state();
             state.era = Some(Era::Legacy);
+            state.negotiated_version = Some(negotiated.to_owned());
             state.session_id = reply.session_id;
             state.capabilities = reply
                 .value
@@ -261,6 +281,7 @@ impl<T: McpTransport> Session<T> {
     fn reset(&self) {
         let mut state = self.state();
         state.era = None;
+        state.negotiated_version = None;
         state.session_id = None;
     }
 
@@ -493,5 +514,53 @@ mod tests {
             session.call("tools/list", json!({}), None, opts()).await,
             Err(McpError::Protocol(_))
         ));
+    }
+
+    // spec: CMP-010
+    #[tokio::test(start_paused = true)]
+    async fn outbound_stdio_negotiates_published_legacy_2024_11_05_version() {
+        for v in ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] {
+            assert!(is_supported_legacy_version(v), "expected {v} supported");
+        }
+        assert!(!is_supported_legacy_version("1999-01-01"));
+
+        let server = FakeMcpServer::new(ServerEra::Legacy20241105);
+        let session = Session::new(Arc::new(server.stdio_transport()), client());
+        let out = session
+            .call("tools/list", json!({}), None, opts())
+            .await
+            .expect("list");
+        assert!(out.get("tools").is_some());
+        assert_eq!(session.era(), Some(Era::Legacy));
+        assert_eq!(session.negotiated_version().as_deref(), Some("2024-11-05"));
+        let methods: Vec<String> = server.requests().iter().map(|r| r.method.clone()).collect();
+        assert_eq!(
+            methods,
+            [
+                "server/discover",
+                "initialize",
+                "notifications/initialized",
+                "tools/list"
+            ]
+        );
+    }
+
+    // spec: CMP-010
+    #[tokio::test(start_paused = true)]
+    async fn outbound_http_echoes_negotiated_2024_11_05_header() {
+        let server = FakeMcpServer::new(ServerEra::Legacy20241105);
+        let session = Session::new(Arc::new(server.http_transport()), client());
+        let out = session
+            .call("tools/list", json!({}), None, opts())
+            .await
+            .expect("list");
+        assert!(out.get("tools").is_some());
+        assert_eq!(session.era(), Some(Era::Legacy));
+        assert_eq!(session.negotiated_version().as_deref(), Some("2024-11-05"));
+        let last = server.requests().pop().expect("last request");
+        assert_eq!(
+            last.headers.get("mcp-protocol-version").map(String::as_str),
+            Some("2024-11-05")
+        );
     }
 }

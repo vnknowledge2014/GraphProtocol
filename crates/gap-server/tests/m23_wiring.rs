@@ -592,3 +592,87 @@ fn examples_film_pipeline_config_parses_with_m23_providers() {
         .expect("media branch");
     assert_eq!(media.providers.len(), 4);
 }
+
+// spec: CMP-010, SEC-020, SEC-021, SEC-022
+#[test]
+fn examples_omni_rust_mount_config_and_policy_compile() {
+    use gap_core::config::{BranchProtocol, McpTransportKind};
+    use gap_core::context::{Principal as CorePrincipal, PrincipalKind};
+    use gap_core::ids::TenantId;
+    use gap_core::snapshot::{SideEffectLevel, TrustTier};
+    use gap_sec::authz::{
+        AuthzAction, AuthzContext, CompiledPolicySet, DEFAULT_CEDAR_SCHEMA, DecisionKind,
+        ResourceAttributes,
+    };
+
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = manifest_dir.join("../..").join("examples/omni-rust-mount");
+    let raw_cfg = fs::read_to_string(root.join("gap.toml")).expect("read omni-rust-mount gap.toml");
+    let cfg = GapConfig::from_toml_str(&raw_cfg).expect("parse omni-rust-mount gap.toml");
+    assert_eq!(cfg.branches.len(), 4);
+    let omni = cfg
+        .branches
+        .iter()
+        .find(|b| b.id.as_str() == "omni_rust")
+        .expect("omni_rust branch");
+    assert_eq!(omni.protocol, BranchProtocol::Mcp);
+    let mcp = omni.mcp.as_ref().expect("mcp branch spec");
+    assert_eq!(mcp.transport, McpTransportKind::Stdio);
+    assert_eq!(
+        mcp.sha256.as_deref().map(str::len),
+        Some(64),
+        "stdio mcp pin must be 64-hex sha256"
+    );
+
+    let policy_src =
+        fs::read_to_string(root.join("policy.cedar")).expect("read omni-rust-mount policy.cedar");
+    let compiled = CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[policy_src.as_str()])
+        .expect("compile omni-rust-mount Cedar policy");
+
+    let tenant = TenantId::new("default").unwrap();
+    let ctx = AuthzContext::minimal(tenant.clone());
+    let mut reader = CorePrincipal::new("dev-agent", PrincipalKind::Agent, tenant.clone());
+    reader.scopes.insert("read".to_owned());
+
+    let read_op = ResourceAttributes::operation(
+        "omni_rust_toolchain",
+        tenant.clone(),
+        "omni_rust",
+        TrustTier::T1,
+        SideEffectLevel::None,
+    );
+    assert_eq!(
+        compiled
+            .evaluate_single(&reader, AuthzAction::Execute, &read_op, &ctx)
+            .decision,
+        DecisionKind::Allow
+    );
+
+    let submit_op = ResourceAttributes::operation(
+        "omni_rust_upstream.submit",
+        tenant.clone(),
+        "omni_rust",
+        TrustTier::T1,
+        SideEffectLevel::Irreversible,
+    );
+    assert_eq!(
+        compiled
+            .evaluate_single(&reader, AuthzAction::Execute, &submit_op, &ctx)
+            .decision,
+        DecisionKind::Deny
+    );
+
+    let t2_mutate = ResourceAttributes::operation(
+        "external.mutate",
+        tenant,
+        "external",
+        TrustTier::T2,
+        SideEffectLevel::Reversible,
+    );
+    assert_eq!(
+        compiled
+            .evaluate_single(&reader, AuthzAction::Mutate, &t2_mutate, &ctx)
+            .decision,
+        DecisionKind::Deny
+    );
+}

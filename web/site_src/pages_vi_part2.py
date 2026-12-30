@@ -63,7 +63,8 @@ def build_vi_part2() -> dict[str, dict]:
                     "host-mcp-http",
                     "vi",
                     title="Terminal — Gọi MCP 2026-07-28 qua HTTP",
-                ),
+                )
+                + """<p><strong>Đàm phán Phiên bản MCP Outbound (<code>CMP-010</code>):</strong> Khi gắn MCP server bên ngoài (như <code>omni-rust serve-mcp</code>, <code>serena</code>, <code>cocoindex-code</code>) qua <code>stdio://</code> ghim <code>sha256</code> hoặc HTTP, GAP dò bản không trạng thái <code>2026-07-28</code> trước rồi tự động lùi về các bản có trạng thái đã công bố (<code>2025-11-25</code>, <code>2025-06-18</code>, <code>2025-03-26</code>, <code>2024-11-05</code>), phản hồi đúng header <code>MCP-Protocol-Version</code> và từ chối mọi phiên bản lạ (fail-closed). Xem <code>examples/omni-rust-mount/</code> và <code>examples/lsp-serena-mount/</code>.</p>""",
             },
             {
                 "id": "a2a-and-agui",

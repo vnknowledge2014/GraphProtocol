@@ -1076,11 +1076,14 @@ impl<T: McpTransport> Connector for McpConnector<T> {
     async fn health(&self, _request: HealthRequest, scope: CallScope) -> NgcResult<HealthResponse> {
         check_scope(&scope)?;
         let failed = self.inner.last_discovery_failed.load(Ordering::Acquire);
-        let era = match self.inner.session.era() {
-            Some(Era::Modern) => "2026-07-28",
-            Some(Era::Legacy) => "2025-11-25",
-            None => "unknown",
-        };
+        let negotiated = self.inner.session.negotiated_version();
+        let era = negotiated
+            .as_deref()
+            .unwrap_or(match self.inner.session.era() {
+                Some(Era::Modern) => "2026-07-28",
+                Some(Era::Legacy) => "2025-11-25",
+                None => "unknown",
+            });
         let mut details = Map::new();
         details.insert("protocol_version".to_owned(), json!(era));
         details.insert(
