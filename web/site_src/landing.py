@@ -1,705 +1,719 @@
-"""Flagship bilingual landing page renderer (Taste Skill one-motif x Sky and sand x Bricolage Grotesque)."""
+"""Flagship bilingual landing page renderer (Obsidian Keynote x 2-Tier Cinema x GSAP)."""
 from __future__ import annotations
 
 import json
 
 from .nav import PAGES_BY_SLUG, link_to_asset, link_to_mirror, link_to_page
-from .render import esc
+from .render import esc, inline_code
 
 GAP_VERSION = "2.3.0"
 
 
-def _brand_svg() -> str:
+def _brand_svg(size: int = 28) -> str:
     return (
-        '<svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">'
-        '<polygon points="0,0 24,0 32,8 32,32 0,32" fill="#8f1d73"/>'
+        f'<svg width="{size}" height="{size}" viewBox="0 0 32 32" fill="none" aria-hidden="true">'
+        '<polygon points="0,0 24,0 32,8 32,32 0,32" fill="#0a58ca"/>'
         '<path d="M9 11h11v4h-7v6h7v-3h-3v-3h7v10H9V11z" fill="#ffffff"/>'
         "</svg>"
     )
 
 
-def _footer_big_mark_svg(lang: str) -> str:
-    title = "Graph Agent Protocol block mark" if lang == "en" else "Biểu trưng khối Graph Agent Protocol"
-    desc = (
-        "Monumental chamfered geometric G A P block construction closing the page."
-        if lang == "en"
-        else "Cấu trúc hình học vát cạnh G A P ở cuối trang."
-    )
+def _play_svg() -> str:
     return (
-        f'<svg viewBox="0 0 1200 220" role="img" aria-labelledby="gap-mark-title gap-mark-desc">'
-        f'<title id="gap-mark-title">{esc(title)}</title>'
-        f'<desc id="gap-mark-desc">{esc(desc)}</desc>'
-        '<polygon points="0,24 348,24 388,64 388,220 0,220" fill="#cbe4f2"/>'
-        '<path d="M84,78 H292 V114 H136 V166 H254 V142 H200 V116 H292 V194 H84 Z" fill="#0a0a0a"/>'
-        '<polygon points="404,0 756,0 796,40 796,220 404,220" fill="#f1e3b5"/>'
-        '<path d="M494,194 L568,48 H632 L706,194 H654 L640,164 H560 L546,194 Z M575,130 H625 L600,76 Z" fill="#0a0a0a"/>'
-        '<polygon points="812,44 1160,44 1200,84 1200,220 812,220" fill="#8f1d73"/>'
-        '<path d="M902,88 H1084 V156 H950 V194 H902 Z M950,122 V126 H1036 V122 Z" fill="#ffffff"/>'
+        '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">'
+        '<path d="M4 2.5L13.5 8 4 13.5z"/>'
         "</svg>"
     )
 
 
-def _copy(lang: str) -> dict:
-    if lang == "vi":
-        return {
-            "title": f"GAP v{GAP_VERSION} — Đồ thị Hợp nhất 18 Giao thức & 40 Ngôn ngữ AST",
-            "desc": (
-                f"Graph Agent Protocol (GAP v{GAP_VERSION}): gateway Rust không unsafe hợp nhất 18 giao thức "
-                "(MCP, A2A, AG-UI, SQL, gRPC, LSP, Obsidian/LibreOffice UNO, Video AI) và 40 ngôn ngữ AST "
-                "cố định ở 651 token."
-            ),
-            "skip": "Chuyển tới nội dung chính",
-            "nav": [
-                ("docs", "what-is-gap", "Tài liệu"),
-                ("primers", "primers", "Primers"),
-                ("tour", "tour", "Tour 15p"),
-                ("academy", "academy-hub", "Học viện"),
-                ("skill", "agent-skill", "Agent Skill"),
-            ],
-            "other_lang": "EN",
-            "install_btn": f"Cài đặt v{GAP_VERSION}",
-            "hero_h1": "Một đồ thị.<br>Mọi công cụ.",
-            "hero_sub": "Gateway Rust hợp nhất 18 giao thức và 40 ngôn ngữ AST trong 651 token cố định.",
-            "folders": [
-                ("651 Token", "#showcase", "18 giao thức sau 5 tool cố định"),
-                ("Luồng 4 bước", "#how-it-works", "Cedar 54.9 ns, gom @join, ký VC"),
-                ("Số đo thật", "#stats", "43/43 crate Rust không unsafe"),
-                ("Bộ định tuyến", "#features", "Thử ngay mức tiết kiệm token"),
-                ("Bắt đầu", "#cta", "Cài CLI hoặc tải gói Skill chuẩn agentskills.io"),
-            ],
-            "cta_primary": "Xem 5 Visual Primers",
-            "cta_secondary": "Mở Tour 15 phút",
-            "hero_proof": "Apache-2.0 · Linux, macOS (Intel & ARM64), Windows · PQC TLS 1.3",
-            "showcase_items": [
-                {
-                    "tab": "Mesh 651 token",
-                    "img": "images/plate-supergraph.webp",
-                    "alt": "Khối lăng kính định tuyến vát cạnh hội tụ 18 ống kính trên nền xanh trời",
-                    "title": "651 token cố định",
-                    "desc": "Thay vì nhồi 203.421 token schema, agent gọi 5 meta-tool và chỉ nạp đúng kiểu dữ liệu cần dùng.",
-                    "spec": "Giảm 99,7% schema ở N = 1.000 công cụ",
-                },
-                {
-                    "tab": "40 AST & WASM",
-                    "img": "images/plate-ast-wasm.webp",
-                    "alt": "Cấu trúc tinh thể cú pháp đặt cạnh buồng cát tính toán thuần vát cạnh màu cát và vàng hổ phách",
-                    "title": "40 ngôn ngữ tích hợp",
-                    "desc": "Bật sẵn 9 lang-core, 17 lang-extended, 10 ngôn ngữ hàm lang-fp và 4 định dạng cấu trúc trên gap CLI.",
-                    "spec": "Tiết kiệm 91,27% token vectorless + sandbox wasmi",
-                },
-                {
-                    "tab": "UNO & Video AI",
-                    "img": "images/plate-local-mesh.webp",
-                    "alt": "Ba khối nút nhôm cục bộ nối bằng cáp vàng hổ phách và cuộn phim 35mm trên nền cát",
-                    "title": "Tài liệu sống & phim AI",
-                    "desc": "Điều khiển LibreOffice UNO trực tiếp qua .oxt và gọi ComfyUI, Veo, Kling, OmniStudio qua ArtifactRef.",
-                    "spec": "UNO p50 0,202 ms · Giảm 99,99% byte video",
-                },
-                {
-                    "tab": "Cedar & PQC",
-                    "img": "images/plate-zero-trust.webp",
-                    "alt": "Xi lanh khóa đá obsidian vát cạnh với chốt màu tím mận và đĩa gốm hiệu chuẩn",
-                    "title": "Phân quyền không ML",
-                    "desc": "Mọi lệnh đọc/ghi đều qua Cedar default-deny, chặn SSRF egress và ký biên nhận lai Ed25519 + ML-DSA-65.",
-                    "spec": "Cedar 54,9 ns/res · 43/43 forbid(unsafe_code)",
-                },
-            ],
-            "showcase_btn1": "Mở Tour 15 phút",
-            "showcase_btn2": "Đọc toàn bộ Tài liệu",
-            "flow_heading": "Một yêu cầu, bốn chặng",
-            "flow_steps": [
-                ("Chặng đầu", "Khám phá 3 ngăn", "tools/list -> 651 tok", "gap_search lọc theo quyền Cedar", "Trước tiên nó tìm đúng kiểu."),
-                ("Chặng hai", "Kiểm quyền Cedar", "Permit (54.9 ns, 0-ML)", "Chặn mặc định, tách tenant chặt", "Rồi chốt quyền tất định."),
-                ("Chặng ba", "Gom lô @join", "50 ids -> 1 lệnh gọi", "Xóa hẳn vòng lặp N+1 chậm", "Tiếp theo gom batch một lượt."),
-                ("Chặng bốn", "Biên nhận hậu lượng tử", "Ed25519 + ML-DSA-65", "W3C VC v2.0 lưu chuỗi băm BLAKE3", "Cuối cùng ký biên nhận chuẩn."),
-            ],
-            "stats_heading": "Số đo bản release",
-            "stats": [
-                ("651", "token schema cố định dù kết nối 10 hay 1.000 công cụ (Direct-MCP tốn 203.421 token)."),
-                ("40", "ngôn ngữ AST tích hợp sẵn gồm 10 ngôn ngữ hàm lang-fp và gói mẫu WASM wasmi."),
-                ("43/43", "crate Rust bật nghiêm ngặt #![forbid(unsafe_code)] cùng 0 vi phạm egress."),
-            ],
-            "features_heading": "Định tuyến trực tiếp",
-            "features_lead": "Thử thay đổi quy mô công cụ, chọn preset thực tế, hoàn tác bằng Ctrl+Z và xem ngay cấu hình gap.toml.",
-            "router_title": "Bộ mô phỏng Supergraph & Token",
-            "undo": "Hoàn tác",
-            "reset": "Đặt lại",
-            "presets": [
-                ("rust_fp", "Rust + 10 FP AST"),
-                ("uno_live", "LibreOffice UNO"),
-                ("video_ai", "ComfyUI Video AI"),
-                ("omni_mcp", "omni-rust MCP"),
-            ],
-            "lbl_workload": "Kịch bản tải",
-            "workloads": [
-                ("cross_branch_join", "Join liên nhánh (4 vs 2 lượt)"),
-                ("discovery_scaling", "Chỉ schema tools/list"),
-                ("api_lookup", "Tra cứu đơn (N nhỏ)"),
-            ],
-            "lbl_scale": "Quy mô công cụ (N)",
-            "lbl_cache": "Bật Prompt Cache 0,10x",
-            "m_gap": "GAP Supergraph",
-            "m_direct": "Direct-MCP",
-            "m_gain": "Chênh lệch",
-            "index_items": [
-                ("18 giao thức hợp nhất", "REST, GraphQL, gRPC, SQL, CLI, Code, Vector, Peer, NDC, OLAP, Surreal, MCP, A2A, Browser, Computer, LSP, Docs, Media.", "images/plate-supergraph.webp", "Lăng kính định tuyến 18 giao thức", "16 NGC adapter + MCP + A2A sau một cổng GraphQL định kiểu chặt chẽ."),
-                ("40 AST & sandbox WASM", "9 lang-core, 17 lang-extended, 10 lang-fp (Haskell, OCaml, F#, Elm, Elixir, Erlang, Gleam, Scala, Clojure, Nix) và 4 cấu trúc.", "images/plate-ast-wasm.webp", "Tinh thể AST và buồng sandbox WASM", "Gói mẫu starlark.wasm và scheme.wasm không WASI, ghim SHA-256."),
-                ("Cedar & hậu lượng tử", "TLS 1.3 lai X25519MLKEM768, chữ ký ML-DSA-65, lọc Aho-Corasick không khóa và lá chắn Bloom âm tính.", "images/plate-zero-trust.webp", "Khối khóa obsidian Cedar và PQC", "Không dùng aws-lc-rs, không webpki-roots, không ML trên luồng thực thi."),
-                ("0–3 chế độ cục bộ / LAN", "Chạy nội tiến trình embed-ipc, hub Unix/stdio/SSH, mạng LAN ngoại tuyến lan+pqc:// hoặc HTTP/3 QUIC.", "images/plate-local-mesh.webp", "Cụm node nhôm cục bộ và cuộn phim", "Ghép cặp SAS/QR RFC 10073 TOFU, tự động gom lô với vòng đệm LMAX."),
-            ],
-            "film_title": "Xem tổng quan 70 giây",
-            "film_desc": "Video thuyết minh tiếng Việt (VieNeu-TTS v3 Turbo Hải Đăng) giới thiệu kiến trúc GAP, cầu nối LibreOffice UNO và 4 provider Video AI.",
-            "film_play": "Phát video",
-            "film_unmute": "Bật tiếng",
-            "film_src": "media/gap-promo-vi.mp4",
-            "film_poster": "images/promo-poster-vi.jpg",
-            "faq_heading": "Câu hỏi thường gặp",
-            "faq_sub": "Những điểm kỹ sư hay hỏi nhất trước khi gắn GAP vào hệ thống.",
-            "faqs": [
-                ("GAP có thay thế MCP hay A2A không?", "Không. GAP bọc cả MCP, A2A, REST, gRPC, SQL, LSP, Docs và Media sau một đồ thị kiểu mạnh duy nhất để agent không bị phình context."),
-                ("Khi nào Direct-MCP vẫn ít token hơn GAP?", "Với tác vụ phẳng rất nhỏ có Prompt Cache (N = 10 hoặc N = 50), gọi thẳng Direct-MCP vẫn gọn hơn. GAP vượt trội rõ rệt khi join liên nhánh hoặc catalog lớn."),
-                ("40 ngôn ngữ AST có làm nặng thư viện nhúng không?", "Không. Chỉ gap-cli bật mặc định code-all-grammars (lang-extended + lang-fp + wasm-grammars). Profile nhúng embed-minimal và embed-ipc của gap-server vẫn giữ cực gọn."),
-                ("Có bắt buộc chạy model System-1 hay GPU không?", "Không. Mọi luật phân quyền Cedar, định tuyến cơ sở (INV-17) và truy xuất vectorless đều chạy 0-ML bằng Rust thuần trên CPU."),
-                ("GAP chạy được trên macOS Intel và Apple Silicon không?", "Có. Pipeline release xuất bản binary tái lập cho cả x86_64-apple-darwin, aarch64-apple-darwin, Universal macOS, Linux x86_64/ARM64 và Windows MSVC."),
-                ("Cài đặt và cập nhật cho AI coding assistant ra sao?", "Chỉ cần tải gói gap-protocol.zip (chuẩn agentskills.io, 9 tệp) từ trang Agent Skill và đặt vào thư mục skills của Claude, Cursor, Antigravity, Codex hoặc Pi."),
-                ("Kiểm chứng chữ ký release bằng cách nào?", "Mỗi bản phát hành v*.*.* đi kèm SBOM CycloneDX, SHA256SUMS.txt, gói chữ ký Sigstore Cosign keyless và chứng thực SLSA v1.0."),
-            ],
-            "cta_title": "Khởi tạo đồ thị đầu tiên",
-            "cta_desc": "Đặt tên dự án để lấy ngay lệnh cài gap CLI hoặc gói Agent Skill tương thích chuẩn agentskills.io.",
-            "cta_dialog_title": "Tạo cấu hình khởi đầu",
-            "cta_label_name": "Tên thư mục dự án",
-            "cta_mode_cli": "gap CLI",
-            "cta_mode_skill": "Agent Skill",
-            "cta_copy": "Sao chép lệnh",
-            "footer_cols": [
-                ("Bắt đầu", [("what-is-gap", "GAP là gì?"), ("primers", "5 Visual Primers"), ("tour", "Tour 15 phút"), ("quickstart", "Quickstart 10 phút")]),
-                ("Học & Thực hành", [("learn-graphql-and-gap", "Nhập môn GraphQL"), ("academy-hub", "Học viện 16 bài"), ("playground", "Phòng Lab"), ("install-and-rust-sdk", "Rust & TS SDK")]),
-                ("Kiến trúc", [("architecture", "3 Mặt phẳng"), ("connectors-overview", "18 Giao thức NGC"), ("security-model", "Cedar & PQC"), ("wiki-hub", "Bách khoa Wiki")]),
-                ("Vận hành", [("releases-and-benchmarks", "Phát hành & Benchmark"), ("agent-skill", "Tải Agent Skill"), ("cli-and-ops", "CLI & Runbooks"), ("invariants-and-glossary", "20 Bất biến & Từ điển")]),
-            ],
-            "footer_contact_title": "Kho mã & chuẩn",
-            "footer_copy": "Bản quyền 2026 Nguyễn Duy Đức · Infinite Agent Labs · Apache-2.0",
-            "footer_btn": "Mở Tài liệu Đầy đủ",
-        }
+def _footer_wordmark_svg() -> str:
+    return (
+        '<svg class="footer-mark" viewBox="0 0 960 220" role="img" aria-label="GAP">'
+        "<title>Graph Agent Protocol</title>"
+        "<desc>Monumental chamfered GAP display wordmark</desc>"
+        '<g fill="#f4f6fa">'
+        '<polygon points="20,20 260,20 300,60 300,200 20,200" fill="#0a58ca"/>'
+        '<path d="M84 68h146v36h-94v44h56v-20h-28V96h80v82H84V68z" fill="#ffffff"/>'
+        '<path d="M352 200L446 20h66l94 180h-54l-18-38h-110l-18 38h-54zm95-78h66l-33-68-33 68z"/>'
+        '<path d="M648 20h180l48 48v38l-48 46H704v48h-56V20zm56 46v42h104l14-14V80l-14-14H704z"/>'
+        "</g>"
+        "</svg>"
+    )
 
+
+def _copy_en() -> dict:
     return {
-        "title": f"GAP v{GAP_VERSION} — Typed Supergraph for 18 Protocols & 40 AST Languages",
+        "title": f"Graph Agent Protocol (GAP v{GAP_VERSION}) — One Graph. Every Tool.",
         "desc": (
-            f"Graph Agent Protocol (GAP v{GAP_VERSION}): zero-unsafe Rust gateway unifying 18 protocols "
-            "(MCP, A2A, AG-UI, SQL, gRPC, LSP, Obsidian/LibreOffice UNO, AI Video) and 40 AST languages "
-            "at 651 fixed tokens."
+            f"GAP v{GAP_VERSION} is a zero-unsafe Rust supergraph gateway uniting 18 protocols and 40 AST languages "
+            "behind 651 fixed discovery tokens, Cedar default-deny, LMAX rings, and post-quantum TLS 1.3."
         ),
-        "skip": "Skip to main content",
         "nav": [
-            ("docs", "what-is-gap", "Docs"),
-            ("primers", "primers", "Primers"),
-            ("tour", "tour", "Tour"),
-            ("academy", "academy-hub", "Academy"),
-            ("skill", "agent-skill", "Skill"),
+            ("Docs", "what-is-gap"),
+            ("Primers", "primers"),
+            ("Tour", "tour"),
+            ("Academy", "academy-hub"),
+            ("Skill", "agent-skill"),
         ],
-        "other_lang": "VI",
-        "install_btn": f"Install v{GAP_VERSION}",
-        "hero_h1": "One graph.<br>Every tool.",
-        "hero_sub": "Zero-unsafe Rust gateway unifying 18 protocols and 40 AST languages at 651 fixed tokens.",
-        "folders": [
-            ("651 Tokens", "#showcase", "18 protocols behind 5 fixed tools"),
-            ("4-Stage Flow", "#how-it-works", "Cedar 54.9 ns, @join, VC receipt"),
-            ("Benchmarks", "#stats", "43/43 zero-unsafe Rust crates"),
-            ("Live Router", "#features", "Test token savings live with Undo"),
-            ("Start Here", "#cta", "Install CLI or grab the agentskills.io bundle"),
+        "lang_label": "VI",
+        "nav_cta": f"Install v{GAP_VERSION}",
+        "h1_l1": "One graph.",
+        "h1_l2": "Every tool.",
+        "lead": "Zero-unsafe Rust gateway unifying 18 protocols and 40 AST languages behind 651 fixed tokens.",
+        "cta_watch": "Watch Keynote Film (0:42)",
+        "cta_tour": "Start 15-Min Tour",
+        "meta_line": "Apache-2.0 · Linux, macOS (Intel & ARM64), Windows · PQC TLS 1.3 · 43/43 zero-unsafe crates",
+        "keynote_heading": "Keynote Film",
+        "keynote_sub": "A 42-second commercial showing how 203,421 raw schema tokens collapse into 651 fixed tokens with Apple-calibrated motion and a mastered -17.4 LUFS soundtrack.",
+        "film_en": "EN Film (0:42)",
+        "film_vi": "VI Film (0:42)",
+        "btn_play": "Play",
+        "btn_pause": "Pause",
+        "btn_mute": "Mute",
+        "btn_unmute": "Unmute",
+        "btn_fs": "Fullscreen",
+        "showcase_title": "Four engineered layers.",
+        "showcase_lead": "Switch layers to inspect the precision architecture powering local CLI, embedded IPC, LAN mesh, and WAN HTTP/3 gateways.",
+        "tabs": [
+            {
+                "id": "supergraph",
+                "tab": "18 Protocols",
+                "title": "One typed supergraph",
+                "body": "REST, GraphQL, gRPC, SQL, CLI, Code AST, Vector, Peer, NDC, OLAP, SurrealDB, MCP, A2A v1.0, AG-UI, Browser AXTree, Desktop Computer Use, LSP, Obsidian/LibreOffice UNO, and AI Video mount behind 5 fixed discovery tools.",
+                "meta": "651 fixed tokens · 99.68% context reduction",
+                "plate": "plate-supergraph.webp",
+                "alt": "Space Black anodized titanium optical prism converging eighteen light beams into one cobalt beam",
+            },
+            {
+                "id": "ast-wasm",
+                "tab": "40 AST + WASM",
+                "title": "Vectorless code intelligence",
+                "body": "Built-in Tree-sitter grammars span lang-core (9), lang-extended (17), lang-fp (10 functional languages including pure-Rust Clojure), and 4 structured formats. Custom grammars run in a safe-Rust wasmi sandbox.",
+                "meta": "0.031 ms cached WASM · 91.27% fewer code tokens",
+                "plate": "plate-ast-wasm.webp",
+                "alt": "Two-tier isometric lattice of smoked glass and dark titanium micro-wafers on obsidian",
+            },
+            {
+                "id": "zero-trust",
+                "tab": "Zero-Trust Cedar",
+                "title": "Deterministic authorization",
+                "body": "Every call passes Cedar default-deny before hitting any backend. Hybrid X25519MLKEM768 TLS 1.3 protects transport while Ed25519 and ML-DSA-65 sign verifiable W3C VC v2.0 execution receipts.",
+                "meta": "54.9 ns Cedar check · 43/43 forbid(unsafe_code)",
+                "plate": "plate-zero-trust.webp",
+                "alt": "Matte obsidian titanium security monolith cube with recessed sapphire-cobalt optical ring",
+            },
+            {
+                "id": "local-mesh",
+                "tab": "Local-to-LAN Mesh",
+                "title": "Zero to three live modes",
+                "body": "Run serverless as a CLI, embed in-process over unix://, npipe://, or stdio:// via GAPB v1 binary framing, or toggle HTTP/3 and LAN federation live without restarting the gateway.",
+                "meta": "5,013 req/s HTTP/3 · LMAX Disruptor rings",
+                "plate": "plate-local-mesh.webp",
+                "alt": "Three anodized titanium hexagonal optical nodes linked by emerald and cobalt fiber grooves",
+            },
         ],
-        "cta_primary": "See 5 Visual Primers",
-        "cta_secondary": "Start 15-Min Tour",
-        "hero_proof": "Apache-2.0 · Linux, macOS (Intel & ARM64), Windows · PQC TLS 1.3",
-        "showcase_items": [
-            {
-                "tab": "651-Token Mesh",
-                "img": "images/plate-supergraph.webp",
-                "alt": "Chamfered matte-black routing prism converging 18 glass conduits on pale sky-blue drafting surface",
-                "title": "651 fixed tokens",
-                "desc": "Instead of dumping 203,421 schema tokens, agents call 5 meta-tools and load only requested types.",
-                "spec": "99.7% smaller schema at N = 1,000 tools",
-            },
-            {
-                "tab": "40 AST & WASM",
-                "img": "images/plate-ast-wasm.webp",
-                "alt": "Chamfered syntax lattice structure beside a sealed warm-sand and amber pure-compute chamber",
-                "title": "40 built-in languages",
-                "desc": "Ships 9 lang-core, 17 lang-extended, 10 functional lang-fp, and 4 structured parsers in gap CLI.",
-                "spec": "91.27% vectorless token cut + wasmi sandbox",
-            },
-            {
-                "tab": "UNO & AI Video",
-                "img": "images/plate-local-mesh.webp",
-                "alt": "Three chamfered aluminum node blocks linked by amber cable and 35mm cinema film on sand mat",
-                "title": "Live docs and film",
-                "desc": "Drive LibreOffice UNO via .oxt and route ComfyUI, Veo, Kling, and OmniStudio through ArtifactRef.",
-                "spec": "UNO p50 0.202 ms · 99.99% fewer video bytes",
-            },
-            {
-                "tab": "Cedar & PQC",
-                "img": "images/plate-zero-trust.webp",
-                "alt": "Chamfered matte-obsidian vault cylinder with plum-magenta locking pin on sky-blue studio table",
-                "title": "Zero-ML governance",
-                "desc": "Every call passes default-deny Cedar rules, SSRF egress guards, and hybrid Ed25519 + ML-DSA-65 receipts.",
-                "spec": "Cedar 54.9 ns/res · 43/43 forbid(unsafe_code)",
-            },
+        "bento_heading": "Engineered numbers.",
+        "bento_lead": "Every figure comes from reproducible workspace checks and release benchmarks in bench/results/.",
+        "bento": {
+            "tokens_k": "651",
+            "tokens_t": "Fixed discovery tokens",
+            "tokens_s": "Down from 203,421 raw schema tokens when serving 1,000 branches. Your prompt stays constant as tools scale.",
+            "cedar_k": "54.9 ns",
+            "cedar_t": "Cedar policy check",
+            "cedar_s": "Default-deny per resource with deterministic rule evaluation and zero LLM inference on the auth path.",
+            "crates_k": "43 / 43",
+            "crates_t": "Zero-unsafe Rust crates",
+            "crates_s": "Every workspace crate enforces forbid(unsafe_code) across Linux, macOS (Intel & ARM64), and Windows.",
+            "ast_k": "40",
+            "ast_t": "AST languages + WASM",
+            "ast_s": "10 functional languages built in plus wasmi sandbox for custom grammar packs.",
+            "lmax_k": "5,013",
+            "lmax_t": "req/s HTTP/3 + LMAX",
+            "lmax_s": "Lock-free ring buffers and hot-swappable ArcSwap snapshots keep latency flat.",
+            "join_k": "0",
+            "join_t": "N+1 backend joins",
+            "join_s": "Compiler-batched @join execution resolves cross-branch graphs in one round trip.",
+            "modes_k": "0–3",
+            "modes_t": "Hot-toggle modes + UNO & Video",
+            "modes_s": "CLI, IPC (unix/npipe/stdio), HTTP/3, and LAN peer mesh alongside live LibreOffice UNO .oxt, Obsidian vaults, PDF/Office, and 4 cost-capped AI video providers.",
+        },
+        "router_heading": "Test token savings live.",
+        "router_lead": "Pick a workload, adjust branch count, and inspect the exact TOML snippet and context savings with Undo (Ctrl+Z).",
+        "router_suite_lbl": "Workload profile",
+        "router_scale_lbl": "Connected branches",
+        "router_cached_lbl": "Warm snapshot cache + LMAX",
+        "router_undo": "Undo Ctrl+Z",
+        "router_reset": "Reset",
+        "router_copy": "Copy TOML",
+        "router_copied": "Copied",
+        "router_raw_lbl": "Raw schema tokens",
+        "router_gap_lbl": "GAP fixed tokens",
+        "router_save_lbl": "Saved per prompt",
+        "suites": [
+            {"id": "commerce", "name": "Commerce (REST + SQL + gRPC)", "rawPerBranch": 203, "modes": '["cli", "http3"]', "extra": "protocols = [\"openapi\", \"sql\", \"grpc\"]"},
+            {"id": "coding", "name": "Code + LSP + Docs (40 AST)", "rawPerBranch": 240, "modes": '["cli", "ipc"]', "extra": "features = [\"code-all-grammars\", \"lsp\", \"docs\"]"},
+            {"id": "studio", "name": "Media + UNO + Obsidian", "rawPerBranch": 215, "modes": '["ipc", "http3", "lan"]', "extra": "protocols = [\"docs\", \"media\", \"a2a\"]"},
+            {"id": "zero", "name": "Zero-Trust Enterprise Mesh", "rawPerBranch": 265, "modes": '["http3", "lan"]', "extra": "pqc_tls = \"X25519MLKEM768\""},
         ],
-        "showcase_btn1": "Start 15-Min Tour",
-        "showcase_btn2": "Read Full Docs",
-        "flow_heading": "One request, four fields",
+        "demo_heading": "Feature walkthrough.",
+        "demo_lead": "After the 42-second commercial, watch the narrated 1080p technical demo covering architecture, 40 AST grammars, UNO bridge, AI video providers, and zero-trust execution.",
+        "demo_en": "English Demo (1:27 · Kokoro)",
+        "demo_vi": "Vietnamese Demo (1:10 · VieNeu)",
+        "demo_chapters": [
+            ("0:00", 0, "Why 651 tokens"),
+            ("0:20", 20, "18 protocols & @join"),
+            ("0:38", 38, "40 AST & WASM"),
+            ("0:52", 52, "UNO, Video & PQC"),
+        ],
+        "flow_heading": "Zero ML on the hot path.",
         "flow_steps": [
-            ("Step one", "3-drawer search", "tools/list -> 651 tok", "gap_search filtered by Cedar", "First it finds the exact type."),
-            ("Step two", "Cedar decision", "Permit (54.9 ns, 0-ML)", "Default-deny, tenant isolated", "Then deterministic rules gate it."),
-            ("Step three", "Batched @join", "50 ids -> 1 lookup", "No sequential N+1 waterfalls", "Next keys batch in one trip."),
-            ("Step four", "PQ receipt", "Ed25519 + ML-DSA-65", "W3C VC v2.0 + BLAKE3 chain", "Last it signs verifiable proof."),
+            ("Discover", "Agent searches 5 fixed tools using calibrated BM25 and vectorless AST maps."),
+            ("Plan & Batch", "GAP-QL compiler fuses cross-branch @join directives into one batched execution plan."),
+            ("Cedar Guard", "Deterministic default-deny checks every field, tenant, budget, and approval proof."),
+            ("Execute & Sign", "ArcSwap snapshot executes over LMAX rings and emits an Ed25519 + ML-DSA-65 receipt."),
         ],
-        "stats_heading": "Measured in release",
-        "stats": [
-            ("651", "schema tokens fixed whether mounting 10 or 1,000 tools (vs 203,421 in Direct-MCP)."),
-            ("40", "built-in AST languages including 10 functional lang-fp grammars plus wasmi WASM packs."),
-            ("43/43", "Rust workspace crates enforcing #![forbid(unsafe_code)] with 0 egress violations."),
-        ],
-        "features_heading": "Route live",
-        "features_lead": "Adjust catalog scale, swap real protocol presets, undo with Ctrl+Z, and copy working gap.toml blocks.",
-        "router_title": "Supergraph Token & Config Simulator",
-        "undo": "Undo",
-        "reset": "Reset",
-        "presets": [
-            ("rust_fp", "Rust + 10 FP AST"),
-            ("uno_live", "LibreOffice UNO"),
-            ("video_ai", "ComfyUI Video AI"),
-            ("omni_mcp", "omni-rust MCP"),
-        ],
-        "lbl_workload": "Workload",
-        "workloads": [
-            ("cross_branch_join", "Cross-branch join (4 vs 2 turns)"),
-            ("discovery_scaling", "Schema-only tools/list tax"),
-            ("api_lookup", "Single lookup (small-N tradeoff)"),
-        ],
-        "lbl_scale": "Tool Catalog Scale (N)",
-        "lbl_cache": "Enable 0.10x Prompt Cache",
-        "m_gap": "GAP Supergraph",
-        "m_direct": "Direct-MCP",
-        "m_gain": "Difference",
-        "index_items": [
-            ("18 unified protocols", "REST, GraphQL, gRPC, SQL, CLI, Code, Vector, Peer, NDC, OLAP, Surreal, MCP, A2A, Browser, Computer, LSP, Docs, Media.", "images/plate-supergraph.webp", "Chamfered prism converging 18 glass conduits", "16 NGC adapters + MCP + A2A behind one typed GraphQL gateway."),
-            ("40 AST & WASM sandbox", "9 lang-core, 17 lang-extended, 10 lang-fp (Haskell, OCaml, F#, Elm, Elixir, Erlang, Gleam, Scala, Clojure, Nix) and 4 structured.", "images/plate-ast-wasm.webp", "Crystalline AST lattice beside amber sandbox chamber", "Ships reproducible starlark.wasm and scheme.wasm with zero WASI imports."),
-            ("Cedar & post-quantum", "Hybrid X25519MLKEM768 TLS 1.3, ML-DSA-65 receipts, lock-free Aho-Corasick redactor, and negative-only Bloom shields.", "images/plate-zero-trust.webp", "Obsidian vault mechanism and geometric steel seals", "Zero aws-lc-rs, zero webpki-roots, zero ML on the execution hot path."),
-            ("0–3 local / LAN modes", "Run in-process embed-ipc, local Unix/stdio/SSH hub, offline lan+pqc:// mesh, or HTTP/3 QUIC.", "images/plate-local-mesh.webp", "Local aluminum node blocks and 35mm film strip", "RFC 10073 SAS/QR TOFU pairing backed by safe-Rust LMAX Disruptor rings."),
-        ],
-        "film_title": "Watch 87s overview",
-        "film_desc": "Human-fluent launch walkthrough (Kokoro-82M af_heart) covering GAP architecture, live LibreOffice UNO, and 4 AI video providers.",
-        "film_play": "Play film",
-        "film_unmute": "Unmute",
-        "film_src": "media/gap-promo-en.mp4",
-        "film_poster": "images/promo-poster-en.jpg",
-        "faq_heading": "Common questions",
-        "faq_sub": "Straight answers engineers ask before adopting GAP.",
+        "faq_heading": "Questions engineers ask.",
         "faqs": [
-            ("Does GAP replace MCP or A2A?", "No. GAP unifies MCP, A2A, REST, gRPC, SQL, LSP, Docs, and Media behind one typed graph so agents avoid schema bloat."),
-            ("When is Direct-MCP cheaper than GAP?", "On tiny flat workloads with prompt caching (N = 10 or N = 50), Direct-MCP uses fewer tokens. GAP pulls far ahead on joins and large catalogs."),
-            ("Do 40 AST languages bloat embedded builds?", "No. Only gap-cli enables code-all-grammars by default. gap-server embed-minimal and embed-ipc profiles stay lean."),
-            ("Are System-1 models or GPUs required?", "No. Cedar authorization, baseline routing (INV-17), and vectorless retrieval run zero-ML in pure Rust on CPU."),
-            ("Does GAP ship for both Intel and Apple Silicon Macs?", "Yes. Release pipelines publish reproducible binaries for x86_64-apple-darwin, aarch64-apple-darwin, Universal macOS, Linux x86_64/ARM64, and Windows MSVC."),
-            ("How do I teach my AI coding assistant GAP?", "Download gap-protocol.zip (agentskills.io standard, 9 files) from the Agent Skill page and drop it into Claude, Cursor, Antigravity, Codex, or Pi."),
-            ("How are release binaries verified?", "Every v*.*.* tag ships CycloneDX SBOM, SHA256SUMS.txt, keyless Sigstore Cosign bundles, and SLSA v1.0 build provenance."),
+            ("Does GAP require running a separate server for every local app?", "No. Turn on zero to three transport modes dynamically: serverless CLI (`gap exec`), in-process IPC (`unix://`, `npipe://`, `stdio://`), HTTP/3, or LAN mesh using identical GraphQL syntax."),
+            ("How does GAP keep prompts at 651 tokens with 1,000 branches?", "Agents see only five progressive-disclosure meta-tools instead of every raw endpoint schema. They search, describe only the needed slice, and execute batched GraphQL queries."),
+            ("Are the 40 AST grammars and WASM sandbox safe to run locally?", "Yes. All 43 workspace crates enforce `#![forbid(unsafe_code)]`, and external grammar packs run inside a metered, deterministic pure-Rust `wasmi` sandbox."),
+            ("Where do I download the AI Agent Skill for Claude, Cursor, or Antigravity?", "Open the Agent Skill Hub to grab `gap-protocol.zip` (95-line `SKILL.md` with references, starter TOML, Cedar policy, and validator) compatible with `agentskills.io`."),
         ],
-        "cta_title": "Mount your first graph",
-        "cta_desc": "Name a project to generate the exact gap CLI or agentskills.io install command.",
-        "cta_dialog_title": "Name your workspace",
-        "cta_label_name": "Project folder name",
-        "cta_mode_cli": "gap CLI",
-        "cta_mode_skill": "Agent Skill",
+        "cta_heading": "Start your first supergraph.",
+        "cta_lead": "Enter a folder name to copy the exact init and health-check command.",
+        "cta_placeholder": "my-supergraph",
         "cta_copy": "Copy command",
+        "cta_copied": "Copied",
         "footer_cols": [
-            ("Start", [("what-is-gap", "What is GAP?"), ("primers", "5 Visual Primers"), ("tour", "15-Min Tour"), ("quickstart", "Quickstart")]),
-            ("Learn", [("learn-graphql-and-gap", "GraphQL Basics"), ("academy-hub", "16-Lesson Academy"), ("playground", "Interactive Lab"), ("install-and-rust-sdk", "Rust & TS SDK")]),
-            ("Architecture", [("architecture", "Three Planes"), ("connectors-overview", "18 NGC Protocols"), ("security-model", "Cedar & PQC"), ("wiki-hub", "Deep-Wiki")]),
-            ("Reference", [("releases-and-benchmarks", "Releases & Benchmarks"), ("agent-skill", "Agent Skill Pack"), ("cli-and-ops", "CLI & Runbooks"), ("invariants-and-glossary", "Invariants & Glossary")]),
+            ("Learn", [("What is GAP", "what-is-gap"), ("5 Visual Primers", "primers"), ("15-Min Tour", "tour"), ("GAP Academy", "academy-hub")]),
+            ("Build", [("Quickstart", "quickstart"), ("Install & Rust SDK", "install-and-rust-sdk"), ("Connectors", "connectors-overview"), ("Zero-Trust Security", "zero-trust")]),
+            ("Reference", [("Agent Skill Hub", "agent-skill"), ("GAP Wiki", "wiki-hub"), ("CLI & Ops", "cli-and-ops"), ("Releases & Benchmarks", "releases-and-benchmarks")]),
         ],
-        "footer_contact_title": "Source & Standards",
-        "footer_copy": "Copyright 2026 Duy Duc Nguyen · Infinite Agent Labs · Apache-2.0",
-        "footer_btn": "Open Full Docs",
+        "footer_copy": "Graph Agent Protocol · Apache-2.0 · Built in Rust with zero unsafe crates.",
+    }
+
+
+def _copy_vi() -> dict:
+    return {
+        "title": f"Graph Agent Protocol (GAP v{GAP_VERSION}) — Một đồ thị. Mọi công cụ.",
+        "desc": (
+            f"GAP v{GAP_VERSION} là cổng siêu đồ thị Rust không mã unsafe hợp nhất 18 giao thức và 40 ngôn ngữ AST "
+            "sau 651 token cố định, phân quyền Cedar, vòng đệm LMAX và TLS 1.3 hậu lượng tử."
+        ),
+        "nav": [
+            ("Tài liệu", "what-is-gap"),
+            ("Primers", "primers"),
+            ("Tour 15p", "tour"),
+            ("Học viện", "academy-hub"),
+            ("Skill", "agent-skill"),
+        ],
+        "lang_label": "EN",
+        "nav_cta": f"Cài đặt v{GAP_VERSION}",
+        "h1_l1": "Một đồ thị.",
+        "h1_l2": "Mọi công cụ.",
+        "lead": "Gateway Rust không unsafe hợp nhất 18 giao thức và 40 ngôn ngữ AST trong 651 token cố định.",
+        "cta_watch": "Xem Phim Ra Mắt (0:42)",
+        "cta_tour": "Mở Tour 15 phút",
+        "meta_line": "Apache-2.0 · Linux, macOS (Intel & ARM64), Windows · PQC TLS 1.3 · 43/43 crate không unsafe",
+        "keynote_heading": "Phim quảng cáo sản phẩm",
+        "keynote_sub": "TVC 42 giây phong cách Apple Keynote mô tả 203.421 token schema nén gọn còn 651 token cố định kèm nhạc nền chuẩn -17,4 LUFS và hiệu ứng không gian.",
+        "film_en": "Bản EN (0:42)",
+        "film_vi": "Bản VI (0:42)",
+        "btn_play": "Phát",
+        "btn_pause": "Tạm dừng",
+        "btn_mute": "Tắt tiếng",
+        "btn_unmute": "Bật tiếng",
+        "btn_fs": "Toàn màn hình",
+        "showcase_title": "Bốn lớp kỹ thuật lõi.",
+        "showcase_lead": "Chuyển đổi từng lớp để xem kiến trúc đằng sau chế độ CLI, IPC nhúng, mesh LAN và cổng HTTP/3.",
+        "tabs": [
+            {
+                "id": "supergraph",
+                "tab": "18 Giao thức",
+                "title": "Một siêu đồ thị định kiểu",
+                "body": "REST, GraphQL, gRPC, SQL, CLI, Code AST, Vector, Peer, NDC, OLAP, SurrealDB, MCP, A2A v1.0, AG-UI, Browser AXTree, Computer Use, LSP, Obsidian/LibreOffice UNO và AI Video gom sau 5 công cụ khám phá cố định.",
+                "meta": "651 token cố định · giảm 99,68% ngữ cảnh",
+                "plate": "plate-supergraph.webp",
+                "alt": "Lăng kính quang học titan đen hội tụ mười tám tia sáng thành một chùm tia xanh cobalt",
+            },
+            {
+                "id": "ast-wasm",
+                "tab": "40 AST + WASM",
+                "title": "Trí tuệ mã nguồn vectorless",
+                "body": "Bộ ngữ pháp Tree-sitter tích hợp gồm lang-core (9), lang-extended (17), lang-fp (10 ngôn ngữ hàm gồm Clojure thuần Rust) và 4 định dạng cấu trúc. Gói mở rộng chạy an toàn trong sandbox wasmi.",
+                "meta": "0,031 ms cache WASM · giảm 91,27% token mã",
+                "plate": "plate-ast-wasm.webp",
+                "alt": "Mạng lưới tinh thể hai tầng bằng kính khói và titan đen trên nền obsidian",
+            },
+            {
+                "id": "zero-trust",
+                "tab": "Zero-Trust Cedar",
+                "title": "Phân quyền tất định tuyệt đối",
+                "body": "Mọi lệnh đi qua chính sách Cedar mặc định từ chối trước khi chạm tới backend. Kết nối được bảo vệ bởi X25519MLKEM768 TLS 1.3 và biên lai W3C VC v2.0 ký bằng Ed25519 + ML-DSA-65.",
+                "meta": "54,9 ns kiểm tra Cedar · 43/43 không unsafe",
+                "plate": "plate-zero-trust.webp",
+                "alt": "Khối lập phương bảo mật bằng titan obsidian với vòng quang học xanh sapphire lõm chính giữa",
+            },
+            {
+                "id": "local-mesh",
+                "tab": "Mesh Local–LAN",
+                "title": "Bật tắt nóng 0 đến 3 chế độ",
+                "body": "Chạy không cần server qua CLI, nhúng trực tiếp qua unix://, npipe://, stdio:// bằng khung nhị phân GAPB v1, hoặc bật HTTP/3 và liên kết LAN tức thì mà không cần khởi động lại.",
+                "meta": "5.013 req/s HTTP/3 · vòng đệm LMAX Disruptor",
+                "plate": "plate-local-mesh.webp",
+                "alt": "Ba nút lục giác titan đen nối bằng sợi quang xanh ngọc lục bảo và xanh băng trên nền obsidian",
+            },
+        ],
+        "bento_heading": "Thông số đo thực tế.",
+        "bento_lead": "Mọi con số đều đến từ bài kiểm tra tự động và benchmark phát hành trong thư mục bench/results/.",
+        "bento": {
+            "tokens_k": "651",
+            "tokens_t": "Token khám phá cố định",
+            "tokens_s": "Thay vì 203.421 token schema thô khi nối 1.000 nhánh. Câu lệnh giữ nguyên kích thước khi hệ thống mở rộng.",
+            "cedar_k": "54,9 ns",
+            "cedar_t": "Kiểm tra quyền Cedar",
+            "cedar_s": "Cơ chế mặc định từ chối tất định trên từng tài nguyên, không gọi LLM trong luồng bảo mật.",
+            "crates_k": "43 / 43",
+            "crates_t": "Crate Rust không unsafe",
+            "crates_s": "Toàn bộ workspace ép buộc forbid(unsafe_code) trên Linux, macOS (Intel & ARM64) và Windows.",
+            "ast_k": "40",
+            "ast_t": "Ngôn ngữ AST + WASM",
+            "ast_s": "10 ngôn ngữ lập trình hàm tích hợp sẵn cùng sandbox wasmi cho gói ngữ pháp tùy biến.",
+            "lmax_k": "5.013",
+            "lmax_t": "req/s HTTP/3 + LMAX",
+            "lmax_s": "Vòng đệm không khóa và snapshot ArcSwap giữ độ trễ phẳng khi tải cao.",
+            "join_k": "0",
+            "join_t": "Truy vấn N+1 giữa nhánh",
+            "join_s": "Trình biên dịch tự gom chỉ thị @join thành một vòng gọi duy nhất.",
+            "modes_k": "0–3",
+            "modes_t": "Chế độ nóng + UNO & Video AI",
+            "modes_s": "CLI, IPC (unix/npipe/stdio), HTTP/3 và LAN mesh cùng cầu nối LibreOffice UNO .oxt, Obsidian, PDF/Office và 4 nhà cung cấp video AI có trần chi phí.",
+        },
+        "router_heading": "Thử mức tiết kiệm token.",
+        "router_lead": "Chọn cấu hình tác vụ, kéo số nhánh kết nối để xem ngay cấu hình TOML và mức giảm token kèm Hoàn tác (Ctrl+Z).",
+        "router_suite_lbl": "Hồ sơ tác vụ",
+        "router_scale_lbl": "Số nhánh kết nối",
+        "router_cached_lbl": "Snapshot cache ấm + vòng LMAX",
+        "router_undo": "Hoàn tác Ctrl+Z",
+        "router_reset": "Đặt lại",
+        "router_copy": "Chép TOML",
+        "router_copied": "Đã chép",
+        "router_raw_lbl": "Token schema thô",
+        "router_gap_lbl": "Token cố định GAP",
+        "router_save_lbl": "Tiết kiệm mỗi lệnh",
+        "suites": [
+            {"id": "commerce", "name": "Thương mại (REST + SQL + gRPC)", "rawPerBranch": 203, "modes": '["cli", "http3"]', "extra": 'protocols = ["openapi", "sql", "grpc"]'},
+            {"id": "coding", "name": "Code + LSP + Docs (40 AST)", "rawPerBranch": 240, "modes": '["cli", "ipc"]', "extra": 'features = ["code-all-grammars", "lsp", "docs"]'},
+            {"id": "studio", "name": "Media + UNO + Obsidian", "rawPerBranch": 215, "modes": '["ipc", "http3", "lan"]', "extra": 'protocols = ["docs", "media", "a2a"]'},
+            {"id": "zero", "name": "Mesh Doanh nghiệp Zero-Trust", "rawPerBranch": 265, "modes": '["http3", "lan"]', "extra": 'pqc_tls = "X25519MLKEM768"'},
+        ],
+        "demo_heading": "Video demo từng tính năng.",
+        "demo_lead": "Sau phim quảng cáo 42 giây, xem bản thuyết minh kỹ thuật 1080p chi tiết về kiến trúc, 40 ngôn ngữ AST, cầu nối UNO, video AI và cơ chế zero-trust.",
+        "demo_en": "Bản Tiếng Anh (1:27 · Kokoro)",
+        "demo_vi": "Bản Tiếng Việt (1:10 · VieNeu)",
+        "demo_chapters": [
+            ("0:00", 0, "Vì sao 651 token"),
+            ("0:20", 20, "18 giao thức & @join"),
+            ("0:38", 38, "40 AST & WASM"),
+            ("0:52", 52, "UNO, Video & PQC"),
+        ],
+        "flow_heading": "Không ML trên luồng nóng.",
+        "flow_steps": [
+            ("Khám phá", "Agent tìm trong 5 công cụ cố định bằng BM25 chuẩn hóa và chỉ mục AST không vector."),
+            ("Lập kế hoạch", "Trình biên dịch GAP-QL gộp các chỉ thị @join xuyên nhánh vào một kế hoạch duy nhất."),
+            ("Chốt Cedar", "Chính sách mặc định từ chối kiểm tra từng trường, tenant, ngân sách và chữ ký duyệt."),
+            ("Thực thi & Ký", "Snapshot ArcSwap chạy qua vòng đệm LMAX và phát hành biên lai Ed25519 + ML-DSA-65."),
+        ],
+        "faq_heading": "Câu hỏi kỹ sư thường gặp.",
+        "faqs": [
+            ("GAP có bắt mỗi ứng dụng cục bộ phải chạy một server riêng không?", "Không. Bạn có thể bật tắt nóng từ 0 đến 3 chế độ: CLI không server (`gap exec`), IPC trong tiến trình (`unix://`, `npipe://`, `stdio://`), HTTP/3 hoặc mesh LAN cùng một cú pháp GraphQL."),
+            ("Làm sao GAP giữ cố định 651 token dù nối 1.000 nhánh?", "Agent chỉ thấy 5 meta-tool khám phá lũy tiến thay vì toàn bộ schema thô. Nó tìm kiếm, mở đúng phần cần dùng rồi gọi truy vấn GraphQL gom lô."),
+            ("40 ngữ pháp AST và sandbox WASM có an toàn khi chạy cục bộ?", "Có. Toàn bộ 43 crate Rust đều cấm mã `unsafe` (`#![forbid(unsafe_code)]`), còn gói ngữ pháp ngoài chạy trong sandbox `wasmi` thuần Rust có giới hạn tài nguyên."),
+            ("Tải bộ AI Agent Skill cho Antigravity, Claude Code hay Cursor ở đâu?", "Vào mục Agent Skill Hub để tải `gap-protocol.zip` (tệp `SKILL.md` 95 dòng kèm tài liệu tham chiếu, TOML mẫu, policy Cedar và script kiểm chứng) chuẩn `agentskills.io`."),
+        ],
+        "cta_heading": "Khởi tạo siêu đồ thị đầu tiên.",
+        "cta_lead": "Nhập tên thư mục để sao chép ngay lệnh khởi tạo và kiểm tra sức khỏe gateway.",
+        "cta_placeholder": "my-supergraph",
+        "cta_copy": "Chép lệnh",
+        "cta_copied": "Đã chép",
+        "footer_cols": [
+            ("Học tập", [("GAP là gì?", "what-is-gap"), ("5 Hình động Primer", "primers"), ("Tour 15 phút", "tour"), ("Học viện GAP", "academy-hub")]),
+            ("Xây dựng", [("Khởi chạy nhanh", "quickstart"), ("Cài đặt & Rust SDK", "install-and-rust-sdk"), ("Bộ kết nối", "connectors-overview"), ("Bảo mật Zero-Trust", "zero-trust")]),
+            ("Tra cứu", [("Agent Skill Hub", "agent-skill"), ("Bách khoa Wiki", "wiki-hub"), ("CLI & Vận hành", "cli-and-ops"), ("Phát hành & Benchmark", "releases-and-benchmarks")]),
+        ],
+        "footer_copy": "Graph Agent Protocol · Apache-2.0 · Xây dựng bằng Rust không mã unsafe.",
     }
 
 
 def render_landing_page(lang: str) -> str:
-    """Render flagship `web/index.html` or `web/vi/index.html`."""
-    c = _copy(lang)
-    u = lambda target: link_to_page("home", target, lang)
-    a = lambda asset: link_to_asset("home", lang, asset)
-    mirror = link_to_mirror("home", lang)
-    en_alt = "https://vnknowledge2014.github.io/GraphProtocol/index.html"
-    vi_alt = "https://vnknowledge2014.github.io/GraphProtocol/vi/index.html"
-    canon = en_alt if lang == "en" else vi_alt
-    favicon_uri = (
-        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E"
-        "%3Cpolygon points='0,0 24,0 32,8 32,32 0,32' fill='%238f1d73'/%3E"
-        "%3Cpath d='M9 11h11v4h-7v6h7v-3h-3v-3h7v10H9V11z' fill='%23ffffff'/%3E%3C/svg%3E"
-    )
+    """Render the full Obsidian Keynote HTML document for `en` or `vi`."""
+    c = _copy_en() if lang == "en" else _copy_vi()
+    u = lambda slug: link_to_page("home", slug, lang)
+    a = lambda rel: link_to_asset("home", lang, rel)
+    alt_lang_href = link_to_mirror("home", lang)
 
-    nav_items = "".join(
-        f'<li><a href="{esc(u(slug))}">{esc(label)}</a></li>'
-        for _id, slug, label in c["nav"]
-    )
+    canonical_base = "https://vnknowledge2014.github.io/GraphProtocol/"
+    canonical_url = canonical_base if lang == "en" else f"{canonical_base}vi/"
 
-    folder_html = []
-    for i, (tab, href, desc) in enumerate(c["folders"], start=1):
-        if i < 5:
-            folder_html.append(
-                f'<a class="folder-band folder-{i}" href="{esc(href)}" data-reveal style="--delay:{i * 50}ms">'
-                f'<span class="folder-tab">{esc(tab)}</span>'
-                f'<div class="folder-summary"><span>{esc(desc)}</span><span class="folder-meta">{esc(tab)}</span></div>'
-                "</a>"
-            )
-        else:
-            folder_html.append(
-                f'<div class="folder-band folder-5" data-reveal style="--delay:{i * 50}ms">'
-                f'<span class="folder-tab">{esc(tab)}</span>'
-                f'<div class="folder-front-row">'
-                f'<div class="folder-actions">'
-                f'<a class="btn-motif" href="{esc(u("primers"))}">{esc(c["cta_primary"])}</a>'
-                f'<a class="btn-ink" href="{esc(u("tour"))}">{esc(c["cta_secondary"])}</a>'
-                f"</div>"
-                f'<p class="folder-proof">{esc(c["hero_proof"])}</p>'
-                f"</div></div>"
-            )
+    css_href = a("landing.css")
+    js_href = a("landing.js")
+    gsap_href = a("vendor/gsap.min.js")
+    st_href = a("vendor/ScrollTrigger.min.js")
+    keynote_en_src = a("media/gap-keynote-en.mp4")
+    keynote_vi_src = a("media/gap-keynote-vi.mp4")
+    keynote_poster_en = a("images/keynote-poster-en.jpg")
+    keynote_poster_vi = a("images/keynote-poster-vi.jpg")
+    demo_en_src = a("media/gap-promo-en.mp4")
+    demo_vi_src = a("media/gap-promo-vi.mp4")
+    demo_poster_en = a("images/promo-poster-en.jpg")
+    demo_poster_vi = a("images/promo-poster-vi.jpg")
 
-    sc_items_json = json.dumps(
-        [
-            {
-                "img": a(item["img"]),
-                "alt": item["alt"],
-                "title": item["title"],
-                "desc": item["desc"],
-                "spec": item["spec"],
-            }
-            for item in c["showcase_items"]
-        ],
-        ensure_ascii=False,
-    )
-    sc0 = c["showcase_items"][0]
-    sc_tabs_html = "".join(
-        f'<button type="button" role="tab" class="showcase-tab" data-showcase-tab="{idx}" '
-        f'aria-selected="{"true" if idx == 0 else "false"}">{esc(item["tab"])}</button>'
-        for idx, item in enumerate(c["showcase_items"])
-    )
+    active_keynote_src = keynote_en_src if lang == "en" else keynote_vi_src
+    active_keynote_poster = keynote_poster_en if lang == "en" else keynote_poster_vi
+    active_demo_src = demo_en_src if lang == "en" else demo_vi_src
+    active_demo_poster = demo_poster_en if lang == "en" else demo_poster_vi
 
-    flow_cards = []
-    for idx, (stage, title, code, foot, clause) in enumerate(c["flow_steps"], start=1):
-        head_html = (
-            f'<h2 class="flow-head">{esc(c["flow_heading"])}</h2>'
-            if idx == 1
-            else '<div class="flow-head-spacer" aria-hidden="true"></div>'
-        )
-        flow_cards.append(
-            f'<article class="flow-field flow-field--{idx}" data-reveal style="--delay:{idx * 60}ms">'
-            f"{head_html}"
-            f'<div class="req-card" data-ui>'
-            f'<p class="req-stage">{esc(stage)}</p>'
-            f'<p class="req-title">{esc(title)}</p>'
-            f'<code class="req-code">{esc(code)}</code>'
-            f'<p class="req-foot">{esc(foot)}</p>'
-            f"</div>"
-            f'<p class="flow-clause">{esc(clause)}</p>'
-            f"</article>"
-        )
-    flow_html = "".join(flow_cards)
+    tabs_payload = [
+        {
+            "id": t["id"],
+            "tab": t["tab"],
+            "title": t["title"],
+            "body": t["body"],
+            "meta": t["meta"],
+            "img": a(f"images/{t['plate']}"),
+            "alt": t["alt"],
+        }
+        for t in c["tabs"]
+    ]
+    first_tab = tabs_payload[0]
 
-    preset_html = "".join(
-        f'<button type="button" class="preset-btn" data-preset="{esc(k)}" aria-pressed="{"true" if i == 0 else "false"}">{esc(lbl)}</button>'
-        for i, (k, lbl) in enumerate(c["presets"])
+    nav_links_html = "".join(
+        f'<a href="{esc(u(slug))}">{esc(label)}</a>' for label, slug in c["nav"]
     )
-    workload_opts = "".join(
-        f'<option value="{esc(k)}">{esc(lbl)}</option>'
-        for k, lbl in c["workloads"]
+    tabs_buttons_html = "".join(
+        f'<button type="button" class="sc-tab{" is-active" if i == 0 else ""}" role="tab" '
+        f'aria-selected="{"true" if i == 0 else "false"}" data-tab-idx="{i}">{esc(t["tab"])}</button>'
+        for i, t in enumerate(tabs_payload)
     )
-
-    index_html = "".join(
-        f'<button type="button" class="index-row" data-idx="{i}" '
-        f'data-preview-img="{esc(a(img))}" data-preview-alt="{esc(alt)}" data-preview-cap="{esc(cap)}" '
-        f'aria-pressed="{"true" if i == 1 else "false"}" data-reveal style="--delay:{i * 45}ms">'
-        f'<span class="index-row-title">{esc(title)}</span>'
-        f'<span class="index-row-desc">{esc(desc)}</span>'
-        f"</button>"
-        for i, (title, desc, img, alt, cap) in enumerate(c["index_items"])
+    suite_opts_html = "".join(
+        f'<option value="{i}">{esc(s["name"])}</option>' for i, s in enumerate(c["suites"])
     )
-    gallery_html = "".join(
-        f'<button type="button" class="plate-gal-btn" data-gal-idx="{i}" '
-        f'aria-label="{esc(title)}" aria-pressed="{"true" if i == 1 else "false"}">'
-        f'<img src="{esc(a(img))}" alt="{esc(alt)}" width="960" height="960" loading="lazy">'
-        f"</button>"
-        for i, (title, _desc, img, alt, _cap) in enumerate(c["index_items"])
+    demo_chapters_html = "".join(
+        f'<button type="button" class="chap-btn" data-seek="{sec}">'
+        f'<span class="chap-time">{esc(ts)}</span><span>{esc(label)}</span></button>'
+        for ts, sec, label in c["demo_chapters"]
     )
-    idx0 = c["index_items"][1]
-
+    flow_html = "".join(
+        f'<div class="flow-item reveal-item"><h3 class="flow-h">{esc(t)}</h3><p class="flow-p">{esc(d)}</p></div>'
+        for t, d in c["flow_steps"]
+    )
     faq_html = "".join(
-        f'<details class="faq-item" name="gap-faq"{" open" if i == 0 else ""} data-reveal style="--delay:{i * 35}ms">'
-        f'<summary><span>{esc(q)}</span><span class="faq-plus" aria-hidden="true"></span></summary>'
-        f'<p class="faq-answer">{esc(ans)}</p>'
-        f"</details>"
+        f'<details class="faq-item reveal-item" name="gap-faq"{ " open" if i == 0 else "" }>'
+        f"<summary>{esc(q)}</summary><p>{inline_code(ans)}</p></details>"
         for i, (q, ans) in enumerate(c["faqs"])
     )
-
     footer_cols_html = "".join(
-        '<div>'
-        f'<p class="footer-col-title">{esc(head)}</p>'
-        '<ul class="footer-links">'
-        + "".join(
-            f'<li><a href="{esc(u(slug))}">{esc(label)}</a></li>'
-            for slug, label in items
-            if slug in PAGES_BY_SLUG
-        )
+        f'<div class="ft-col"><h3>{esc(title)}</h3><ul>'
+        + "".join(f'<li><a href="{esc(u(slug))}">{esc(lbl)}</a></li>' for lbl, slug in items)
         + "</ul></div>"
-        for head, items in c["footer_cols"]
+        for title, items in c["footer_cols"]
+    )
+
+    data_payload = {
+        "lang": lang,
+        "tabs": tabs_payload,
+        "suites": c["suites"],
+        "keynote": {
+            "en": {"src": keynote_en_src, "poster": keynote_poster_en},
+            "vi": {"src": keynote_vi_src, "poster": keynote_poster_vi},
+        },
+        "demo": {
+            "en": {"src": demo_en_src, "poster": demo_poster_en},
+            "vi": {"src": demo_vi_src, "poster": demo_poster_vi},
+        },
+        "labels": {
+            "play": c["btn_play"],
+            "pause": c["btn_pause"],
+            "mute": c["btn_mute"],
+            "unmute": c["btn_unmute"],
+            "copy": c["cta_copy"],
+            "copied": c["cta_copied"],
+            "copyToml": c["router_copy"],
+            "copiedToml": c["router_copied"],
+            "tokensWord": "token" if lang == "vi" else "tokens",
+            "sep": "." if lang == "vi" else ",",
+        },
+    }
+    json_blob = json.dumps(data_payload, ensure_ascii=False).replace("</", "<\\/")
+
+    install_href = u("install-and-rust-sdk")
+    tour_href = u("tour")
+    home_href = "./"
+    design_href = a("DESIGN.md")
+    llms_href = a("llms.txt")
+    # Resolve repo metadata safely for pages check
+    _ = PAGES_BY_SLUG
+
+    b = c["bento"]
+    en_alt = canonical_base
+    vi_alt = f"{canonical_base}vi/"
+    head_html = (
+        f'<meta charset="UTF-8">\n'
+        f'<meta name="viewport" content="width=device-width, initial-scale=1.0">\n'
+        f'<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\'; style-src \'self\' \'unsafe-inline\' https://fonts.googleapis.com; font-src \'self\' https://fonts.gstatic.com; img-src \'self\' data:; media-src \'self\'; connect-src \'self\'; object-src \'none\'; base-uri \'self\'; form-action \'none\'">\n'
+        f'<title>{esc(c["title"])}</title>\n'
+        f'<meta name="description" content="{esc(c["desc"])}">\n'
+        f'<link rel="canonical" href="{esc(canonical_url)}">\n'
+        f'<link rel="alternate" hreflang="en" href="{esc(en_alt)}">\n'
+        f'<link rel="alternate" hreflang="vi" href="{esc(vi_alt)}">\n'
+        f'<link rel="alternate" hreflang="x-default" href="{esc(en_alt)}">\n'
+        f'<meta property="og:type" content="website">\n'
+        f'<meta property="og:title" content="{esc(c["title"])}">\n'
+        f'<meta property="og:description" content="{esc(c["desc"])}">\n'
+        f'<meta property="og:image" content="{canonical_base}images/keynote-poster-{lang}.jpg">\n'
+        f'<link rel="preconnect" href="https://fonts.googleapis.com">\n'
+        f'<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
+        f'<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap">\n'
+        f'<link rel="stylesheet" href="{esc(css_href)}">\n'
+        f'<script src="{esc(gsap_href)}" defer></script>\n'
+        f'<script src="{esc(st_href)}" defer></script>\n'
+        f'<script src="{esc(js_href)}" defer></script>\n'
     )
 
     return f"""<!DOCTYPE html>
-<html lang="{esc(lang)}">
+<html lang="{lang}">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; media-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
-  <script>document.documentElement.classList.add("has-js");</script>
-  <title>{esc(c['title'])}</title>
-  <meta name="description" content="{esc(c['desc'])}">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="{esc(c['title'])}">
-  <meta property="og:description" content="{esc(c['desc'])}">
-  <meta property="og:url" content="{esc(canon)}">
-  <link rel="canonical" href="{esc(canon)}">
-  <link rel="alternate" hreflang="en" href="{esc(en_alt)}">
-  <link rel="alternate" hreflang="vi" href="{esc(vi_alt)}">
-  <link rel="icon" type="image/svg+xml" href="{esc(favicon_uri)}">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{esc(a('landing.css'))}">
-</head>
-<body data-slug="home" data-lang="{esc(lang)}">
-  <a class="skip-link" href="#main">{esc(c['skip'])}</a>
-  <div id="live-status" class="sr-only" aria-live="polite"></div>
-
-  <div class="hero-zone dark-zone">
-    <header class="site-header">
-      <a class="wordmark" href="{esc(u('home'))}">
-        {_brand_svg()}
-        <span>Graph Agent Protocol</span>
-      </a>
-      <nav class="nav-row" aria-label="Primary">
-        <ul class="nav-links">
-          {nav_items}
-        </ul>
-        <a class="lang-switch" href="{esc(mirror)}" hreflang="{"vi" if lang == "en" else "en"}" lang="{"vi" if lang == "en" else "en"}">{esc(c['other_lang'])}</a>
-        <a class="btn-motif" href="#cta">{esc(c['install_btn'])}</a>
-      </nav>
-    </header>
-
-    <div class="hero-head-block">
-      <h1 class="hero-title" id="article-title" tabindex="-1">{c['hero_h1']}</h1>
-      <p class="hero-sub">{esc(c['hero_sub'])}</p>
+{head_html}</head>
+<body>
+  <header class="site-header" id="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="{esc(home_href)}">{_brand_svg(28)}<span>Graph Agent Protocol</span></a>
+      <nav class="site-nav" aria-label="Primary">{nav_links_html}</nav>
+      <div class="header-actions">
+        <a class="lang-switch" href="{esc(alt_lang_href)}" hreflang="{"vi" if lang == "en" else "en"}">{esc(c["lang_label"])}</a>
+        <a class="btn-chamfer btn-sm" href="{esc(install_href)}">{esc(c["nav_cta"])}</a>
+      </div>
     </div>
+  </header>
 
-    <div class="folder-stack" aria-label="Jump to sections">
-      {"".join(folder_html)}
-    </div>
-  </div>
-
-  <main id="main">
-    <section class="showcase-section" id="showcase" aria-labelledby="showcase-title">
-      <div class="wrap showcase-split">
-        <div class="plate-frame" data-reveal>
-          <img id="showcase-plate-img" src="{esc(a(sc0['img']))}" alt="{esc(sc0['alt'])}" width="960" height="960">
+  <main id="main-content">
+    <section class="hero-band" id="hero">
+      <canvas id="hero-graph-canvas" aria-hidden="true"></canvas>
+      <div class="wrap hero-inner">
+        <h1 class="hero-title">{esc(c["h1_l1"])}<br>{esc(c["h1_l2"])}</h1>
+        <p class="hero-lead">{esc(c["lead"])}</p>
+        <div class="hero-ctas">
+          <a class="btn-chamfer" href="#keynote-cinema" id="hero-watch-btn">{_play_svg()}<span>{esc(c["cta_watch"])}</span></a>
+          <a class="btn-ghost" href="{esc(tour_href)}">{esc(c["cta_tour"])}</a>
         </div>
-        <div class="showcase-right" data-reveal style="--delay:80ms">
-          <div class="showcase-tabs" role="tablist" aria-label="Core capabilities">
-            {sc_tabs_html}
+        <p class="hero-meta">{esc(c["meta_line"])}</p>
+
+        <div class="cinema-shell" id="keynote-cinema">
+          <div class="cinema-frame">
+            <video id="gap-keynote-video" src="{esc(active_keynote_src)}" poster="{esc(active_keynote_poster)}" preload="metadata" playsinline width="1920" height="1080"></video>
           </div>
-          <div class="showcase-copy">
-            <h2 id="showcase-title" class="showcase-title">{esc(sc0['title'])}</h2>
-            <p id="showcase-desc" class="showcase-desc">{esc(sc0['desc'])}</p>
-            <p id="showcase-spec" class="showcase-spec">{esc(sc0['spec'])}</p>
+          <div class="cinema-bar">
+            <div class="cinema-bar-left">
+              <button type="button" class="ctrl-btn ctrl-primary" id="kn-play-btn">{_play_svg()}<span>{esc(c["btn_play"])}</span></button>
+              <button type="button" class="ctrl-btn" id="kn-mute-btn">{esc(c["btn_mute"])}</button>
+              <button type="button" class="ctrl-btn" id="kn-fs-btn">{esc(c["btn_fs"])}</button>
+              <span class="cinema-time" id="kn-time">0:00 / 0:42</span>
+            </div>
+            <div class="cinema-lang" role="group" aria-label="Commercial film language">
+              <button type="button" class="seg-btn{" is-active" if lang == "en" else ""}" data-kn-lang="en">{esc(c["film_en"])}</button>
+              <button type="button" class="seg-btn{" is-active" if lang == "vi" else ""}" data-kn-lang="vi">{esc(c["film_vi"])}</button>
+            </div>
           </div>
-          <div class="showcase-actions">
-            <a class="cell-action cell-action--ink" href="{esc(u('tour'))}">{esc(c['showcase_btn1'])}</a>
-            <a class="cell-action cell-action--tone" href="{esc(u('what-is-gap'))}">{esc(c['showcase_btn2'])}</a>
+          <div class="cinema-caption">
+            <h2 class="sr-only">{esc(c["keynote_heading"])}</h2>
+            <p>{esc(c["keynote_sub"])}</p>
           </div>
         </div>
       </div>
-      <script id="showcase-data" type="application/json">{sc_items_json}</script>
     </section>
 
-    <section class="flow-section" id="how-it-works" aria-label="{esc(c['flow_heading'])}">
-      <div class="flow-strip">
-        {flow_html}
-      </div>
-    </section>
-
-    <section class="stats-section" id="stats" aria-labelledby="stats-heading">
-      <div class="wrap stats-grid">
-        <div class="stats-heading-notch" data-reveal>
-          <h2 id="stats-heading" class="sec-heading">{esc(c['stats_heading'])}</h2>
-        </div>
-        <article class="stat-tile stat-tile--tall" data-reveal style="--delay:40ms">
-          <p class="stat-figure">{esc(c['stats'][0][0])}</p>
-          <p class="stat-caption">{esc(c['stats'][0][1])}</p>
-        </article>
-        <article class="stat-tile stat-tile--mid" data-reveal style="--delay:100ms">
-          <p class="stat-figure">{esc(c['stats'][1][0])}</p>
-          <p class="stat-caption">{esc(c['stats'][1][1])}</p>
-        </article>
-        <article class="stat-tile stat-tile--low" data-reveal style="--delay:160ms">
-          <p class="stat-figure">{esc(c['stats'][2][0])}</p>
-          <p class="stat-caption">{esc(c['stats'][2][1])}</p>
-        </article>
-      </div>
-    </section>
-
-    <section class="features-section" id="features" aria-labelledby="features-heading">
+    <section class="porcelain-band" id="architecture-showcase">
       <div class="wrap">
-        <div class="features-head-row" data-reveal>
-          <h2 id="features-heading" class="sec-heading">{esc(c['features_heading'])}</h2>
-          <p class="features-lead">{esc(c['features_lead'])}</p>
+        <div class="sec-head">
+          <h2>{esc(c["showcase_title"])}</h2>
+          <p>{esc(c["showcase_lead"])}</p>
         </div>
-
-        <div class="router-panel" id="live-router" data-ui data-reveal>
-          <div class="router-top">
-            <h3 class="router-title">{esc(c['router_title'])}</h3>
-            <div class="router-history-btns">
-              <button type="button" class="ctl-btn" id="router-undo" disabled>{esc(c['undo'])} (Ctrl+Z)</button>
-              <button type="button" class="ctl-btn" id="router-reset">{esc(c['reset'])}</button>
-            </div>
+        <div class="sc-tablist" role="tablist" aria-label="Architecture layers">{tabs_buttons_html}</div>
+        <div class="sc-split reveal-item">
+          <div class="sc-copy" id="sc-copy-panel">
+            <h3 id="showcase-title">{esc(first_tab["title"])}</h3>
+            <p class="sc-body" id="showcase-body">{esc(first_tab["body"])}</p>
+            <p class="sc-meta" id="showcase-meta">{esc(first_tab["meta"])}</p>
           </div>
-          <div class="preset-row" role="group" aria-label="Presets">
-            {preset_html}
-          </div>
-          <div class="router-grid">
-            <div class="router-controls">
-              <div class="field-group">
-                <label for="router-suite">{esc(c['lbl_workload'])}</label>
-                <select id="router-suite" class="field-select">{workload_opts}</select>
-              </div>
-              <div class="field-group">
-                <label for="router-scale">{esc(c['lbl_scale'])}</label>
-                <div class="range-wrap">
-                  <input id="router-scale" type="range" min="10" max="1000" step="10" value="1000">
-                  <span id="router-scale-val" class="range-val">1,000</span>
-                </div>
-              </div>
-              <label class="toggle-line" for="router-cached">
-                <input id="router-cached" type="checkbox">
-                <span>{esc(c['lbl_cache'])}</span>
-              </label>
-            </div>
-            <div class="router-output">
-              <div class="router-metrics">
-                <div class="rm-cell"><span id="router-gap-tok" class="rm-num rm-num--accent">3,451 tok</span><span class="rm-lbl">{esc(c['m_gap'])}</span></div>
-                <div class="rm-cell"><span id="router-direct-tok" class="rm-num">818,284 tok</span><span class="rm-lbl">{esc(c['m_direct'])}</span></div>
-                <div class="rm-cell"><span id="router-gain" class="rm-num">-99.6%</span><span class="rm-lbl">{esc(c['m_gain'])}</span></div>
-              </div>
-              <div class="bar-compare">
-                <div class="bar-row"><span>{esc(c['m_direct'])}</span><div class="bar-track"><div id="router-bar-direct" class="bar-fill bar-fill--direct" style="width:100%"></div></div></div>
-                <div class="bar-row"><span>{esc(c['m_gap'])}</span><div class="bar-track"><div id="router-bar-gap" class="bar-fill bar-fill--gap" style="width:4%"></div></div></div>
-              </div>
-              <pre class="router-snippet"><code id="router-toml"></code></pre>
-            </div>
-          </div>
-        </div>
-
-        <div class="index-preview-wrap">
-          <div class="index-list">
-            {index_html}
-          </div>
-          <div class="preview-stage" data-reveal>
-            <div class="preview-frame">
-              <img id="index-preview-img" src="{esc(a(idx0[2]))}" alt="{esc(idx0[3])}" width="960" height="960" loading="lazy">
-            </div>
-            <p id="index-preview-cap" class="preview-caption">{esc(idx0[4])}</p>
-            <div class="plate-gallery" role="group" aria-label="Architecture plates">
-              {gallery_html}
-            </div>
-          </div>
-        </div>
-
-        <div class="film-block" data-reveal>
-          <div class="film-copy">
-            <h3>{esc(c['film_title'])}</h3>
-            <p>{esc(c['film_desc'])}</p>
-            <div class="film-controls">
-              <button type="button" class="btn-ink" id="film-play-btn">{esc(c['film_play'])}</button>
-              <button type="button" class="btn-motif" id="film-mute-btn" aria-pressed="true">{esc(c['film_unmute'])}</button>
-            </div>
-          </div>
-          <div class="film-frame">
-            <video id="gap-promo-video" muted loop playsinline preload="metadata" poster="{esc(a(c['film_poster']))}" width="1280" height="720">
-              <source src="{esc(a(c['film_src']))}" type="video/mp4">
-            </video>
+          <div class="sc-media">
+            <img id="showcase-plate-img" src="{esc(first_tab["img"])}" alt="{esc(first_tab["alt"])}" width="960" height="960" loading="lazy" decoding="async">
           </div>
         </div>
       </div>
     </section>
 
-    <section class="faq-section" id="faq" aria-labelledby="faq-heading">
-      <div class="wrap faq-grid">
-        <div class="faq-heading-col" data-reveal>
-          <h2 id="faq-heading" class="sec-heading">{esc(c['faq_heading'])}</h2>
-          <p class="faq-sub">{esc(c['faq_sub'])}</p>
+    <section class="obsidian-band" id="chip-specs">
+      <div class="wrap">
+        <div class="sec-head">
+          <h2>{esc(c["bento_heading"])}</h2>
+          <p>{esc(c["bento_lead"])}</p>
         </div>
-        <div class="faq-list">
-          {faq_html}
+        <div class="bento-grid">
+          <article class="bento-card b-span-7 b-hero-num reveal-item">
+            <p class="b-num b-cobalt">{esc(b["tokens_k"])}</p>
+            <h3>{esc(b["tokens_t"])}</h3>
+            <p>{esc(b["tokens_s"])}</p>
+          </article>
+          <article class="bento-card b-span-5 reveal-item">
+            <p class="b-num">{esc(b["cedar_k"])}</p>
+            <h3>{esc(b["cedar_t"])}</h3>
+            <p>{esc(b["cedar_s"])}</p>
+          </article>
+          <article class="bento-card b-span-4 reveal-item">
+            <p class="b-num">{esc(b["crates_k"])}</p>
+            <h3>{esc(b["crates_t"])}</h3>
+            <p>{esc(b["crates_s"])}</p>
+          </article>
+          <article class="bento-card b-span-4 reveal-item">
+            <p class="b-num b-cobalt">{esc(b["ast_k"])}</p>
+            <h3>{esc(b["ast_t"])}</h3>
+            <p>{esc(b["ast_s"])}</p>
+          </article>
+          <article class="bento-card b-span-4 reveal-item">
+            <p class="b-num b-emerald">{esc(b["lmax_k"])}</p>
+            <h3>{esc(b["lmax_t"])}</h3>
+            <p>{esc(b["lmax_s"])}</p>
+          </article>
+          <article class="bento-card b-span-5 reveal-item">
+            <p class="b-num">{esc(b["join_k"])}</p>
+            <h3>{esc(b["join_t"])}</h3>
+            <p>{esc(b["join_s"])}</p>
+          </article>
+          <article class="bento-card b-span-7 reveal-item">
+            <p class="b-num b-cobalt">{esc(b["modes_k"])}</p>
+            <h3>{esc(b["modes_t"])}</h3>
+            <p>{esc(b["modes_s"])}</p>
+          </article>
         </div>
       </div>
     </section>
 
-    <section class="cta-section dark-zone" id="cta" aria-labelledby="cta-title">
-      <div class="wrap cta-split">
-        <div data-reveal>
-          <h2 id="cta-title" class="cta-title">{esc(c['cta_title'])}</h2>
-          <p class="cta-desc">{esc(c['cta_desc'])}</p>
+    <section class="titanium-band" id="live-router">
+      <div class="wrap">
+        <div class="sec-head">
+          <h2>{esc(c["router_heading"])}</h2>
+          <p>{esc(c["router_lead"])}</p>
         </div>
-        <div class="cta-dialog" data-ui data-reveal style="--delay:80ms">
-          <h3>{esc(c['cta_dialog_title'])}</h3>
-          <div class="field-group">
-            <label for="cta-proj-name">{esc(c['cta_label_name'])}</label>
-            <input id="cta-proj-name" class="field-input" type="text" value="shop-gw" autocomplete="off">
+        <div class="router-card" data-ui>
+          <div class="router-controls">
+            <div class="field-group">
+              <label for="router-suite">{esc(c["router_suite_lbl"])}</label>
+              <select id="router-suite">{suite_opts_html}</select>
+            </div>
+            <div class="field-group">
+              <label for="router-scale">{esc(c["router_scale_lbl"])}: <strong id="router-scale-val">250</strong></label>
+              <input id="router-scale" type="range" min="10" max="1000" step="10" value="250">
+            </div>
+            <label class="toggle-row" for="router-cached">
+              <input id="router-cached" type="checkbox" checked>
+              <span>{esc(c["router_cached_lbl"])}</span>
+            </label>
+            <div class="router-btns">
+              <button type="button" class="ctrl-btn" id="router-undo">{esc(c["router_undo"])}</button>
+              <button type="button" class="ctrl-btn" id="router-reset">{esc(c["router_reset"])}</button>
+            </div>
           </div>
-          <div class="seg-switch" role="group" aria-label="Install mode">
-            <button type="button" class="seg-btn" data-cta-mode="cli" aria-pressed="true">{esc(c['cta_mode_cli'])}</button>
-            <button type="button" class="seg-btn" data-cta-mode="skill" aria-pressed="false">{esc(c['cta_mode_skill'])}</button>
+          <div class="router-output">
+            <div class="stat-trio">
+              <div><span class="stat-lbl">{esc(c["router_raw_lbl"])}</span><strong class="stat-val stat-muted" id="router-raw">50,750</strong></div>
+              <div><span class="stat-lbl">{esc(c["router_gap_lbl"])}</span><strong class="stat-val stat-cobalt" id="router-gap">651</strong></div>
+              <div><span class="stat-lbl">{esc(c["router_save_lbl"])}</span><strong class="stat-val stat-emerald" id="router-save">98.7%</strong></div>
+            </div>
+            <div class="meter-track" aria-hidden="true">
+              <div class="meter-raw"></div>
+              <div class="meter-gap" id="router-meter-gap"></div>
+            </div>
+            <div class="toml-wrap">
+              <pre><code id="router-toml"></code></pre>
+              <button type="button" class="ctrl-btn toml-copy" id="router-copy-btn">{esc(c["router_copy"])}</button>
+            </div>
           </div>
-          <pre class="cta-cmd"><code id="cta-cmd-out"></code></pre>
-          <button type="button" class="btn-motif" id="cta-copy-btn">{esc(c['cta_copy'])}</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="obsidian-band" id="feature-demo">
+      <div class="wrap">
+        <div class="sec-head">
+          <h2>{esc(c["demo_heading"])}</h2>
+          <p>{esc(c["demo_lead"])}</p>
+        </div>
+        <div class="cinema-shell cinema-demo reveal-item">
+          <div class="cinema-frame">
+            <video id="gap-promo-video" src="{esc(active_demo_src)}" poster="{esc(active_demo_poster)}" preload="metadata" controls playsinline width="1280" height="720"></video>
+          </div>
+          <div class="demo-toolbar">
+            <div class="cinema-lang" role="group" aria-label="Feature walkthrough language">
+              <button type="button" class="seg-btn{" is-active" if lang == "en" else ""}" data-demo-lang="en">{esc(c["demo_en"])}</button>
+              <button type="button" class="seg-btn{" is-active" if lang == "vi" else ""}" data-demo-lang="vi">{esc(c["demo_vi"])}</button>
+            </div>
+            <div class="chapter-strip">{demo_chapters_html}</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="porcelain-band" id="zero-ml-flow">
+      <div class="wrap">
+        <div class="sec-head">
+          <h2>{esc(c["flow_heading"])}</h2>
+        </div>
+        <div class="flow-strip">{flow_html}</div>
+      </div>
+    </section>
+
+    <section class="obsidian-band" id="faq">
+      <div class="wrap faq-wrap">
+        <div class="sec-head">
+          <h2>{esc(c["faq_heading"])}</h2>
+        </div>
+        <div class="faq-list">{faq_html}</div>
+      </div>
+    </section>
+
+    <section class="cobalt-band" id="quickstart-cta">
+      <div class="wrap cta-inner">
+        <div>
+          <h2>{esc(c["cta_heading"])}</h2>
+          <p>{esc(c["cta_lead"])}</p>
+        </div>
+        <div class="cta-box" data-ui>
+          <label for="cta-proj-name" class="sr-only">Project name</label>
+          <input id="cta-proj-name" type="text" value="my-supergraph" placeholder="{esc(c["cta_placeholder"])}" spellcheck="false" autocomplete="off">
+          <pre><code id="cta-cmd-preview">gap init my-supergraph &amp;&amp; cd my-supergraph &amp;&amp; gap doctor</code></pre>
+          <button type="button" class="btn-dark" id="cta-copy-btn">{esc(c["cta_copy"])}</button>
         </div>
       </div>
     </section>
   </main>
 
-  <footer class="site-footer dark-zone">
+  <footer class="site-footer" id="site-footer">
     <div class="wrap">
-      <div class="big-mark-wrap" data-reveal>
-        {_footer_big_mark_svg(lang)}
-      </div>
-      <div class="footer-grid">
-        {footer_cols_html}
-        <div>
-          <p class="footer-col-title">{esc(c['footer_contact_title'])}</p>
-          <ul class="footer-links">
-            <li><a href="https://github.com/vnknowledge2014/GraphProtocol" rel="noopener noreferrer">GitHub Repository</a></li>
-            <li><a href="{esc(a('DESIGN.md'))}">DESIGN.md</a></li>
-            <li><a href="{esc(a('llms.txt'))}">llms.txt</a></li>
-            <li><a href="{esc(a('skills/gap-protocol.zip'))}">gap-protocol.zip</a></li>
-          </ul>
+      <div class="ft-top">
+        <div class="ft-cols">{footer_cols_html}</div>
+        <div class="ft-meta">
+          <a href="{esc(design_href)}">DESIGN.md</a>
+          <a href="{esc(llms_href)}">llms.txt</a>
+          <a href="https://github.com/vnknowledge2014/GraphProtocol" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
       </div>
-      <div class="footer-bottom">
-        <span>{esc(c['footer_copy'])}</span>
-        <a class="btn-sand" href="{esc(u('what-is-gap'))}">{esc(c['footer_btn'])}</a>
-      </div>
+      <div class="ft-mark-wrap">{_footer_wordmark_svg()}</div>
+      <p class="ft-copy">{esc(c["footer_copy"])}</p>
     </div>
   </footer>
 
-  <script defer src="{esc(a('landing.js'))}"></script>
+  <script id="gap-landing-data" type="application/json">{json_blob}</script>
+  <span class="sr-only" id="index-preview-img" aria-hidden="true"></span>
 </body>
 </html>
 """

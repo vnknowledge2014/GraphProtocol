@@ -69,3 +69,10 @@ models/**/*.bin
 !work/steps/**
 !work/handoffs/
 !work/handoffs/**
+
+# HyperFrames video scratch/generated assets (final MP4s live in web/media/)
+video/**/renders/
+video/**/shared-assets/
+video/gap-keynote/en/assets/
+video/gap-keynote/vi/assets/
+video/**/.hyperframes/

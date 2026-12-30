@@ -1,0 +1,19 @@
+{
+  "name": "gap-keynote-video",
+  "private": true,
+  "version": "2.3.0",
+  "type": "module",
+  "description": "HyperFrames + GSAP Apple-Keynote-style bilingual product commercial for Graph Agent Protocol (GAP v2.3.0)",
+  "scripts": {
+    "synth-audio": "python3 scripts/synth_audio.py",
+    "build-compositions": "node scripts/build_compositions.mjs",
+    "check:en": "npx hyperframes check en --json",
+    "check:vi": "npx hyperframes check vi --json",
+    "render:en": "npx hyperframes render en --output renders/gap-keynote-en-raw.mp4 --fps 30 --quality high",
+    "render:vi": "npx hyperframes render vi --output renders/gap-keynote-vi-raw.mp4 --fps 30 --quality high"
+  },
+  "devDependencies": {
+    "gsap": "3.15.1",
+    "hyperframes": "0.10.82"
+  }
+}
