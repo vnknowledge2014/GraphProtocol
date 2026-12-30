@@ -1,10 +1,16 @@
 //! Multi-language Tree-sitter 0.27 AST, pure-Rust structured document/config, and Tier-3
 //! external grammar plugin extractors (`ING-060`, `ING-061`, `ING-063`, `KGR-001`..`KGR-012`).
 
+#[cfg(feature = "lang-fp")]
+mod clojure_sexp;
 pub mod plugin;
 mod structured;
-#[cfg(any(feature = "lang-core", feature = "lang-extended"))]
+#[cfg(any(feature = "lang-core", feature = "lang-extended", feature = "lang-fp"))]
 mod treesitter;
+#[cfg(feature = "lang-extended")]
+mod treesitter_extra;
+#[cfg(feature = "lang-fp")]
+mod treesitter_fp;
 pub mod wasm;
 
 use std::path::Path;
@@ -131,6 +137,7 @@ pub fn extract_file_partial(
         Language::Json => structured::extract_json(rel_path, src)?,
         Language::Toml => structured::extract_toml(rel_path, src)?,
         Language::Yaml => structured::extract_yaml(rel_path, src)?,
+        Language::Clojure => extract_clojure_lang(rel_path, src)?,
         code_lang => extract_code_lang(rel_path, code_lang, src)?,
     };
 
@@ -138,7 +145,17 @@ pub fn extract_file_partial(
     Ok(graph)
 }
 
-#[cfg(any(feature = "lang-core", feature = "lang-extended"))]
+#[cfg(feature = "lang-fp")]
+fn extract_clojure_lang(rel_path: &str, src: &str) -> Result<ExtractedFileGraph, String> {
+    clojure_sexp::extract_clojure(rel_path, src)
+}
+
+#[cfg(not(feature = "lang-fp"))]
+fn extract_clojure_lang(_rel_path: &str, _src: &str) -> Result<ExtractedFileGraph, String> {
+    Err("clojure extractor is not enabled in this build (enable `lang-fp`)".to_owned())
+}
+
+#[cfg(any(feature = "lang-core", feature = "lang-extended", feature = "lang-fp"))]
 fn extract_code_lang(
     rel_path: &str,
     lang: Language,
@@ -147,14 +164,14 @@ fn extract_code_lang(
     treesitter::extract_with_treesitter(rel_path, lang, src)
 }
 
-#[cfg(not(any(feature = "lang-core", feature = "lang-extended")))]
+#[cfg(not(any(feature = "lang-core", feature = "lang-extended", feature = "lang-fp")))]
 fn extract_code_lang(
     _rel_path: &str,
     lang: Language,
     _src: &str,
 ) -> Result<ExtractedFileGraph, String> {
     Err(format!(
-        "tree-sitter grammar for `{}` is not compiled in (enable `lang-core` or `lang-extended`)",
+        "tree-sitter grammar for `{}` is not compiled in (enable `lang-core`, `lang-extended`, or `lang-fp`)",
         lang.as_str()
     ))
 }

@@ -121,6 +121,22 @@ pub const GRAMMAR_VERSIONS: &[(&str, &str)] = &[
     ("sql", "0.3.13-pinned"),
     ("protobuf", "0.6.1-pinned"),
     ("graphql", "0.3.0-pinned"),
+    ("dart", "0.3.0-pinned"),
+    ("zig", "1.1.2-pinned"),
+    ("lua", "0.5.0-pinned"),
+    ("hcl", "2.0.0-pinned"),
+    ("dockerfile", "0.9.2-pinned"),
+    ("solidity", "1.2.13-pinned"),
+    ("haskell", "0.24.1-pinned"),
+    ("ocaml", "0.26.0-pinned"),
+    ("fsharp", "0.3.13-pinned"),
+    ("elm", "5.9.4-pinned"),
+    ("elixir", "0.3.5-pinned"),
+    ("erlang", "0.23.0-pinned"),
+    ("gleam", "1.0.0-pinned"),
+    ("scala", "0.26.15-pinned"),
+    ("clojure", "pure-rust-sexp-1.0"),
+    ("nix", "0.3.0-pinned"),
     ("markdown", "0.3.2-pinned"),
     ("json", "1.0.157-pinned"),
     ("toml", "1.1.8-pinned"),
@@ -232,6 +248,38 @@ pub enum Language {
     Protobuf,
     /// GraphQL (`.graphql`, `.gql`) — Tier 2 (`lang-extended`, `KGR-013`).
     Graphql,
+    /// Dart (`.dart`) — Tier 2 (`lang-extended`).
+    Dart,
+    /// Zig (`.zig`) — Tier 2 (`lang-extended`).
+    Zig,
+    /// Lua (`.lua`) — Tier 2 (`lang-extended`).
+    Lua,
+    /// HCL / Terraform (`.hcl`, `.tf`, `.tfvars`) — Tier 2 (`lang-extended`).
+    Hcl,
+    /// Dockerfile / Containerfile (`Dockerfile`, `Containerfile`, `*.dockerfile`, `*.containerfile`) — Tier 2 (`lang-extended`).
+    Dockerfile,
+    /// Solidity (`.sol`) — Tier 2 (`lang-extended`).
+    Solidity,
+    /// Haskell (`.hs`) — Tier 2B (`lang-fp`).
+    Haskell,
+    /// OCaml (`.ml`, `.mli`) — Tier 2B (`lang-fp`).
+    OCaml,
+    /// F# (`.fs`, `.fsi`, `.fsx`) — Tier 2B (`lang-fp`).
+    FSharp,
+    /// Elm (`.elm`) — Tier 2B (`lang-fp`).
+    Elm,
+    /// Elixir (`.ex`, `.exs`) — Tier 2B (`lang-fp`).
+    Elixir,
+    /// Erlang (`.erl`, `.hrl`) — Tier 2B (`lang-fp`).
+    Erlang,
+    /// Gleam (`.gleam`) — Tier 2B (`lang-fp`).
+    Gleam,
+    /// Scala (`.scala`, `.sc`) — Tier 2B (`lang-fp`).
+    Scala,
+    /// Clojure (`.clj`, `.cljs`, `.cljc`) — Tier 2B (`lang-fp`, pure-Rust S-expression parser).
+    Clojure,
+    /// Nix (`.nix`) — Tier 2B (`lang-fp`).
+    Nix,
     /// Markdown (`.md`, `.markdown`) — pure-Rust `pulldown-cmark`.
     Markdown,
     /// JSON (`.json`) — pure-Rust `serde_json`.
@@ -246,6 +294,16 @@ impl Language {
     /// Maps a file extension to a supported [`Language`], or `None` for unsupported files.
     #[must_use]
     pub fn from_path(path: &Path) -> Option<Self> {
+        if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+            let lower = name.to_ascii_lowercase();
+            if lower == "dockerfile"
+                || lower.starts_with("dockerfile.")
+                || lower == "containerfile"
+                || lower.starts_with("containerfile.")
+            {
+                return Some(Self::Dockerfile);
+            }
+        }
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
         match ext.as_str() {
             "rs" => Some(Self::Rust),
@@ -268,6 +326,22 @@ impl Language {
             "sql" => Some(Self::Sql),
             "proto" => Some(Self::Protobuf),
             "graphql" | "gql" => Some(Self::Graphql),
+            "dart" => Some(Self::Dart),
+            "zig" => Some(Self::Zig),
+            "lua" => Some(Self::Lua),
+            "hcl" | "tf" | "tfvars" => Some(Self::Hcl),
+            "dockerfile" | "containerfile" => Some(Self::Dockerfile),
+            "sol" => Some(Self::Solidity),
+            "hs" => Some(Self::Haskell),
+            "ml" | "mli" => Some(Self::OCaml),
+            "fs" | "fsi" | "fsx" => Some(Self::FSharp),
+            "elm" => Some(Self::Elm),
+            "ex" | "exs" => Some(Self::Elixir),
+            "erl" | "hrl" => Some(Self::Erlang),
+            "gleam" => Some(Self::Gleam),
+            "scala" | "sc" => Some(Self::Scala),
+            "clj" | "cljs" | "cljc" => Some(Self::Clojure),
+            "nix" => Some(Self::Nix),
             "md" | "markdown" => Some(Self::Markdown),
             "json" => Some(Self::Json),
             "toml" => Some(Self::Toml),
@@ -300,6 +374,22 @@ impl Language {
             "sql" | "sequel" => Some(Self::Sql),
             "protobuf" | "proto" => Some(Self::Protobuf),
             "graphql" | "gql" => Some(Self::Graphql),
+            "dart" => Some(Self::Dart),
+            "zig" => Some(Self::Zig),
+            "lua" => Some(Self::Lua),
+            "hcl" | "tf" | "terraform" | "tfvars" => Some(Self::Hcl),
+            "dockerfile" | "containerfile" | "docker" => Some(Self::Dockerfile),
+            "solidity" | "sol" => Some(Self::Solidity),
+            "haskell" | "hs" => Some(Self::Haskell),
+            "ocaml" | "ml" | "mli" => Some(Self::OCaml),
+            "fsharp" | "f#" | "fs" | "fsi" | "fsx" => Some(Self::FSharp),
+            "elm" => Some(Self::Elm),
+            "elixir" | "ex" | "exs" => Some(Self::Elixir),
+            "erlang" | "erl" | "hrl" => Some(Self::Erlang),
+            "gleam" => Some(Self::Gleam),
+            "scala" | "sc" => Some(Self::Scala),
+            "clojure" | "clj" | "cljs" | "cljc" => Some(Self::Clojure),
+            "nix" => Some(Self::Nix),
             "markdown" | "md" => Some(Self::Markdown),
             "json" => Some(Self::Json),
             "toml" => Some(Self::Toml),
@@ -332,6 +422,22 @@ impl Language {
             Self::Sql => "sql",
             Self::Protobuf => "protobuf",
             Self::Graphql => "graphql",
+            Self::Dart => "dart",
+            Self::Zig => "zig",
+            Self::Lua => "lua",
+            Self::Hcl => "hcl",
+            Self::Dockerfile => "dockerfile",
+            Self::Solidity => "solidity",
+            Self::Haskell => "haskell",
+            Self::OCaml => "ocaml",
+            Self::FSharp => "fsharp",
+            Self::Elm => "elm",
+            Self::Elixir => "elixir",
+            Self::Erlang => "erlang",
+            Self::Gleam => "gleam",
+            Self::Scala => "scala",
+            Self::Clojure => "clojure",
+            Self::Nix => "nix",
             Self::Markdown => "markdown",
             Self::Json => "json",
             Self::Toml => "toml",
@@ -355,6 +461,30 @@ impl Language {
                 | Self::Sql
                 | Self::Protobuf
                 | Self::Graphql
+                | Self::Dart
+                | Self::Zig
+                | Self::Lua
+                | Self::Hcl
+                | Self::Dockerfile
+                | Self::Solidity
+        )
+    }
+
+    /// Returns `true` if this language belongs to the opt-in `lang-fp` functional-programming tier (`KGR-001`).
+    #[must_use]
+    pub const fn is_fp_tier(self) -> bool {
+        matches!(
+            self,
+            Self::Haskell
+                | Self::OCaml
+                | Self::FSharp
+                | Self::Elm
+                | Self::Elixir
+                | Self::Erlang
+                | Self::Gleam
+                | Self::Scala
+                | Self::Clojure
+                | Self::Nix
         )
     }
 
@@ -382,7 +512,23 @@ impl Language {
             | Self::Kotlin
             | Self::Sql
             | Self::Protobuf
-            | Self::Graphql => cfg!(feature = "lang-extended"),
+            | Self::Graphql
+            | Self::Dart
+            | Self::Zig
+            | Self::Lua
+            | Self::Hcl
+            | Self::Dockerfile
+            | Self::Solidity => cfg!(feature = "lang-extended"),
+            Self::Haskell
+            | Self::OCaml
+            | Self::FSharp
+            | Self::Elm
+            | Self::Elixir
+            | Self::Erlang
+            | Self::Gleam
+            | Self::Scala
+            | Self::Clojure
+            | Self::Nix => cfg!(feature = "lang-fp"),
         }
     }
 

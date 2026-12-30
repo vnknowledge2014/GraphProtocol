@@ -734,17 +734,17 @@ async fn kgr_010_indexer_invokes_external_grammar_plugin_and_isolates_failures()
     let tmp = TempDir::new().expect("tmp");
     let repo = tmp.path().join("repo");
     fs::create_dir_all(&repo).expect("repo dir");
-    fs::write(repo.join("main.zig"), "pub fn zig_entry() void {}\n").expect("write main.zig");
-    fs::write(repo.join("broken.zig"), "BROKEN\n").expect("write broken.zig");
+    fs::write(repo.join("main.nim"), "proc nim_entry() = discard\n").expect("write main.nim");
+    fs::write(repo.join("broken.nim"), "BROKEN\n").expect("write broken.nim");
     fs::write(repo.join("ok.rs"), "pub fn healthy_rust() {}\n").expect("write ok.rs");
 
     let (plugin_bin, plugin_hash) = write_executable_script(
         tmp.path(),
-        "zig_indexer_plugin.sh",
-        "#!/bin/sh\nbody=$(cat)\ncase \"$body\" in\n  *broken.zig*) echo 'bad syntax' >&2; exit 7 ;;\nesac\nprintf '%s' '{\"rel_path\":\"main.zig\",\"language\":\"zig\",\"grammar_version\":\"0.1\",\"nodes\":[{\"local_key\":\"sym:zig_entry\",\"node_type\":\"Symbol\",\"label\":\"zig_entry\",\"symbol_kind\":\"function\",\"signature\":\"pub fn zig_entry() void\",\"start_line\":1,\"end_line\":1,\"start_byte\":0,\"end_byte\":26}]}'\n",
+        "nim_indexer_plugin.sh",
+        "#!/bin/sh\nbody=$(cat)\ncase \"$body\" in\n  *broken.nim*) echo 'bad syntax' >&2; exit 7 ;;\nesac\nprintf '%s' '{\"rel_path\":\"main.nim\",\"language\":\"nim\",\"grammar_version\":\"0.1\",\"nodes\":[{\"local_key\":\"sym:nim_entry\",\"node_type\":\"Symbol\",\"label\":\"nim_entry\",\"symbol_kind\":\"function\",\"signature\":\"proc nim_entry()\",\"start_line\":1,\"end_line\":1,\"start_byte\":0,\"end_byte\":26}]}'\n",
     );
     let plugin_spec = ExternalGrammarPluginSpec {
-        language: "zig".to_owned(),
+        language: "nim".to_owned(),
         command: plugin_bin.display().to_string(),
         sha256: plugin_hash,
         args: Vec::new(),
@@ -758,16 +758,16 @@ async fn kgr_010_indexer_invokes_external_grammar_plugin_and_isolates_failures()
 
     let r1 = indexer.index_incremental().expect("incremental index");
     assert_eq!(r1.files_scanned, 3);
-    assert_eq!(r1.files_reindexed, 2, "main.zig and ok.rs succeed");
-    assert_eq!(r1.parse_failures.len(), 1, "broken.zig isolated");
-    assert_eq!(r1.parse_failures[0].path, "broken.zig");
-    assert_eq!(r1.parse_failures[0].language.as_deref(), Some("zig"));
+    assert_eq!(r1.files_reindexed, 2, "main.nim and ok.rs succeed");
+    assert_eq!(r1.parse_failures.len(), 1, "broken.nim isolated");
+    assert_eq!(r1.parse_failures[0].path, "broken.nim");
+    assert_eq!(r1.parse_failures[0].language.as_deref(), Some("nim"));
 
     let citations = indexer.citations();
-    let zig_cit = citations
-        .get("node::plug_repo::main.zig::sym:zig_entry")
-        .expect("zig symbol citation indexed");
-    assert_eq!(zig_cit.language, "zig");
+    let nim_cit = citations
+        .get("node::plug_repo::main.nim::sym:nim_entry")
+        .expect("nim symbol citation indexed");
+    assert_eq!(nim_cit.language, "nim");
     assert!(
         citations.contains_key("node::plug_repo::ok.rs::sym:healthy_rust"),
         "healthy sibling rust file must still be indexed"

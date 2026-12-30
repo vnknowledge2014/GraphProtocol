@@ -39,7 +39,7 @@ def build_vi_part1() -> dict[str, dict]:
         ],
         "home_hero_html": f"""<header class="home-hero">
   <div class="home-hero-top">
-    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.2.0 · M23 UNO Trực tiếp, Video AI &amp; 24 Ngôn ngữ AST/WASM</span>
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.2.0 · M23 UNO Trực tiếp, Video AI &amp; 40 Ngôn ngữ AST/WASM</span>
     __COPY_MD_SLOT__
   </div>
   <h1 id="article-title" tabindex="-1">Một siêu đồ thị cho mọi công cụ AI.</h1>
@@ -61,7 +61,7 @@ def build_vi_part1() -> dict[str, dict]:
         <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
         <span>gap-cli v2.2.0</span>
       </div>
-      <span>M23 · 18 Giao thức · 24 Ngôn ngữ AST</span>
+      <span>M23 · 18 Giao thức · 40 Ngôn ngữ AST</span>
     </div>
     <pre><code><span class="t-prompt">$</span> <span class="t-cmd">gap init shop-gw &amp;&amp; cd shop-gw</span>
 <span class="t-prompt">$</span> <span class="t-cmd">gap doctor --config gap.toml</span>
@@ -344,10 +344,10 @@ def build_vi_part1() -> dict[str, dict]:
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Bản Mới: GAP v2.2.0 (M23 LibreOffice UNO, Video AI & 24 Ngôn ngữ AST/WASM)",
+                "h2": "Bản Mới: GAP v2.2.0 (M23 LibreOffice UNO, Video AI & 40 Ngôn ngữ AST/WASM)",
                 "subheadings": [],
                 "html": f"""<ul>
-  <li><strong>GAP <code>v2.2.0</code> (<code>M23</code>, <code>2026-12-30</code>, <code>18</code> giao thức, <code>43/43</code> <code>#![forbid(unsafe_code)]</code>, <code>67</code> ADR, <code>198/198</code> WP, <code>24</code> ngôn ngữ AST):</strong> Bổ sung <strong>tiện ích <code>.oxt</code> &amp; cầu nối LibreOffice UNO trực tiếp</strong> (<code>ADR-065</code>, <code>DOC-013</code>..<code>016</code>), <strong>connector video/phim AI</strong> (<code>ComfyUI</code>, <code>Veo</code>, <code>Kling</code>, <code>OmniStudio</code> qua <code>gap-net</code> L2, <code>ADR-066</code>, <code>MED-009</code>..<code>014</code>) và <strong>5 ngôn ngữ <code>Swift</code>/<code>Kotlin</code>/<code>SQL</code>/<code>Protobuf</code>/<code>GraphQL</code> + sandbox <code>wasmi</code> WASM</strong> (<code>ADR-067</code>, <code>KGR-013</code>..<code>016</code>).</li>
+  <li><strong>GAP <code>v2.2.0</code> (<code>M23</code>, <code>2026-12-30</code>, <code>18</code> giao thức, <code>43/43</code> <code>#![forbid(unsafe_code)]</code>, <code>67</code> ADR, <code>198/198</code> WP, <code>40</code> ngôn ngữ AST):</strong> Bổ sung <strong>tiện ích <code>.oxt</code> &amp; cầu nối LibreOffice UNO trực tiếp</strong> (<code>ADR-065</code>, <code>DOC-013</code>..<code>016</code>), <strong>connector video/phim AI</strong> (<code>ComfyUI</code>, <code>Veo</code>, <code>Kling</code>, <code>OmniStudio</code> qua <code>gap-net</code> L2, <code>ADR-066</code>, <code>MED-009</code>..<code>014</code>) và <strong><code>lang-extended</code> (17) + <code>lang-fp</code> (10 ngôn ngữ hàm gồm Clojure thuần Rust) đạt 40 ngôn ngữ tích hợp sẵn (bật mặc định trên <code>gap</code> CLI qua <code>code-all-grammars</code>) + sandbox <code>wasmi</code> WASM &amp; <code>examples/wasm-grammar-pack/</code></strong> (<code>ADR-067</code>, <code>KGR-013</code>..<code>016</code>).</li>
   <li><strong>Số liệu Đo thực tế M23 (<code>bench/results/m23/</code>, <code>3/3 PASS</code>):</strong> <code>G-M23-1</code> UNO <code>p50 = 0,202 ms / p95 = 0,681 ms</code> (ma trận <code>3/3</code>, <code>spotlighting_ok = true</code>); <code>G-M23-2</code> <strong>4/4</strong> provider (<code>0</code> trái phép, giảm <strong>99,99%</strong> byte <code>296 B</code> vs <code>5.592.536 B</code>, <code>p50 = 20,855 ms</code>); <code>G-M23-3</code> <strong>5/5</strong> ngôn ngữ + <code>wasmi</code> cache <code>p50 = 0,031 ms</code> (lạnh <code>p95 = 0,434 ms</code>, chặn <strong>5/5</strong> bẫy).</li>
   <li><strong>GAP <code>v2.1.1</code> (<code>M22</code>, <code>2026-12-29</code>, <code>64</code> ADR, <code>190/190</code> WP):</strong> Bổ sung <strong>hồ sơ A2A hai tầng &amp; Fleet Introspection <code>T0/T1</code></strong> (<code>ADR-060</code>, <code>PROF-001</code>..<code>008</code>), <strong>Tree-sitter <code>0.27.1</code> AST + delta <code>BLAKE3</code> + <code>HierarchicalTreeIndex</code> vectorless</strong> (<code>ADR-061</code>, <code>KGR-001</code>..<code>012</code>), <strong><code>gap-ngc-lsp</code></strong> cầu nối LSP lười kèm <code>gap-approval-v2</code> (<code>ADR-062</code>), <strong><code>gap-ngc-docs</code></strong> Obsidian / PDF &amp; Office 2 tầng (<code>ADR-063</code>), và <strong><code>ArtifactRef</code> + <code>gap-ngc-media</code></strong> giới hạn chi phí (<code>ADR-064</code>).</li>
   <li><strong>Số liệu Đo thực tế M22 (<code>bench/results/m22/</code>, <code>4/4 PASS</code>):</strong> <code>G-M22-1</code> giảm <strong>91,27%</strong> token (<code>48</code> file, <code>57.718 &rarr; 5.037</code> tokens, <code>max_dirty = 0</code>, <code>p50 = 4,93 ms</code>, <code>p99 = 5,78 ms &lt; 15,0 ms</code>); <code>G-M22-2</code> chặn <strong>59/59</strong> ca đối kháng &amp; <strong>4/4 (100,0%)</strong> từ chối fleet (<code>0</code> rò rỉ, <code>p50 = 0,015 ms</code>, <code>p99 = 0,037 ms</code>); <code>G-M22-3</code> <strong>0</strong> rò rỉ Obsidian/<code>.canvas</code> (<code>full_index = 5,16 ms</code>, <code>p50 = 2,08 ms</code>, <code>p99 = 2,59 ms</code>); <code>G-M22-4</code> giảm <strong>99,92%</strong> byte so với base64 (<code>349.592 &rarr; 284 B</code>, <code>p99 = 1,36 ms</code>, <strong>6/6</strong> ma trận chi phí/duyệt khớp).</li>
@@ -375,7 +375,7 @@ def build_vi_part1() -> dict[str, dict]:
                 "id": "launch-videos",
                 "h2": "Video Tổng quan Ra mắt (1080p)",
                 "subheadings": [],
-                "html": f"""<p>Xem video ra mắt chuẩn 1080p giọng đọc tự nhiên cho <strong>GAP v2.2.0 (M23)</strong> — thuyết minh bằng <code>VieNeu-TTS v3 Turbo Hải Đăng</code> (VI, 70s) và <code>Kokoro-82M af_heart</code> (EN, 87s), tổng quan 18 giao thức hợp nhất, 43/43 crate Rust không <code>unsafe</code>, 24 ngôn ngữ AST + sandbox WASM <code>wasmi</code>, Obsidian + cầu nối LibreOffice UNO <code>.oxt</code> và 4 nhà cung cấp video AI (xem <a href="{esc(u('releases-and-benchmarks'))}">Phát hành &amp; Benchmark</a> cho bảng số liệu đầy đủ):</p>
+                "html": f"""<p>Xem video ra mắt chuẩn 1080p giọng đọc tự nhiên cho <strong>GAP v2.2.0 (M23)</strong> — thuyết minh bằng <code>VieNeu-TTS v3 Turbo Hải Đăng</code> (VI, 70s) và <code>Kokoro-82M af_heart</code> (EN, 87s), tổng quan 18 giao thức hợp nhất, 43/43 crate Rust không <code>unsafe</code>, 40 ngôn ngữ AST (gồm 10 FP) + sandbox WASM <code>wasmi</code>, Obsidian + cầu nối LibreOffice UNO <code>.oxt</code> và 4 nhà cung cấp video AI (xem <a href="{esc(u('releases-and-benchmarks'))}">Phát hành &amp; Benchmark</a> cho bảng số liệu đầy đủ):</p>
 <div class="lab-grid videos-grid heavy-section-deferred">
   <div class="subcard">
     <h3 class="video-heading">GAP v2.2.0 Product Launch Overview (Thuyết minh Tiếng Việt · 1080p)</h3>
@@ -383,7 +383,7 @@ def build_vi_part1() -> dict[str, dict]:
       <source src="{esc(a('media/gap-promo-vi.mp4'))}" type="video/mp4" />
       Trình duyệt không hỗ trợ phát MP4 (<a href="{esc(a('media/gap-promo-vi.mp4'))}">tải video Tiếng Việt</a>).
     </video>
-    <p class="diagram-caption">18 giao thức · 24 AST + WASM · UNO trực tiếp · 4 provider Video AI · 43/43 crate không <code>unsafe</code>.</p>
+    <p class="diagram-caption">18 giao thức · 40 AST (10 FP) + WASM · UNO trực tiếp · 4 provider Video AI · 43/43 crate không <code>unsafe</code>.</p>
   </div>
   <div class="subcard">
     <h3 class="video-heading">GAP v2.2.0 Product Launch Overview (Thuyết minh Tiếng Anh · 1080p)</h3>
@@ -391,14 +391,14 @@ def build_vi_part1() -> dict[str, dict]:
       <source src="{esc(a('media/gap-promo-en.mp4'))}" type="video/mp4" />
       Trình duyệt không hỗ trợ phát MP4 (<a href="{esc(a('media/gap-promo-en.mp4'))}">tải video Tiếng Anh</a>).
     </video>
-    <p class="diagram-caption">18 Protocols · 24 AST + WASM · Live UNO · 4 AI Video Providers · 43/43 Zero-Unsafe Rust.</p>
+    <p class="diagram-caption">18 Protocols · 40 AST (10 FP) + WASM · Live UNO · 4 AI Video Providers · 43/43 Zero-Unsafe Rust.</p>
   </div>
 </div>""",
             },
         ],
         "markdown": """# Trang chủ Tài liệu GAP
 
-GAP v2.2.0 (M23) hợp nhất 18 giao thức backend trên 43/43 crate Rust không `unsafe` (67 ADR, 198/198 WP, 24 ngôn ngữ AST + sandbox WASM `wasmi`): cầu nối LibreOffice UNO `.oxt` trực tiếp (`p50 0,202 ms`), 4 provider video AI `ComfyUI`/`Veo`/`Kling`/`OmniStudio` (`0` trái phép, giảm `99,99%` byte), hồ sơ A2A hai tầng, Tree-sitter `0.27.1` AST vectorless (giảm `91,27%` token), `gap-ngc-lsp`, `gap-ngc-docs` (Obsidian/PDF/Office, `0` rò rỉ), `ArtifactRef` + `gap-ngc-media`, Động cơ Thích ứng M21, System-1 Decision v2, vòng đệm LMAX Disruptor, khung nhị phân `GAPB` v1 và 0-3 chế độ truyền tải động.
+GAP v2.2.0 (M23) hợp nhất 18 giao thức backend trên 43/43 crate Rust không `unsafe` (67 ADR, 198/198 WP, 40 ngôn ngữ AST gồm 10 FP `lang-fp` + sandbox WASM `wasmi` & `examples/wasm-grammar-pack/`): cầu nối LibreOffice UNO `.oxt` trực tiếp (`p50 0,202 ms`), 4 provider video AI `ComfyUI`/`Veo`/`Kling`/`OmniStudio` (`0` trái phép, giảm `99,99%` byte), hồ sơ A2A hai tầng, Tree-sitter `0.27.1` AST vectorless (giảm `91,27%` token), `gap-ngc-lsp`, `gap-ngc-docs` (Obsidian/PDF/Office, `0` rò rỉ), `ArtifactRef` + `gap-ngc-media`, Động cơ Thích ứng M21, System-1 Decision v2, vòng đệm LMAX Disruptor, khung nhị phân `GAPB` v1 và 0-3 chế độ truyền tải động.
 
 ## Số liệu Thực nghiệm Chính
 - Động cơ Thích ứng Phần cứng (`M21`): `Redactor` Aho-Corasick **8,19x** (**108,65 MiB/s**), Block-Max WAND BM25 **58,11x**, bitset Cedar **61,51x** (**54,9 ns/res**, 20 policy; `13,25x` / `53,3 ns/res` trên 3 policy), CSR-HNSW **90,4 us** (**10.912,5 QPS**, `R@10 1.0000`), `sq8_int8` **28,13%** / `binary_1bit` **3,13%** f32, Bloom semi-join **-94,24%** wire, `ColumnarSoaTable` **-70,49%** RAM, lá chắn SQLite **100,00%** bỏ qua DB (**163,0 ns** p50)
@@ -1037,7 +1037,7 @@ GAP-QL tương thích 100% `apollo-compiler` và bộ kiểm thử `graphql-js 1
                         ["<code>gap-ngc-graphql</code>", "GraphQL subgraphs, Fed v2, Hasura, Prisma", "Gom lô <code>_in</code> <code>foreach</code>, luồng SSE + <code>@pii</code>, nhập Apollo Fed v2 / Prisma qua <code>gap-net</code>."],
                         ["<code>gap-ngc-grpc</code>", "Dịch vụ gRPC / Protobuf", "Biên dịch <code>.proto</code> thuần Rust bằng <code>protox</code>, hỗ trợ TLS/mTLS qua <code>gap-net</code>."],
                         ["<code>gap-ngc-cli</code>", "Công cụ dòng lệnh nội bộ", "Cô lập bắt buộc trong OS sandbox Bubblewrap / Seatbelt với biến môi trường giới hạn."],
-                        ["<code>gap-ngc-code</code>", "Kho mã nguồn đa ngôn ngữ", "Phân tích AST <code>tree-sitter</code> (<code>24</code> ngôn ngữ với <code>lang-extended</code>) + sandbox WASM <code>wasmi</code> thuần Rust (<code>ADR-061</code>, <code>ADR-067</code>)."],
+                        ["<code>gap-ngc-code</code>", "Kho mã nguồn đa ngôn ngữ", "Phân tích AST <code>tree-sitter</code> (<code>40</code> ngôn ngữ: <code>lang-core</code> 9, <code>lang-extended</code> 17, <code>lang-fp</code> 10 FP, 4 cấu trúc; bật mặc định trên <code>gap</code> CLI qua <code>code-all-grammars</code>) + sandbox WASM <code>wasmi</code> &amp; <code>examples/wasm-grammar-pack/</code> (<code>ADR-061</code>, <code>ADR-067</code>)."],
                         ["<strong><code>gap-ngc-vector</code></strong>", "Qdrant, <code>pgvector</code>, Chroma", "Adapter Zero-ML đẩy tiền lọc Cedar <code>EmbeddingSpace</code> + <code>tenant_id</code> trước ANN + <code>foreach</code> (<strong>11.044 ops/s</strong>, <code>8/200</code> calls)."],
                         ["<strong><code>gap-ngc-peer</code></strong>", "Nút GAP từ xa &amp; A2A v1.0 (<code>[branches.a2a]</code>)", "Liên kết siêu đồ thị tiền tố <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code>, <code>Sketch</code> muối tenant, mTLS SPIFFE + RFC 8693, <code>GapNetA2aTransport</code> không forward bearer token."],
                         ["<strong><code>gap-ngc-ndc</code></strong>", "Hasura NDC v0.2 / OpenDD", "Gom lô 1-RT <code>variables[]</code> <code>foreach</code> (<strong>183,0k ops/s</strong>), chống trùng alias, ép tenant procedure mảng &amp; kiểm tra <code>verify_rows_tenant</code>."],

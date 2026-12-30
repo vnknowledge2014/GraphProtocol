@@ -108,7 +108,7 @@ fn wasm_grammar_sandbox_happy_path_and_all_traps() {
     let tmp = tempfile::tempdir().expect("tempdir");
 
     // 1. Happy-path pure-compute module emitting valid PluginExtractedFileGraph JSON.
-    let ok_json = r#"{"rel_path":"main.zig","language":"zig","grammar_version":"wasm-1.0","nodes":[{"local_key":"sym:zig:1:main","node_type":"Symbol","label":"main","symbol_kind":"function","start_line":1,"end_line":1,"start_byte":0,"end_byte":21,"signature":"pub fn main() void"}],"refs":[]}"#;
+    let ok_json = r#"{"rel_path":"main.nim","language":"nim","grammar_version":"wasm-1.0","nodes":[{"local_key":"sym:nim:1:main","node_type":"Symbol","label":"main","symbol_kind":"function","start_line":1,"end_line":1,"start_byte":0,"end_byte":21,"signature":"proc main() = discard"}],"refs":[]}"#;
     let ok_len = ok_json.len();
     let ok_wat = format!(
         r#"(module
@@ -123,12 +123,12 @@ fn wasm_grammar_sandbox_happy_path_and_all_traps() {
         esc = ok_json.replace('"', "\\\"")
     );
     let ok_wasm = wat::parse_str(&ok_wat).expect("ok wat");
-    let ok_path = tmp.path().join("zig.wasm");
+    let ok_path = tmp.path().join("nim.wasm");
     fs::write(&ok_path, &ok_wasm).expect("write ok wasm");
     let ok_sha = sha256_hex(&ok_wasm);
 
     let ok_spec = WasmGrammarPluginSpec {
-        language: "zig".to_owned(),
+        language: "nim".to_owned(),
         module_path: ok_path.to_string_lossy().into_owned(),
         sha256: ok_sha,
         max_fuel: 1_000_000,
@@ -137,7 +137,7 @@ fn wasm_grammar_sandbox_happy_path_and_all_traps() {
     };
     let runner = WasmGrammarRunner::default();
     let extracted = runner
-        .extract(&ok_spec, "main.zig", b"pub fn main() void {}")
+        .extract(&ok_spec, "main.nim", b"proc main() = discard")
         .expect("valid wasm extract");
     assert_eq!(extracted.nodes.len(), 1);
     assert_eq!(extracted.nodes[0].label, "main");
@@ -145,7 +145,7 @@ fn wasm_grammar_sandbox_happy_path_and_all_traps() {
     // Verify end-to-end CodeIndexer integration with WASM plugin.
     let repo_dir = tmp.path().join("repo");
     fs::create_dir_all(&repo_dir).expect("repo dir");
-    fs::write(repo_dir.join("main.zig"), "pub fn main() void {}\n").expect("write zig");
+    fs::write(repo_dir.join("main.nim"), "proc main() = discard\n").expect("write nim");
     let store = Arc::new(
         SqliteContextStore::open(
             SqliteConfig::new(tmp.path().join("code.db")),
@@ -153,7 +153,7 @@ fn wasm_grammar_sandbox_happy_path_and_all_traps() {
         )
         .expect("store"),
     );
-    let cfg = CodeIndexConfig::new("zig-repo", &repo_dir)
+    let cfg = CodeIndexConfig::new("nim-repo", &repo_dir)
         .with_wasm_grammar_plugins(vec![ok_spec.clone()]);
     let mut indexer = CodeIndexer::new(
         cfg,
@@ -164,6 +164,12 @@ fn wasm_grammar_sandbox_happy_path_and_all_traps() {
     let report = indexer.reindex_full().expect("reindex");
     assert_eq!(report.files_reindexed, 1);
     assert!(report.parse_failures.is_empty());
+    assert!(
+        indexer
+            .citations()
+            .contains_key("node::nim-repo::main.nim::sym:nim:1:main"),
+        "expected WASM plugin citation for main.nim"
+    );
 
     // 2. sha256 mismatch rejected fail-closed.
     let mut bad_sha_spec = ok_spec.clone();
@@ -284,5 +290,137 @@ fn wasm_grammar_sandbox_happy_path_and_all_traps() {
             .unwrap_err()
             .to_string()
             .contains("exceeds cap")
+    );
+}
+
+// spec: KGR-014, KGR-015, KGR-016
+// (ADR-067)
+#[cfg(feature = "wasm-grammars")]
+#[test]
+fn wasm_grammar_pack_reproducible_and_dynamic_extraction() {
+    let pack_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("examples/wasm-grammar-pack");
+    let manifest_raw = fs::read_to_string(pack_dir.join("manifest.json")).expect("manifest.json");
+    let manifest: serde_json::Value = serde_json::from_str(&manifest_raw).expect("manifest json");
+    assert_eq!(manifest["abi"], "gap_wasm_grammar_v1");
+
+    let plugins = manifest["plugins"].as_array().expect("plugins array");
+    assert_eq!(plugins.len(), 2);
+
+    let mut specs = Vec::new();
+    let runner = WasmGrammarRunner::default();
+    for entry in plugins {
+        let lang = entry["language"].as_str().expect("language");
+        let wat_name = entry["source_wat"].as_str().expect("source_wat");
+        let wasm_name = entry["module_file"].as_str().expect("module_file");
+        let expected_sha = entry["sha256"].as_str().expect("sha256");
+        let expected_size = entry["byte_size"].as_u64().expect("byte_size");
+        let max_fuel = entry["max_fuel"].as_u64().expect("max_fuel");
+        let max_mem = entry["max_memory_bytes"]
+            .as_u64()
+            .expect("max_memory_bytes");
+
+        let compiled = wat::parse_file(pack_dir.join(wat_name)).expect("compile wat");
+        let on_disk = fs::read(pack_dir.join(wasm_name)).expect("read wasm");
+        assert_eq!(
+            compiled, on_disk,
+            "{wasm_name} must match {wat_name} byte-for-byte"
+        );
+        assert_eq!(on_disk.len() as u64, expected_size, "{wasm_name} size");
+        assert_eq!(sha256_hex(&on_disk), expected_sha, "{wasm_name} sha256");
+
+        let canonical_wasm = fs::canonicalize(pack_dir.join(wasm_name)).expect("canonical wasm");
+        specs.push(WasmGrammarPluginSpec {
+            language: lang.to_owned(),
+            module_path: canonical_wasm.to_string_lossy().into_owned(),
+            sha256: expected_sha.to_owned(),
+            max_fuel,
+            max_memory_bytes: max_mem,
+            timeout_ms: Some(1_000),
+        });
+    }
+
+    let starlark_spec = specs.iter().find(|s| s.language == "starlark").unwrap();
+    let scheme_spec = specs.iter().find(|s| s.language == "scheme").unwrap();
+
+    // Dynamic Starlark extraction across two distinct inputs (no hardcoded fixtures).
+    let bzl_a = "load(\"//tools:defs.bzl\", \"cc_lib\")\n\ndef build_alpha(ctx):\n    pass\n";
+    let g_a = runner
+        .extract(starlark_spec, "alpha.bzl", bzl_a.as_bytes())
+        .expect("starlark alpha");
+    assert_eq!(g_a.nodes.len(), 1);
+    assert_eq!(g_a.nodes[0].label, "build_alpha");
+    assert_eq!(g_a.nodes[0].start_line, 3);
+    assert_eq!(g_a.refs.len(), 1);
+    assert_eq!(g_a.refs[0].edge_type, "IMPORTS");
+    assert_eq!(g_a.refs[0].target, "//tools:defs.bzl");
+
+    let bzl_b = "def helper_one():\n    pass\n\n\ndef ship_beta(name):\n    pass\n";
+    let g_b = runner
+        .extract(starlark_spec, "beta.bzl", bzl_b.as_bytes())
+        .expect("starlark beta");
+    assert_eq!(
+        g_b.nodes
+            .iter()
+            .map(|n| (n.label.as_str(), n.start_line))
+            .collect::<Vec<_>>(),
+        vec![("helper_one", 1), ("ship_beta", 5)]
+    );
+    assert!(g_b.refs.is_empty());
+
+    // Dynamic Scheme / Racket extraction across two distinct inputs.
+    let scm_a = "(require \"srfi/1\")\n(define answer 42)\n(define (square x) (* x x))\n";
+    let s_a = runner
+        .extract(scheme_spec, "math.scm", scm_a.as_bytes())
+        .expect("scheme math");
+    assert_eq!(
+        s_a.nodes
+            .iter()
+            .map(|n| (n.label.as_str(), n.start_line))
+            .collect::<Vec<_>>(),
+        vec![("answer", 2), ("square", 3)]
+    );
+    assert_eq!(s_a.refs.len(), 1);
+    assert_eq!(s_a.refs[0].edge_type, "IMPORTS");
+    assert_eq!(s_a.refs[0].target, "srfi/1");
+
+    let rkt_b = "(require racket/list)\n\n(define (greet-user name) name)\n";
+    let s_b = runner
+        .extract(scheme_spec, "cli.rkt", rkt_b.as_bytes())
+        .expect("racket cli");
+    assert_eq!(s_b.nodes.len(), 1);
+    assert_eq!(s_b.nodes[0].label, "greet-user");
+    assert_eq!(s_b.nodes[0].start_line, 3);
+    assert_eq!(s_b.refs.len(), 1);
+    assert_eq!(s_b.refs[0].target, "racket/list");
+
+    // End-to-end CodeIndexer discovery for `.bzl`, extensionless `BUILD`, and `.scm`.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let repo_dir = tmp.path().join("repo");
+    fs::create_dir_all(&repo_dir).expect("mkdir repo");
+    fs::write(repo_dir.join("BUILD"), "def pkg_target():\n    pass\n").expect("write BUILD");
+    fs::write(repo_dir.join("rules.bzl"), bzl_a).expect("write rules.bzl");
+    fs::write(repo_dir.join("lib.scm"), scm_a).expect("write lib.scm");
+    let store = Arc::new(
+        SqliteContextStore::open(
+            SqliteConfig::new(tmp.path().join("pack.db")),
+            Arc::new(ManualClock::new(1_700_000_000_000)),
+        )
+        .expect("store"),
+    );
+    let cfg = CodeIndexConfig::new("pack-repo", &repo_dir).with_wasm_grammar_plugins(specs);
+    let mut indexer = CodeIndexer::new(
+        cfg,
+        store,
+        TenantScope::new(TenantId::new("acme").expect("tid")),
+        Caller::new("tester"),
+    );
+    let report = indexer.reindex_full().expect("reindex pack");
+    assert_eq!(report.files_reindexed, 3);
+    assert!(
+        report.parse_failures.is_empty(),
+        "unexpected parse failures: {:?}",
+        report.parse_failures
     );
 }

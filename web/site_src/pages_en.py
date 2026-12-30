@@ -49,7 +49,7 @@ def build_en_part1() -> dict[str, dict]:
         ],
         "home_hero_html": f"""<header class="home-hero">
   <div class="home-hero-top">
-    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.2.0 · M23 Live UNO, AI Video &amp; 24-Lang AST/WASM</span>
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.2.0 · M23 Live UNO, AI Video &amp; 40-Lang AST/WASM</span>
     __COPY_MD_SLOT__
   </div>
   <h1 id="article-title" tabindex="-1">One typed supergraph for every AI tool.</h1>
@@ -71,7 +71,7 @@ def build_en_part1() -> dict[str, dict]:
         <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
         <span>gap-cli v2.2.0</span>
       </div>
-      <span>M23 · 18 Protocols · 24-Lang AST</span>
+      <span>M23 · 18 Protocols · 40-Lang AST</span>
     </div>
     <pre><code><span class="t-prompt">$</span> <span class="t-cmd">gap init my-shop-gw &amp;&amp; cd my-shop-gw</span>
 <span class="t-prompt">$</span> <span class="t-cmd">gap doctor --config gap.toml</span>
@@ -355,10 +355,10 @@ def build_en_part1() -> dict[str, dict]:
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Latest Release: GAP v2.2.0 (M23 Live LibreOffice UNO, AI Video Providers & 24-Lang AST/WASM)",
+                "h2": "Latest Release: GAP v2.2.0 (M23 Live LibreOffice UNO, AI Video Providers & 40-Lang AST/WASM)",
                 "subheadings": [],
                 "html": f"""<ul>
-  <li><strong>GAP <code>v2.2.0</code> (<code>M23</code>, <code>2026-12-30</code>, <code>18</code> protocols, <code>43/43</code> <code>#![forbid(unsafe_code)]</code>, <code>67</code> ADRs, <code>198/198</code> WPs, <code>24</code> AST languages):</strong> Adds <strong>Live LibreOffice UNO <code>.oxt</code> Extension &amp; Bridge Client</strong> (<code>ADR-065</code>, <code>DOC-013</code>..<code>016</code>), <strong>AI Video/Film Provider Connectors</strong> (<code>ComfyUI</code>, <code>Veo</code>, <code>Kling</code>, <code>OmniStudio</code> over <code>gap-net</code> L2, <code>ADR-066</code>, <code>MED-009</code>..<code>014</code>), and <strong><code>Swift</code>/<code>Kotlin</code>/<code>SQL</code>/<code>Protobuf</code>/<code>GraphQL</code> grammars + safe-Rust <code>wasmi</code> WASM grammar sandbox</strong> (<code>ADR-067</code>, <code>KGR-013</code>..<code>016</code>).</li>
+  <li><strong>GAP <code>v2.2.0</code> (<code>M23</code>, <code>2026-12-30</code>, <code>18</code> protocols, <code>43/43</code> <code>#![forbid(unsafe_code)]</code>, <code>67</code> ADRs, <code>198/198</code> WPs, <code>40</code> AST languages):</strong> Adds <strong>Live LibreOffice UNO <code>.oxt</code> Extension &amp; Bridge Client</strong> (<code>ADR-065</code>, <code>DOC-013</code>..<code>016</code>), <strong>AI Video/Film Provider Connectors</strong> (<code>ComfyUI</code>, <code>Veo</code>, <code>Kling</code>, <code>OmniStudio</code> over <code>gap-net</code> L2, <code>ADR-066</code>, <code>MED-009</code>..<code>014</code>), and <strong><code>lang-extended</code> (17) + <code>lang-fp</code> (10 FP incl. pure-Rust Clojure) for 40 built-in languages (default in <code>gap</code> CLI via <code>code-all-grammars</code>) + safe-Rust <code>wasmi</code> WASM grammar sandbox &amp; <code>examples/wasm-grammar-pack/</code></strong> (<code>ADR-067</code>, <code>KGR-013</code>..<code>016</code>).</li>
   <li><strong>Measured M23 Release Benchmarks (<code>bench/results/m23/</code>, <code>3/3 PASS</code>):</strong> <code>G-M23-1</code> UNO <code>p50 = 0.202 ms / p95 = 0.681 ms</code> (<code>3/3</code> approval/replay, <code>spotlighting_ok = true</code>); <code>G-M23-2</code> <strong>4/4</strong> media providers (<code>0</code> unauthorized, <strong>99.99%</strong> byte reduction <code>296 B</code> vs <code>5,592,536 B</code>, <code>p50 = 20.855 ms</code>); <code>G-M23-3</code> <strong>5/5</strong> grammars + cached <code>wasmi</code> <code>p50 = 0.031 ms</code> (cold <code>p95 = 0.434 ms</code>, <strong>5/5</strong> traps blocked).</li>
   <li><strong>GAP <code>v2.1.1</code> (<code>M22</code>, <code>2026-12-29</code>, <code>64</code> ADRs, <code>190/190</code> WPs):</strong> Adds <strong>A2A Dual-Tier Profiles &amp; opt-in <code>T0/T1</code> Fleet Introspection</strong> (<code>ADR-060</code>, <code>PROF-001</code>..<code>008</code>), <strong>Tree-sitter <code>0.27.1</code> AST + <code>BLAKE3</code> delta + Vectorless <code>HierarchicalTreeIndex</code></strong> (<code>ADR-061</code>, <code>KGR-001</code>..<code>012</code>), <strong><code>gap-ngc-lsp</code></strong> lazy sandboxed LSP bridge with <code>gap-approval-v2</code> replay guard (<code>ADR-062</code>), <strong><code>gap-ngc-docs</code></strong> Obsidian / 2-tier pure-Rust PDF &amp; Office adapter (<code>ADR-063</code>), and <strong><code>ArtifactRef</code> + <code>gap-ngc-media</code></strong> resumable cost-capped timelines (<code>ADR-064</code>).</li>
   <li><strong>Measured M22 Release Benchmarks (<code>bench/results/m22/</code>, <code>4/4 PASS</code>):</strong> <code>G-M22-1</code> <strong>91.27%</strong> token reduction (<code>48</code> files, <code>57,718 &rarr; 5,037</code> tokens, <code>max_dirty = 0</code>, <code>p50 = 4.93 ms</code>, <code>p99 = 5.78 ms &lt; 15.0 ms</code>); <code>G-M22-2</code> <strong>59/59</strong> adversarial rejected &amp; <strong>4/4 (100.0%)</strong> fleet denials (<code>0</code> leaks, <code>p50 = 0.015 ms</code>, <code>p99 = 0.037 ms</code>); <code>G-M22-3</code> <strong>0</strong> Obsidian/<code>.canvas</code> leaks (<code>full_index = 5.16 ms</code>, <code>p50 = 2.08 ms</code>, <code>p99 = 2.59 ms</code>); <code>G-M22-4</code> <strong>99.92%</strong> byte reduction vs base64 (<code>349,592 &rarr; 284 B</code>, <code>p99 = 1.36 ms</code>, <strong>6/6</strong> cost/approval matrix exact).</li>
@@ -386,7 +386,7 @@ def build_en_part1() -> dict[str, dict]:
                 "id": "launch-videos",
                 "h2": "Product Launch Overview Videos (1080p)",
                 "subheadings": [],
-                "html": f"""<p>Watch the human-fluent 1080p launch overview videos for <strong>GAP v2.2.0 (M23)</strong> — narrated locally with <code>Kokoro-82M af_heart</code> (EN, 87s) and <code>VieNeu-TTS v3 Turbo Hải Đăng</code> (VI, 70s), covering 18 unified protocols, 43/43 zero-unsafe Rust crates, 24 AST languages + <code>wasmi</code> WASM sandbox, Obsidian + live LibreOffice UNO <code>.oxt</code>, and 4 AI video providers (see <a href="{esc(u('releases-and-benchmarks'))}">Releases &amp; Benchmarks</a> for full tables):</p>
+                "html": f"""<p>Watch the human-fluent 1080p launch overview videos for <strong>GAP v2.2.0 (M23)</strong> — narrated locally with <code>Kokoro-82M af_heart</code> (EN, 87s) and <code>VieNeu-TTS v3 Turbo Hải Đăng</code> (VI, 70s), covering 18 unified protocols, 43/43 zero-unsafe Rust crates, 40 AST languages (incl. 10 FP) + <code>wasmi</code> WASM sandbox, Obsidian + live LibreOffice UNO <code>.oxt</code>, and 4 AI video providers (see <a href="{esc(u('releases-and-benchmarks'))}">Releases &amp; Benchmarks</a> for full tables):</p>
 <div class="lab-grid videos-grid heavy-section-deferred">
   <div class="subcard">
     <h3 class="video-heading">GAP v2.2.0 Product Launch Overview (English · 1080p)</h3>
@@ -394,7 +394,7 @@ def build_en_part1() -> dict[str, dict]:
       <source src="{esc(a('media/gap-promo-en.mp4'))}" type="video/mp4" />
       Your browser does not support MP4 playback (<a href="{esc(a('media/gap-promo-en.mp4'))}">download English MP4</a>).
     </video>
-    <p class="diagram-caption">18 Protocols · 24 AST + WASM · Live UNO · 4 AI Video Providers · 43/43 Zero-Unsafe Rust.</p>
+    <p class="diagram-caption">18 Protocols · 40 AST (10 FP) + WASM · Live UNO · 4 AI Video Providers · 43/43 Zero-Unsafe Rust.</p>
   </div>
   <div class="subcard">
     <h3 class="video-heading">GAP v2.2.0 Product Launch Overview (Vietnamese · 1080p)</h3>
@@ -402,14 +402,14 @@ def build_en_part1() -> dict[str, dict]:
       <source src="{esc(a('media/gap-promo-vi.mp4'))}" type="video/mp4" />
       Your browser does not support MP4 playback (<a href="{esc(a('media/gap-promo-vi.mp4'))}">download Vietnamese MP4</a>).
     </video>
-    <p class="diagram-caption">18 giao thức · 24 AST + WASM · UNO trực tiếp · 4 provider Video AI · 43/43 crate không <code>unsafe</code>.</p>
+    <p class="diagram-caption">18 giao thức · 40 AST (10 FP) + WASM · UNO trực tiếp · 4 provider Video AI · 43/43 crate không <code>unsafe</code>.</p>
   </div>
 </div>""",
             },
         ],
         "markdown": """# GAP Documentation Hub
 
-Graph Agent Protocol (GAP v2.2.0 / M23) gives AI agents one safe, typed GraphQL-profile gateway unifying 18 backend protocols across 43/43 zero-unsafe Rust crates (67 ADRs, 198/198 WPs, 24 built-in AST languages + wasmi WASM sandbox): live LibreOffice UNO .oxt bridge (p50 0.202 ms), ComfyUI/Veo/Kling/OmniStudio AI video providers (0 unauthorized, 99.99% byte reduction), A2A dual-tier profiles, Tree-sitter 0.27.1 vectorless AST (91.27% token savings), gap-ngc-lsp, gap-ngc-docs (Obsidian/PDF/Office, 0 leaks), ArtifactRef + gap-ngc-media, M21 Adaptive Engine, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, and 0-3 hot-toggle transport modes.
+Graph Agent Protocol (GAP v2.2.0 / M23) gives AI agents one safe, typed GraphQL-profile gateway unifying 18 backend protocols across 43/43 zero-unsafe Rust crates (67 ADRs, 198/198 WPs, 40 built-in AST languages incl. 10 FP `lang-fp` + wasmi WASM sandbox & `examples/wasm-grammar-pack/`): live LibreOffice UNO .oxt bridge (p50 0.202 ms), ComfyUI/Veo/Kling/OmniStudio AI video providers (0 unauthorized, 99.99% byte reduction), A2A dual-tier profiles, Tree-sitter 0.27.1 vectorless AST (91.27% token savings), gap-ngc-lsp, gap-ngc-docs (Obsidian/PDF/Office, 0 leaks), ArtifactRef + gap-ngc-media, M21 Adaptive Engine, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, and 0-3 hot-toggle transport modes.
 
 - **Visual Primers:** See all 5 interactive flows in `getting-started/visual-primers.html`.
 - **Tour of GAP:** Run ShopOps queries in `getting-started/tour-of-gap.html`.
@@ -1072,7 +1072,7 @@ GAP-QL is a strict GraphQL profile parsed by `apollo-compiler` and differentiall
                         ["<code>gap-ngc-graphql</code>", "GraphQL subgraphs, Fed v2, Hasura, Prisma", "Hasura <code>_in</code> <code>foreach</code>, bounded SSE streams + <code>@pii</code>, Apollo Fed v2 / Prisma ingestion over <code>gap-net</code>."],
                         ["<code>gap-ngc-grpc</code>", "gRPC / Protobuf services", "Pure-Rust <code>protox</code> compilation with <code>gap-net</code> TLS/mTLS &amp; deadline propagation."],
                         ["<code>gap-ngc-cli</code>", "Local CLI executables", "Runs strictly under Bubblewrap/Seatbelt OS sandbox with allowlisted env vars."],
-                        ["<code>gap-ngc-code</code>", "Source codebases", "Uses <code>tree-sitter</code> AST (<code>24</code> built-in langs w/ <code>lang-extended</code>) + safe-Rust <code>wasmi</code> WASM grammar sandbox (<code>ADR-061</code>, <code>ADR-067</code>)."],
+                        ["<code>gap-ngc-code</code>", "Source codebases", "Uses <code>tree-sitter</code> AST (<code>40</code> built-in langs: <code>lang-core</code> 9, <code>lang-extended</code> 17, <code>lang-fp</code> 10 FP, 4 structured; <code>code-all-grammars</code> default in <code>gap</code> CLI) + safe-Rust <code>wasmi</code> WASM grammar sandbox &amp; <code>examples/wasm-grammar-pack/</code> (<code>ADR-061</code>, <code>ADR-067</code>)."],
                         ["<strong><code>gap-ngc-vector</code></strong>", "Qdrant, <code>pgvector</code>, Chroma", "Zero-ML driver pushing mandatory Cedar <code>EmbeddingSpace</code> + <code>tenant_id</code> pre-filters before ANN + <code>foreach</code> (<strong>11,044 ops/s</strong>, <code>8/200</code> calls)."],
                         ["<strong><code>gap-ngc-peer</code></strong>", "Remote GAP nodes (<code>NGC-042</code>)", "Supergraph federation with <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code> prefixing, tenant-salted <code>Sketch</code>, mTLS SPIFFE + RFC 8693 + dual Cedar + <code>INV-20</code> (<strong>19,575 ops/s</strong>)."],
                         ["<strong><code>gap-ngc-ndc</code></strong>", "Hasura NDC v0.2 / OpenDD", "1-RT <code>variables[]</code> <code>foreach</code> (<strong>183.0k ops/s</strong>), alias-collision guard, nested/array tenant injection &amp; raw-row <code>verify_rows_tenant</code>."],

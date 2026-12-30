@@ -10,6 +10,10 @@ description = "Command-line interface (`gap`) for serving, proposals, calibratio
 name = "gap"
 path = "src/main.rs"
 
+[features]
+default = ["code-all-grammars"]
+code-all-grammars = ["gap-server/code-all-grammars"]
+
 [dependencies]
 clap = { workspace = true, features = ["derive"] }
 gap-core.workspace = true

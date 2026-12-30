@@ -1,0 +1,29 @@
+{
+  "abi": "gap_wasm_grammar_v1",
+  "pack_version": "1.0.0",
+  "compiler": "wat 1.264.0 (workspace-vendored)",
+  "plugins": [
+    {
+      "language": "starlark",
+      "source_wat": "starlark.wat",
+      "module_file": "starlark.wasm",
+      "byte_size": 2226,
+      "sha256": "a10a2530682209208b9aba6a1ebfbee04969eb9c3fc6e652cf7a109156c59b57",
+      "extensions": [".bzl", ".star", ".bazel", "BUILD", "BUILD.bazel", "WORKSPACE", "WORKSPACE.bazel"],
+      "max_fuel": 1000000,
+      "max_memory_bytes": 4194304,
+      "imports": []
+    },
+    {
+      "language": "scheme",
+      "source_wat": "scheme.wat",
+      "module_file": "scheme.wasm",
+      "byte_size": 2465,
+      "sha256": "d1028f54244439b476b45cc397ee5d2f18463b536fb34453eec7b4ff404a6c87",
+      "extensions": [".scm", ".ss", ".sld", ".rkt"],
+      "max_fuel": 1000000,
+      "max_memory_bytes": 4194304,
+      "imports": []
+    }
+  ]
+}

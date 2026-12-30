@@ -6,9 +6,10 @@ Normative IDs `KGR-001`..`KGR-012`, `LSP-001`..`LSP-008`, `DOC-001`..`DOC-012`. 
 
 ## 1. Tree-Sitter 0.27 Multi-Language AST & Vectorless Hierarchical Index (`KGR-001`..`KGR-012`)
 
-- **KGR-001 (Tree-Sitter 0.27 ABI & Feature-Gated Grammar Tiers — `ADR-061`, `ADR-002`).**
-  - `gap-ngc-code` MUST target the workspace-pinned `tree-sitter` 0.27 runtime and organize grammars into `lang-core` (default-ready core programming languages) and opt-in `lang-extended` feature flags, plus pure-Rust structured parsers (`serde_json`, `toml`, `pulldown-cmark`, pure-Rust YAML/frontmatter) for config/doc formats.
-  - Only SPDX allow-listed (`Apache-2.0` / `MIT` / `BSD-*` / `ISC` / `MPL-2.0`) ABI-14/15-compatible grammar crates MAY be enabled in-process; unsupported languages MUST fall back cleanly or delegate to explicit external grammar plugins (`KGR-010`).
+- **KGR-001 (Tree-Sitter 0.27 ABI & Feature-Gated Grammar Tiers — `ADR-061`, `ADR-067`, `ADR-002`).**
+  - `gap-ngc-code` MUST target the workspace-pinned `tree-sitter` 0.27 runtime and organize 40 built-in languages into `lang-core` (9 default-ready core programming languages), opt-in `lang-extended` (17 extended languages), opt-in `lang-fp` (10 functional-programming languages: 9 Tree-sitter crates + pure-Rust Clojure S-expression parser), and 4 pure-Rust structured parsers (`serde_json`, `toml`, `pulldown-cmark`, pure-Rust YAML/frontmatter).
+  - `gap-cli` enables `code-all-grammars` (`lang-extended` + `lang-fp` + `wasm-grammars`) by default while keeping `gap-server`'s `embed-minimal`, `embed-ipc`, and `full` library profiles lean.
+  - Only SPDX allow-listed (`Apache-2.0` / `MIT` / `BSD-*` / `ISC` / `MPL-2.0`) ABI-14/15-compatible grammar crates MAY be enabled in-process; unsupported languages MUST fall back cleanly or delegate to explicit external grammar plugins (`KGR-010`) or WASM grammar plugins (`KGR-014`).
 
 - **KGR-002 (RetrievalMode Default `Vectorless` — `ARC-002`).**
   - `RetrievalMode` MUST support `vectorless` (default), `hybrid`, and `dense_only` modes across `CodeBranchSpec` and `DocsBranchSpec`.
@@ -45,12 +46,14 @@ Normative IDs `KGR-001`..`KGR-012`, `LSP-001`..`LSP-008`, `DOC-001`..`DOC-012`. 
 - **KGR-012 (No Unsafe & Bounded Memory Indexing — `ARC-003`).**
   - `gap-ngc-code` MUST enforce `#![forbid(unsafe_code)]`, bounded per-file size caps, bounded AST recursion depth, and bounded parallel worker fan-out to prevent pathological input DoS.
 
-- **KGR-013 (Expanded `lang-extended` Grammars — `ADR-067`).**
-  - Under feature `lang-extended`, `gap-ngc-code` MUST support Tree-sitter AST extraction for `Swift` (`tree-sitter-swift`), `Kotlin` (`tree-sitter-kotlin-ng`), `SQL` (`tree-sitter-sequel`), `Protobuf` (`tree-sitter-proto`), and `GraphQL` (`tree-sitter-graphql`), integrating cleanly with `BLAKE3` body/signature deltas and `HierarchicalTreeIndex`.
-  - When `lang-extended` is disabled, requests for those languages MUST return a structured disabled-feature error without panicking.
+- **KGR-013 (Expanded `lang-extended` & `lang-fp` Grammars — `ADR-067`).**
+  - Under feature `lang-extended` (17 languages total), `gap-ngc-code` MUST support Tree-sitter AST extraction for `C#`, `Ruby`, `PHP`, `Bash`, `HTML`, `CSS`, `Swift` (`tree-sitter-swift`), `Kotlin` (`tree-sitter-kotlin-ng`), `SQL` (`tree-sitter-sequel`), `Protobuf` (`tree-sitter-proto`), `GraphQL` (`tree-sitter-graphql`), `Dart` (`tree-sitter-dart`), `Zig` (`tree-sitter-zig`), `Lua` (`tree-sitter-lua`), `HCL`/Terraform (`tree-sitter-hcl`), `Dockerfile`/`Containerfile` (`tree-sitter-containerfile`), and `Solidity` (`tree-sitter-solidity`).
+  - Under feature `lang-fp` (10 functional-programming languages total), `gap-ngc-code` MUST support `Haskell`, `OCaml` (`.ml`/`.mli`), `F#` (`.fs`/`.fsi`/`.fsx`), `Elm`, `Elixir`, `Erlang`, `Gleam`, `Scala`, `Nix` (9 Tree-sitter crates), and `Clojure` (pure-Rust S-expression parser), expanding GAP to **40 built-in languages** (`9` `lang-core` + `17` `lang-extended` + `10` `lang-fp` + `4` structured) integrated with `BLAKE3` body/signature deltas and `HierarchicalTreeIndex`.
+  - When `lang-extended` or `lang-fp` is disabled, requests for those languages MUST return a structured disabled-feature error naming the required feature without panicking.
 
 - **KGR-014 (`gap_wasm_grammar_v1` Pure-Compute Zero-Import ABI — `ADR-067`, `SEC-061`).**
   - Opt-in WASM grammar plugins configured in `CodeBranchSpec.wasm_grammar_plugins` MUST declare zero host or WASI imports and export strictly `memory`, `gap_alloc(i32) -> i32`, and `gap_extract(i32, i32) -> i64` returning UTF-8 JSON `PluginExtractedFileGraph`.
+  - Reproducible reference plugins (`starlark.wasm` for `.bzl`/`BUILD`/`WORKSPACE` and `scheme.wasm` for `.scm`/`.rkt`) are shipped under `examples/wasm-grammar-pack/` alongside readable `.wat` sources and pinned `manifest.json` SHA-256 digests.
   - Any module declaring imports or missing required exports MUST be rejected fail-closed before execution.
 
 - **KGR-015 (WASM `sha256` Pinning, Fuel & Memory Caps — `ADR-067`, `ARC-003`).**

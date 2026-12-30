@@ -13,8 +13,9 @@ use crate::model::{
 };
 
 /// Resolves the compiled-in [`tree_sitter::Language`] for `lang`, or returns a descriptive error
-/// when the corresponding feature flag (`lang-core` / `lang-extended`) is disabled (`KGR-001`).
-fn resolve_ts_language(lang: Language) -> Result<tree_sitter::Language, String> {
+/// when the corresponding feature flag (`lang-core` / `lang-extended` / `lang-fp`) is disabled (`KGR-001`).
+fn resolve_ts_language(lang: Language, rel_path: &str) -> Result<tree_sitter::Language, String> {
+    let lower_path = rel_path.to_ascii_lowercase();
     match lang {
         #[cfg(feature = "lang-core")]
         Language::Rust => Ok(tree_sitter_rust::LANGUAGE.into()),
@@ -56,10 +57,62 @@ fn resolve_ts_language(lang: Language) -> Result<tree_sitter::Language, String> 
         Language::Protobuf => Ok(tree_sitter_proto::LANGUAGE.into()),
         #[cfg(feature = "lang-extended")]
         Language::Graphql => Ok(tree_sitter_graphql::LANGUAGE.into()),
-        other => Err(format!(
-            "tree-sitter grammar for `{}` is not enabled in this build (KGR-001)",
-            other.as_str()
-        )),
+        #[cfg(feature = "lang-extended")]
+        Language::Dart => Ok(tree_sitter_dart::LANGUAGE.into()),
+        #[cfg(feature = "lang-extended")]
+        Language::Zig => Ok(tree_sitter_zig::LANGUAGE.into()),
+        #[cfg(feature = "lang-extended")]
+        Language::Lua => Ok(tree_sitter_lua::LANGUAGE.into()),
+        #[cfg(feature = "lang-extended")]
+        Language::Hcl => Ok(tree_sitter_hcl::LANGUAGE.into()),
+        #[cfg(feature = "lang-extended")]
+        Language::Dockerfile => Ok(tree_sitter_containerfile::LANGUAGE.into()),
+        #[cfg(feature = "lang-extended")]
+        Language::Solidity => Ok(tree_sitter_solidity::LANGUAGE.into()),
+        #[cfg(feature = "lang-fp")]
+        Language::Haskell => Ok(tree_sitter_haskell::LANGUAGE.into()),
+        #[cfg(feature = "lang-fp")]
+        Language::OCaml => {
+            if lower_path.ends_with(".mli") {
+                Ok(tree_sitter_ocaml::LANGUAGE_OCAML_INTERFACE.into())
+            } else {
+                Ok(tree_sitter_ocaml::LANGUAGE_OCAML.into())
+            }
+        }
+        #[cfg(feature = "lang-fp")]
+        Language::FSharp => {
+            if lower_path.ends_with(".fsi") {
+                Ok(tree_sitter_fsharp::LANGUAGE_SIGNATURE.into())
+            } else {
+                Ok(tree_sitter_fsharp::LANGUAGE_FSHARP.into())
+            }
+        }
+        #[cfg(feature = "lang-fp")]
+        Language::Elm => Ok(tree_sitter_elm::LANGUAGE.into()),
+        #[cfg(feature = "lang-fp")]
+        Language::Elixir => Ok(tree_sitter_elixir::LANGUAGE.into()),
+        #[cfg(feature = "lang-fp")]
+        Language::Erlang => Ok(tree_sitter_erlang::LANGUAGE.into()),
+        #[cfg(feature = "lang-fp")]
+        Language::Gleam => Ok(tree_sitter_gleam::LANGUAGE.into()),
+        #[cfg(feature = "lang-fp")]
+        Language::Scala => Ok(tree_sitter_scala::LANGUAGE.into()),
+        #[cfg(feature = "lang-fp")]
+        Language::Nix => Ok(tree_sitter_nix::LANGUAGE.into()),
+        other => {
+            let _ = lower_path;
+            let hint = if other.is_fp_tier() {
+                "lang-fp"
+            } else if other.is_extended_tier() {
+                "lang-extended"
+            } else {
+                "lang-core"
+            };
+            Err(format!(
+                "tree-sitter grammar for `{}` is not enabled in this build (enable `{hint}`, KGR-001)",
+                other.as_str()
+            ))
+        }
     }
 }
 
@@ -70,7 +123,7 @@ pub(crate) fn extract_with_treesitter(
     lang: Language,
     src: &str,
 ) -> Result<ExtractedFileGraph, String> {
-    let ts_lang = resolve_ts_language(lang)?;
+    let ts_lang = resolve_ts_language(lang, rel_path)?;
     let mut parser = Parser::new();
     parser.set_language(&ts_lang).map_err(|err| {
         format!(
@@ -118,6 +171,66 @@ pub(crate) fn extract_with_treesitter(
         Language::Sql => extract_sql(rel_path, src, bytes, root, &mut nodes, &mut refs),
         Language::Protobuf => extract_protobuf(rel_path, src, bytes, root, &mut nodes, &mut refs),
         Language::Graphql => extract_graphql(rel_path, src, bytes, root, &mut nodes, &mut refs),
+        #[cfg(feature = "lang-extended")]
+        Language::Dart => {
+            super::treesitter_extra::extract_dart(rel_path, src, bytes, root, &mut nodes, &mut refs)
+        }
+        #[cfg(feature = "lang-extended")]
+        Language::Zig => {
+            super::treesitter_extra::extract_zig(rel_path, src, bytes, root, &mut nodes, &mut refs)
+        }
+        #[cfg(feature = "lang-extended")]
+        Language::Lua => {
+            super::treesitter_extra::extract_lua(rel_path, src, bytes, root, &mut nodes, &mut refs)
+        }
+        #[cfg(feature = "lang-extended")]
+        Language::Hcl => {
+            super::treesitter_extra::extract_hcl(rel_path, src, bytes, root, &mut nodes, &mut refs)
+        }
+        #[cfg(feature = "lang-extended")]
+        Language::Dockerfile => super::treesitter_extra::extract_dockerfile(
+            rel_path, src, bytes, root, &mut nodes, &mut refs,
+        ),
+        #[cfg(feature = "lang-extended")]
+        Language::Solidity => super::treesitter_extra::extract_solidity(
+            rel_path, src, bytes, root, &mut nodes, &mut refs,
+        ),
+        #[cfg(feature = "lang-fp")]
+        Language::Haskell => {
+            super::treesitter_fp::extract_haskell(rel_path, src, bytes, root, &mut nodes, &mut refs)
+        }
+        #[cfg(feature = "lang-fp")]
+        Language::OCaml => {
+            super::treesitter_fp::extract_ocaml(rel_path, src, bytes, root, &mut nodes, &mut refs)
+        }
+        #[cfg(feature = "lang-fp")]
+        Language::FSharp => {
+            super::treesitter_fp::extract_fsharp(rel_path, src, bytes, root, &mut nodes, &mut refs)
+        }
+        #[cfg(feature = "lang-fp")]
+        Language::Elm => {
+            super::treesitter_fp::extract_elm(rel_path, src, bytes, root, &mut nodes, &mut refs)
+        }
+        #[cfg(feature = "lang-fp")]
+        Language::Elixir => {
+            super::treesitter_fp::extract_elixir(rel_path, src, bytes, root, &mut nodes, &mut refs)
+        }
+        #[cfg(feature = "lang-fp")]
+        Language::Erlang => {
+            super::treesitter_fp::extract_erlang(rel_path, src, bytes, root, &mut nodes, &mut refs)
+        }
+        #[cfg(feature = "lang-fp")]
+        Language::Gleam => {
+            super::treesitter_fp::extract_gleam(rel_path, src, bytes, root, &mut nodes, &mut refs)
+        }
+        #[cfg(feature = "lang-fp")]
+        Language::Scala => {
+            super::treesitter_fp::extract_scala(rel_path, src, bytes, root, &mut nodes, &mut refs)
+        }
+        #[cfg(feature = "lang-fp")]
+        Language::Nix => {
+            super::treesitter_fp::extract_nix(rel_path, src, bytes, root, &mut nodes, &mut refs)
+        }
         _ => {}
     }
 
@@ -163,7 +276,7 @@ fn collect_syntax_errors(node: Node<'_>, depth: usize, out: &mut Vec<String>) {
     }
 }
 
-fn node_text<'a>(node: Node<'_>, bytes: &'a [u8]) -> &'a str {
+pub(super) fn node_text<'a>(node: Node<'_>, bytes: &'a [u8]) -> &'a str {
     node.utf8_text(bytes).unwrap_or("")
 }
 
@@ -206,7 +319,7 @@ fn span_of(node: Node<'_>) -> (usize, usize, usize, usize) {
     )
 }
 
-fn push_module_node(
+pub(super) fn push_module_node(
     nodes: &mut Vec<ExtractedNode>,
     mod_name: String,
     doc_comment: Option<String>,
@@ -2655,7 +2768,7 @@ fn collect_generic_calls(node: Node<'_>, bytes: &[u8], depth: usize, out: &mut B
 }
 
 #[allow(clippy::too_many_arguments)]
-fn push_simple_symbol(
+pub(super) fn push_simple_symbol(
     nodes: &mut Vec<ExtractedNode>,
     lang_tag: &str,
     src: &str,

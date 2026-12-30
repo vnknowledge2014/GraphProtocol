@@ -11,7 +11,7 @@ def build_skill_en() -> dict[str, dict]:
 
     page = {
         "lead": (
-            "Give any AI coding assistant instant mastery of GAP v2.2.0—covering 18 unified protocols (incl. lsp, live LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & ComfyUI/Veo/Kling/OmniStudio video providers), 24 built-in AST languages + safe-Rust wasmi sandbox, [a2a] dual-tier profiles, M21 Adaptive Engine ([engine], OPT-001..016), 43/43 forbid(unsafe_code) crates, 67 ADRs, Computer Use, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, 0-3 hot-toggle transports, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
+            "Give any AI coding assistant instant mastery of GAP v2.2.0—covering 18 unified protocols (incl. lsp, live LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & ComfyUI/Veo/Kling/OmniStudio video providers), 40 built-in AST languages (incl. 10 FP lang-fp; code-all-grammars default in gap CLI) + safe-Rust wasmi sandbox & examples/wasm-grammar-pack/, [a2a] dual-tier profiles, M21 Adaptive Engine ([engine], OPT-001..016), 43/43 forbid(unsafe_code) crates, 67 ADRs, Computer Use, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, 0-3 hot-toggle transports, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
         ),
         "learn_bullets": [
             "Download the self-contained gap-protocol.zip archive or individual SKILL.md, references, starter assets, and validator script.",

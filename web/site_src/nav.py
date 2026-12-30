@@ -286,8 +286,8 @@ PAGES = [
         "Releases (M8–M23) & Benchmarks",
         "Lịch sử Phiên bản (M8–M23) & Đo đạc",
         9,
-        "Complete release history from GAP v1.1 (M8) through v2.2.0 (M23 Live UNO, AI Video & 24-Lang AST/WASM), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 benchmark tables, and verification gate artifacts.",
-        "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M23 LibreOffice UNO, Video AI & 24 Ngôn ngữ AST/WASM), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 và cổng kiểm chứng.",
+        "Complete release history from GAP v1.1 (M8) through v2.2.0 (M23 Live UNO, AI Video & 40-Lang AST/WASM), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 benchmark tables, and verification gate artifacts.",
+        "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.2.0 (M23 LibreOffice UNO, Video AI & 40 Ngôn ngữ AST/WASM), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 và cổng kiểm chứng.",
     ),
     (
         "invariants-and-glossary",

@@ -1,0 +1,49 @@
+# Reproducible `gap_wasm_grammar_v1` Grammar Pack Example (`ADR-067`, `KGR-014`..`KGR-016`)
+# Combines all 40 built-in code/doc languages (`lang-core` + `lang-extended` + `lang-fp` + structured)
+# with zero-import, sha256-pinned Starlark and Scheme/Racket `wasmi` WASM grammar plugins.
+#
+# Replace `/abs/path/to/GraphProtocol` with your local checkout path before starting `gap serve`.
+profile = "dev"
+
+[server]
+listen = "127.0.0.1:8080"
+shutdown_grace_ms = 5000
+
+[gateway]
+default_tenant = "default"
+facade_spotlight = true
+
+[auth]
+allow_anonymous = false
+
+[[api_keys]]
+id = "wasm-pack-dev"
+# blake3("gap_dev_wasm_pack_key_01") — replace before any shared deployment:
+key_hash = "8a7d1134387be2f4aeb799122161c9868d94bdbec857230c917947a746ac8ba3"
+tenant = "default"
+scopes = ["read"]
+
+[[branches]]
+id = "code"
+protocol = "code"
+trust = "T0"
+
+[branches.code]
+repo_id = "polyglot-repo"
+root_dir = "."
+retrieval_mode = "vectorless"
+index_on_startup = false
+
+[[branches.code.wasm_grammar_plugins]]
+language = "starlark"
+module_path = "/abs/path/to/GraphProtocol/examples/wasm-grammar-pack/starlark.wasm"
+sha256 = "a10a2530682209208b9aba6a1ebfbee04969eb9c3fc6e652cf7a109156c59b57"
+max_fuel = 1000000
+max_memory_bytes = 4194304
+
+[[branches.code.wasm_grammar_plugins]]
+language = "scheme"
+module_path = "/abs/path/to/GraphProtocol/examples/wasm-grammar-pack/scheme.wasm"
+sha256 = "d1028f54244439b476b45cc397ee5d2f18463b536fb34453eec7b4ff404a6c87"
+max_fuel = 1000000
+max_memory_bytes = 4194304

@@ -504,11 +504,18 @@ impl<S: ContextStore> CodeIndexer<S> {
             match lang {
                 DiscoveredFileLang::Builtin(builtin_lang) => {
                     if !builtin_lang.is_compiled_in() {
+                        let feature_hint = if builtin_lang.is_fp_tier() {
+                            "lang-fp"
+                        } else if builtin_lang.is_extended_tier() {
+                            "lang-extended"
+                        } else {
+                            "lang-core"
+                        };
                         report.parse_failures.push(FileParseFailure {
                             path: rel_path.clone(),
                             language: Some(builtin_lang.as_str().to_owned()),
                             reason: format!(
-                                "grammar feature for `{}` is not compiled in (enable `lang-extended`)",
+                                "grammar feature for `{}` is not compiled in (enable `{feature_hint}`)",
                                 builtin_lang.as_str()
                             ),
                         });
@@ -2119,10 +2126,28 @@ fn find_matching_plugin<'a>(
     path: &Path,
     plugins: &'a [ExternalGrammarPluginSpec],
 ) -> Option<&'a ExternalGrammarPluginSpec> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     plugins
         .iter()
-        .find(|spec| plugin_matches_extension(&spec.language, &ext))
+        .find(|spec| plugin_matches_path(&spec.language, path))
+}
+
+fn plugin_matches_path(plugin_language: &str, path: &Path) -> bool {
+    if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
+        let ext_lower = ext.to_ascii_lowercase();
+        if plugin_matches_extension(plugin_language, &ext_lower) {
+            return true;
+        }
+    }
+    let lang = plugin_language.trim().to_ascii_lowercase();
+    if matches!(lang.as_str(), "starlark" | "bazel")
+        && let Some(name) = path.file_name().and_then(|s| s.to_str())
+    {
+        return matches!(
+            name,
+            "BUILD" | "BUILD.bazel" | "WORKSPACE" | "WORKSPACE.bazel"
+        );
+    }
+    false
 }
 
 fn plugin_matches_extension(plugin_language: &str, ext: &str) -> bool {
@@ -2131,6 +2156,8 @@ fn plugin_matches_extension(plugin_language: &str, ext: &str) -> bool {
         return true;
     }
     match lang.as_str() {
+        "starlark" | "bazel" => matches!(ext, "bzl" | "star" | "bazel"),
+        "scheme" | "racket" => matches!(ext, "scm" | "ss" | "sld" | "rkt"),
         "kotlin" => matches!(ext, "kt" | "kts"),
         "elixir" => matches!(ext, "ex" | "exs"),
         "erlang" => matches!(ext, "erl" | "hrl"),
@@ -2159,10 +2186,9 @@ fn find_matching_wasm_plugin<'a>(
     path: &Path,
     plugins: &'a [gap_core::config::WasmGrammarPluginSpec],
 ) -> Option<&'a gap_core::config::WasmGrammarPluginSpec> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     plugins
         .iter()
-        .find(|spec| plugin_matches_extension(&spec.language, &ext))
+        .find(|spec| plugin_matches_path(&spec.language, path))
 }
 
 fn collect_repo_files(

@@ -11,7 +11,7 @@ def build_skill_vi() -> dict[str, dict]:
 
     page = {
         "lead": (
-            "Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.2.0 — gồm 18 giao thức hợp nhất (lsp, cầu nối LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & provider video ComfyUI/Veo/Kling/OmniStudio), 24 ngôn ngữ AST + sandbox wasmi, hồ sơ [a2a] 2 tầng, Động cơ Thích ứng M21 ([engine], OPT-001..016), 43/43 crate không unsafe, 67 ADR, Computer Use, System-1 Decision v2, vòng đệm LMAX Disruptor, GAPB v1, 0-3 chế độ truyền tải động và Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
+            "Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.2.0 — gồm 18 giao thức hợp nhất (lsp, cầu nối LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & provider video ComfyUI/Veo/Kling/OmniStudio), 40 ngôn ngữ AST (gồm 10 FP lang-fp; code-all-grammars mặc định trên gap CLI) + sandbox wasmi & examples/wasm-grammar-pack/, hồ sơ [a2a] 2 tầng, Động cơ Thích ứng M21 ([engine], OPT-001..016), 43/43 crate không unsafe, 67 ADR, Computer Use, System-1 Decision v2, vòng đệm LMAX Disruptor, GAPB v1, 0-3 chế độ truyền tải động và Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
         ),
         "learn_bullets": [
             "Tải trọn gói gap-protocol.zip hoặc tải lẻ từng tệp SKILL.md, tài liệu tham chiếu, file cấu hình mẫu và script kiểm chứng.",

@@ -676,3 +676,23 @@ fn examples_omni_rust_mount_config_and_policy_compile() {
         DecisionKind::Deny
     );
 }
+
+// spec: KGR-014
+#[test]
+fn examples_wasm_grammar_pack_config_parses() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let path = manifest_dir
+        .join("../..")
+        .join("examples/wasm-grammar-pack/gap.toml");
+    let raw = fs::read_to_string(&path).expect("read wasm-grammar-pack gap.toml");
+    let cfg = GapConfig::from_toml_str(&raw).expect("parse wasm-grammar-pack gap.toml");
+    let code = cfg
+        .branches
+        .iter()
+        .find(|b| b.id.as_str() == "code")
+        .and_then(|b| b.code.as_ref())
+        .expect("code branch");
+    assert_eq!(code.wasm_grammar_plugins.len(), 2);
+    assert_eq!(code.wasm_grammar_plugins[0].language, "starlark");
+    assert_eq!(code.wasm_grammar_plugins[1].language, "scheme");
+}

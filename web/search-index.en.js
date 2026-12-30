@@ -43,18 +43,18 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Why Teams Adopt GAP GAP Documentation Hub 01 Fixed 651 Tokens 651 tokens flat vs 203,421 at 1,000 tools. 02 No N+1 Loops Join keys coalesce into batched backend calls. 03 Rug-Pull Defense Pinned hashes freeze drift; DNS checks block SSRF. 04 Code-Only Auth Deterministic Cedar rules replace prompt guessing. Three-Plane Engine Discovery, 0-ML execution, and signed snapshots. 15 Protocols REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A. Zero-Trust &amp; PQC Cedar, W3C receipts, E"
   },
   {
-    "title": "Latest Release: GAP v2.2.0 (M23 Live LibreOffice UNO, AI Video Providers & 24-Lang AST/WASM) — GAP Documentation Hub",
+    "title": "Latest Release: GAP v2.2.0 (M23 Live LibreOffice UNO, AI Video Providers & 40-Lang AST/WASM) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
-    "snippet": "GAP v2.2.0 ( M23 , 2026-12-30 , 18 protocols, 43/43 #![forbid(unsafe_code)] , 67 ADRs, 198/198 WPs, 24 AST languages): Adds Live LibreOffice UNO .oxt Extension &amp; Bridge Client ( ADR-065 ",
-    "keywords": "Latest Release: GAP v2.2.0 (M23 Live LibreOffice UNO, AI Video Providers & 24-Lang AST/WASM) GAP Documentation Hub GAP v2.2.0 ( M23 , 2026-12-30 , 18 protocols, 43/43 #![forbid(unsafe_code)] , 67 ADRs, 198/198 WPs, 24 AST languages): Adds Live LibreOffice UNO .oxt Extension &amp; Bridge Client ( ADR-065 , DOC-013 .. 016 ), AI Video/Film Provider Connectors ( ComfyUI , Veo , Kling , OmniStudio over gap-net L2, ADR-066 , MED-009 .. 014 ), and Swift / Kotlin / SQL / Protobuf / GraphQL grammars + safe-Rust wasmi WASM grammar sandbox ( ADR-067 , KGR-013 .. 016 ). "
+    "snippet": "GAP v2.2.0 ( M23 , 2026-12-30 , 18 protocols, 43/43 #![forbid(unsafe_code)] , 67 ADRs, 198/198 WPs, 40 AST languages): Adds Live LibreOffice UNO .oxt Extension &amp; Bridge Client ( ADR-065 ",
+    "keywords": "Latest Release: GAP v2.2.0 (M23 Live LibreOffice UNO, AI Video Providers & 40-Lang AST/WASM) GAP Documentation Hub GAP v2.2.0 ( M23 , 2026-12-30 , 18 protocols, 43/43 #![forbid(unsafe_code)] , 67 ADRs, 198/198 WPs, 40 AST languages): Adds Live LibreOffice UNO .oxt Extension &amp; Bridge Client ( ADR-065 , DOC-013 .. 016 ), AI Video/Film Provider Connectors ( ComfyUI , Veo , Kling , OmniStudio over gap-net L2, ADR-066 , MED-009 .. 014 ), and lang-extended (17) + lang-fp (10 FP incl. pure-Rust Clojure) for 40 built-in languages (default in gap CLI via code-all-"
   },
   {
     "title": "Product Launch Overview Videos (1080p) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#launch-videos",
     "snippet": "Watch the human-fluent 1080p launch overview videos for GAP v2.2.0 (M23) — narrated locally with Kokoro-82M af_heart (EN, 87s) and VieNeu-TTS v3 Turbo Hải Đăng (VI, 70s), covering 18 unified",
-    "keywords": "Product Launch Overview Videos (1080p) GAP Documentation Hub Watch the human-fluent 1080p launch overview videos for GAP v2.2.0 (M23) — narrated locally with Kokoro-82M af_heart (EN, 87s) and VieNeu-TTS v3 Turbo Hải Đăng (VI, 70s), covering 18 unified protocols, 43/43 zero-unsafe Rust crates, 24 AST languages + wasmi WASM sandbox, Obsidian + live LibreOffice UNO .oxt , and 4 AI video providers (see Releases &amp; Benchmarks for full tables): GAP v2.2.0 Product Launch Overview (English · 1080p) Your browser"
+    "keywords": "Product Launch Overview Videos (1080p) GAP Documentation Hub Watch the human-fluent 1080p launch overview videos for GAP v2.2.0 (M23) — narrated locally with Kokoro-82M af_heart (EN, 87s) and VieNeu-TTS v3 Turbo Hải Đăng (VI, 70s), covering 18 unified protocols, 43/43 zero-unsafe Rust crates, 40 AST languages (incl. 10 FP) + wasmi WASM sandbox, Obsidian + live LibreOffice UNO .oxt , and 4 AI video providers (see Releases &amp; Benchmarks for full tables): GAP v2.2.0 Product Launch Overview (English · 1080p"
   },
   {
     "title": "What is GAP?",
@@ -621,7 +621,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "AI Agent Hosts & Routers",
     "href": "agents/agent-skill.html",
     "snippet": "Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi.",
-    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v2.2.0—covering 18 unified protocols (incl. lsp, live LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & ComfyUI/Veo/Kling/OmniStudio video providers), 24 built-in AST languages + safe-Rust wasmi sandbox, [a2a] dual-tier profiles, M21 Adaptive Engine ([engine], OPT-001..016), 43/43 forbid(unsafe_code) crates, 67 ADRs, Computer Use, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, 0-3 hot-toggle transports, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
+    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v2.2.0—covering 18 unified protocols (incl. lsp, live LibreOffice UNO .oxt, Obsidian/PDF/Office, media ArtifactRef & ComfyUI/Veo/Kling/OmniStudio video providers), 40 built-in AST languages (incl. 10 FP lang-fp; code-all-grammars default in gap CLI) + safe-Rust wasmi sandbox & examples/wasm-grammar-pack/, [a2a] dual-tier profiles, M21 Adaptive Engine ([engine], OPT-001..016), 43/43 forbid(unsafe_code) crates, 67 ADRs, Computer Use, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 IPC/LAN, 0-3 hot-toggle transports, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
   },
   {
     "title": "1. Download the Validated AI Agent Skill (.zip & Raw Files) — AI Agent Skill (Download)",
@@ -802,15 +802,15 @@ window.GAP_SEARCH_INDEX = [
     "title": "Releases (M8–M23) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html",
-    "snippet": "Complete release history from GAP v1.1 (M8) through v2.2.0 (M23 Live UNO, AI Video & 24-Lang AST/WASM), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 benchmark tables, and verification gate artifacts.",
-    "keywords": "Releases (M8–M23) & Benchmarks Complete release history from GAP v1.1 (M8) through v2.2.0 (M23 Live UNO, AI Video & 24-Lang AST/WASM), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M23 (v1.1 through v2.2.0) and verified local release benchmark tables from bench/results/."
+    "snippet": "Complete release history from GAP v1.1 (M8) through v2.2.0 (M23 Live UNO, AI Video & 40-Lang AST/WASM), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 benchmark tables, and verification gate artifacts.",
+    "keywords": "Releases (M8–M23) & Benchmarks Complete release history from GAP v1.1 (M8) through v2.2.0 (M23 Live UNO, AI Video & 40-Lang AST/WASM), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 / M22 / M23 benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M23 (v1.1 through v2.2.0) and verified local release benchmark tables from bench/results/."
   },
   {
     "title": "1. Release Changelog: GAP v1.1 (M8) to v2.2.0 (M23) — Releases (M8–M23) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m8-m15-history",
-    "snippet": "GAP v2.2.0 (Milestone M23 · 2026-12-30 · 43/43 zero- unsafe · 18 protocols · 67 ADRs · 198/198 WPs · 24 AST languages): Added Live LibreOffice UNO .oxt extension &amp; bridge client ( ADR-06",
-    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v2.2.0 (M23) Releases (M8–M23) & Benchmarks GAP v2.2.0 (Milestone M23 · 2026-12-30 · 43/43 zero- unsafe · 18 protocols · 67 ADRs · 198/198 WPs · 24 AST languages): Added Live LibreOffice UNO .oxt extension &amp; bridge client ( ADR-065 , DOC-013 .. 016 ), AI video/film provider connectors ( ComfyUI , Veo , Kling , OmniStudio over gap-net L2, ADR-066 , MED-009 .. 014 ), and Swift / Kotlin / SQL / Protobuf / GraphQL grammars + safe-Rust wasmi WASM grammar sandbox ( ADR-067 , KGR-013 .. 016 )"
+    "snippet": "GAP v2.2.0 (Milestone M23 · 2026-12-30 · 43/43 zero- unsafe · 18 protocols · 67 ADRs · 198/198 WPs · 40 AST languages): Added Live LibreOffice UNO .oxt extension &amp; bridge client ( ADR-06",
+    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v2.2.0 (M23) Releases (M8–M23) & Benchmarks GAP v2.2.0 (Milestone M23 · 2026-12-30 · 43/43 zero- unsafe · 18 protocols · 67 ADRs · 198/198 WPs · 40 AST languages): Added Live LibreOffice UNO .oxt extension &amp; bridge client ( ADR-065 , DOC-013 .. 016 ), AI video/film provider connectors ( ComfyUI , Veo , Kling , OmniStudio over gap-net L2, ADR-066 , MED-009 .. 014 ), and lang-extended (17) + lang-fp (10 FP incl. pure-Rust Clojure) for 40 built-in languages ( code-all-grammars default in "
   },
   {
     "title": "2. GAP v2.2.0 (M23) Release Benchmarks (bench/results/m23/) — Releases (M8–M23) & Benchmarks",

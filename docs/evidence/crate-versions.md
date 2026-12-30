@@ -173,5 +173,22 @@ Verified in isolated scratch workspace against `Cargo.lock` (`lock_removed: []`,
 | `lang-extended` | `tree-sitter-sequel` | `0.3.13` | `MIT` | SQL grammar via `tree-sitter-language ^0.1` |
 | `lang-extended` | `tree-sitter-proto` | `0.6.1` | `MIT` | Protobuf grammar via `tree-sitter-language ^0.1` |
 | `lang-extended` | `tree-sitter-graphql` | `0.3.0` | `MIT` | MSRV `1.90`, via `tree-sitter-language ^0.1.8` |
+| `lang-extended` | `tree-sitter-dart` | `0.3.0` | `MIT` | Expanded `lang-extended` (40 total built-in languages) |
+| `lang-extended` | `tree-sitter-zig` | `1.1.2` | `MIT` | Expanded `lang-extended` |
+| `lang-extended` | `tree-sitter-lua` | `0.5.0` | `MIT` | Expanded `lang-extended` |
+| `lang-extended` | `tree-sitter-hcl` | `2.0.0` | `Apache-2.0` | HCL / Terraform (`.hcl`, `.tf`, `.tfvars`) |
+| `lang-extended` | `tree-sitter-containerfile` | `0.9.2` | `MIT` | Dockerfile / Containerfile (avoids `tree-sitter-dockerfile ^0.20` duplicate) |
+| `lang-extended` | `tree-sitter-solidity` | `1.2.13` | `MIT` | Smart contract AST (`.sol`) |
+| `lang-fp` | `tree-sitter-haskell` | `0.24.1` | `MIT` | Tier 2B functional programming (`.hs`) |
+| `lang-fp` | `tree-sitter-ocaml` | `0.26.0` | `MIT` | `.ml` (`LANGUAGE_OCAML`) + `.mli` (`LANGUAGE_OCAML_INTERFACE`) |
+| `lang-fp` | `tree-sitter-fsharp` | `0.3.13` | `MIT` | `.fs`/`.fsx` (`LANGUAGE_FSHARP`) + `.fsi` (`LANGUAGE_SIGNATURE`) |
+| `lang-fp` | `tree-sitter-elm` | `5.9.4` | `MIT` | Tier 2B functional programming (`.elm`) |
+| `lang-fp` | `tree-sitter-elixir` | `0.3.5` | `Apache-2.0` | Tier 2B functional programming (`.ex`, `.exs`) |
+| `lang-fp` | `tree-sitter-erlang` | `0.23.0` | `Apache-2.0` | Tier 2B functional programming (`.erl`, `.hrl`) |
+| `lang-fp` | `tree-sitter-gleam` | `1.0.0` | `Apache-2.0` | Tier 2B functional programming (`.gleam`) |
+| `lang-fp` | `tree-sitter-scala` | `0.26.15` | `MIT` | Tier 2B functional programming (`.scala`, `.sc`) |
+| `lang-fp` | `tree-sitter-nix` | `0.3.0` | `MIT` | Tier 2B functional programming (`.nix`) |
 | `wasm-grammars` | `wasmi` | `2.0.6` | `MIT OR Apache-2.0` | `default-features = false, features = ["std", "validate", "stable", "auto-dispatch"]`; pure safe Rust preserving `#![forbid(unsafe_code)]`, MSRV `1.86` |
-| `dev-dependencies` | `wat` | `1.228.0` (locked `1.264.0`) | `Apache-2.0 WITH LLVM-exception` | Test-only WAT-to-WASM assembler for `gap-ngc-code` sandbox tests |
+| `dev-dependencies` | `wat` | `1.228.0` (locked `1.264.0`) | `Apache-2.0 WITH LLVM-exception` | Test-only WAT-to-WASM assembler for `gap-ngc-code` sandbox tests & `examples/wasm-grammar-pack/` |
+
+- **Pure-Rust Clojure extractor (`clojure_sexp.rs`, `lang-fp`):** Implemented in pure Rust (zero extra crates / zero C) because `tree-sitter-clojure 0.1.0` pulled duplicate `tree-sitter ^0.25.6` and `tree-sitter-clojure-orchard` used `CC0-1.0` (not in `deny.toml`).

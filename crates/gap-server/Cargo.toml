@@ -30,7 +30,9 @@ adapter-lsp = ["dep:gap-ngc-lsp"]
 adapter-docs = ["dep:gap-ngc-docs"]
 adapter-media = ["dep:gap-ngc-media"]
 code-lang-extended = ["adapter-code", "gap-ngc-code/lang-extended"]
+code-lang-fp = ["adapter-code", "gap-ngc-code/lang-fp"]
 code-wasm-grammars = ["adapter-code", "gap-ngc-code/wasm-grammars"]
+code-all-grammars = ["code-lang-extended", "code-lang-fp", "code-wasm-grammars"]
 adapters-all = [
     "adapter-openapi",
     "adapter-grpc",
