@@ -9,7 +9,7 @@ Run a complete local GAP supergraph combining two downstream branches (`shop` ov
 Install `gap` directly via Cargo Git (Rust `1.98.1+`, `edition = "2024"`) or build from a cloned repository (for embedding GAP crates into your Rust project or connecting SurrealDB v4 / PQC receipts, see [Installation, Rust SDK Crates & Integration Tutorials](install-and-rust-sdk.md) and [`skills/gap-protocol/SKILL.md`](../../skills/gap-protocol/SKILL.md)):
 
 ```bash
-cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked
+cargo install --git https://github.com/vnknowledge2014/omni-graph-protocol gap-cli --locked
 ```
 
 Or from the repository root:

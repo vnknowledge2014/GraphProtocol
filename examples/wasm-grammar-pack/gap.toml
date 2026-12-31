@@ -2,7 +2,7 @@
 # Combines all 40 built-in code/doc languages (`lang-core` + `lang-extended` + `lang-fp` + structured)
 # with zero-import, sha256-pinned Starlark and Scheme/Racket `wasmi` WASM grammar plugins.
 #
-# Replace `/abs/path/to/GraphProtocol` with your local checkout path before starting `gap serve`.
+# Replace `/abs/path/to/omni-graph-protocol` with your local checkout path before starting `gap serve`.
 profile = "dev"
 
 [server]
@@ -36,14 +36,14 @@ index_on_startup = false
 
 [[branches.code.wasm_grammar_plugins]]
 language = "starlark"
-module_path = "/abs/path/to/GraphProtocol/examples/wasm-grammar-pack/starlark.wasm"
+module_path = "/abs/path/to/omni-graph-protocol/examples/wasm-grammar-pack/starlark.wasm"
 sha256 = "a10a2530682209208b9aba6a1ebfbee04969eb9c3fc6e652cf7a109156c59b57"
 max_fuel = 1000000
 max_memory_bytes = 4194304
 
 [[branches.code.wasm_grammar_plugins]]
 language = "scheme"
-module_path = "/abs/path/to/GraphProtocol/examples/wasm-grammar-pack/scheme.wasm"
+module_path = "/abs/path/to/omni-graph-protocol/examples/wasm-grammar-pack/scheme.wasm"
 sha256 = "d1028f54244439b476b45cc397ee5d2f18463b536fb34453eec7b4ff404a6c87"
 max_fuel = 1000000
 max_memory_bytes = 4194304

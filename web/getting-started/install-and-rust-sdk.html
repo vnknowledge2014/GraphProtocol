@@ -18,10 +18,10 @@
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Install, Embed Mesh &amp; SDKs — GAP Docs" />
   <meta property="og:description" content="Install the gap CLI (22 subcommands incl. exec &amp; hub), embed GAP in Rust (embed-minimal / embed-ipc), use browser-isomorphic TypeScript &amp; Python SDKs, and attach the Agent Skill." />
-  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/getting-started/install-and-rust-sdk.html" />
-  <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/install-and-rust-sdk.html" />
-  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/install-and-rust-sdk.html" />
-  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/install-and-rust-sdk.html" />
+  <meta property="og:url" content="https://vnknowledge2014.github.io/omni-graph-protocol/getting-started/install-and-rust-sdk.html" />
+  <link rel="canonical" href="https://vnknowledge2014.github.io/omni-graph-protocol/getting-started/install-and-rust-sdk.html" />
+  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/omni-graph-protocol/getting-started/install-and-rust-sdk.html" />
+  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/omni-graph-protocol/vi/getting-started/install-and-rust-sdk.html" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f766e&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="../styles.css" />
 </head>
@@ -214,7 +214,7 @@
       <article class="doc-article">
         <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Install, Embed Mesh &amp; SDKs (GAP v2.2.0)
 
-1. **CLI Install (`22` subcommands):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
+1. **CLI Install (`22` subcommands):** `cargo install --git https://github.com/vnknowledge2014/omni-graph-protocol gap-cli --locked` (incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
 2. **Rust Embed Mesh (`embed-minimal` / `embed-ipc`):** Embed `EmbeddedGatewayBuilder` with `routes_explicit()`, direct `execute()` / `decide()`, hot `register_branch()`, hot-toggle `enable_local_ipc()` / `set_transport_modes()`, and warm `SnapshotCache`.
 3. **Isomorphic SDKs:** Browser/Edge TypeScript SDK (WebCrypto + pure-JS SHA-256) and Python SDK with `decide` and A2A v1.0 methods.
 4. **Next:** See `getting-started/production-config.html` for `[transport_modes]`, `[gateway.response_cache]`, `[limits.cluster_quota]`, `[embeddings]`, `[ingest.enricher]`, PQC, and SurrealDB v4.</textarea>
@@ -258,7 +258,7 @@
       <span class="tip" role="status"></span>
     </span>
   </div>
-  <pre role="region" aria-label="Terminal — Install Unified gap CLI" tabindex="0"><code id="sdk-install-cli" class="language-terminal">cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked
+  <pre role="region" aria-label="Terminal — Install Unified gap CLI" tabindex="0"><code id="sdk-install-cli" class="language-terminal">cargo install --git https://github.com/vnknowledge2014/omni-graph-protocol gap-cli --locked
 gap --version
 gap --help</code></pre>
 </figure><p>Or build completely offline using the checked-in vendor directory:</p><figure class="code-figure">
@@ -274,7 +274,7 @@ gap --help</code></pre>
       <span class="tip" role="status"></span>
     </span>
   </div>
-  <pre role="region" aria-label="Terminal — Offline Build" tabindex="0"><code id="sdk-build-offline" class="language-terminal">git clone https://github.com/vnknowledge2014/GraphProtocol.git &amp;&amp; cd GraphProtocol
+  <pre role="region" aria-label="Terminal — Offline Build" tabindex="0"><code id="sdk-build-offline" class="language-terminal">git clone https://github.com/vnknowledge2014/omni-graph-protocol.git &amp;&amp; cd omni-graph-protocol
 cargo build --release --offline --locked -p gap-cli
 ./target/release/gap config check examples/walking-skeleton/gap.toml</code></pre>
 </figure>
@@ -307,10 +307,10 @@ cargo build --release --offline --locked -p gap-cli
     </span>
   </div>
   <pre role="region" aria-label="Cargo.toml — Lightweight embed-minimal &amp; embed-ipc Dependencies" tabindex="0"><code id="sdk-cargo-toml" class="language-toml">[dependencies]
-gap-core = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }
-gap-ngc-sdk = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }
+gap-core = { git = &quot;https://github.com/vnknowledge2014/omni-graph-protocol&quot;, branch = &quot;main&quot; }
+gap-ngc-sdk = { git = &quot;https://github.com/vnknowledge2014/omni-graph-protocol&quot;, branch = &quot;main&quot; }
 # Add &quot;embed-ipc&quot; to include unix://, npipe://, and stdio:// IPC without HTTP/3 or WAN adapters:
-gap-server = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot;, default-features = false, features = [&quot;embed-minimal&quot;, &quot;embed-ipc&quot;] }</code></pre>
+gap-server = { git = &quot;https://github.com/vnknowledge2014/omni-graph-protocol&quot;, branch = &quot;main&quot;, default-features = false, features = [&quot;embed-minimal&quot;, &quot;embed-ipc&quot;] }</code></pre>
 </figure><figure class="code-figure">
   <div class="code-toolbar">
     <div class="code-meta">
@@ -422,7 +422,7 @@ with GapClient(&quot;http://127.0.0.1:8080&quot;, token=dev_token, allow_insecur
     </span>
   </div>
   <pre role="region" aria-label="Terminal — Install &amp; Validate skills/gap-protocol/" tabindex="0"><code id="sdk-skill-install" class="language-terminal">mkdir -p .agent/skills
-cp -R /path/to/GraphProtocol/skills/gap-protocol .agent/skills/gap-protocol
+cp -R /path/to/omni-graph-protocol/skills/gap-protocol .agent/skills/gap-protocol
 python3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py</code></pre>
 </figure><aside class="callout callout-tip">
   <p class="callout-title">Next Step: Configure Embeddings, LLM Enricher &amp; Post-Quantum Security</p>

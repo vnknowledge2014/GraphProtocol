@@ -88,7 +88,7 @@ def update_all(
         if orcid
         else "ORCID pending registration"
     )
-    tex_url = repo_url or cff.get("repository-code", "https://github.com/mike/GraphProtocol")
+    tex_url = repo_url or cff.get("repository-code", "https://github.com/vnknowledge2014/omni-graph-protocol")
     (ROOT / "paper" / "author_config.tex").write_text(
         "% Author configuration updated automatically by dist/set-author.py\n"
         f"\\newcommand{{\\GapAuthorFullName}}{{{full_name}}}\n"

@@ -15,8 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 PAPER_DIR = ROOT / "paper"
-CANONICAL_REPO = "https://github.com/vnknowledge2014/GraphProtocol"
-CANONICAL_PAGES = "https://vnknowledge2014.github.io/GraphProtocol"
+CANONICAL_REPO = "https://github.com/vnknowledge2014/omni-graph-protocol"
+CANONICAL_PAGES = "https://vnknowledge2014.github.io/omni-graph-protocol"
 
 
 def read_author_meta() -> dict[str, str]:

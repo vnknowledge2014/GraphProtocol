@@ -8,7 +8,7 @@
     <name lang="en">GAP Live LibreOffice UNO Bridge</name>
   </display-name>
   <publisher>
-    <name xlink:href="https://github.com/vnknowledge2014/GraphProtocol" lang="en">Graph Agent Protocol</name>
+    <name xlink:href="https://github.com/vnknowledge2014/omni-graph-protocol" lang="en">Graph Agent Protocol</name>
   </publisher>
   <extension-description>
     <src xlink:href="README.md" lang="en"/>

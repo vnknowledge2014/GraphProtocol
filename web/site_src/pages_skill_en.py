@@ -36,7 +36,7 @@ def build_skill_en() -> dict[str, dict]:
                         (
                             "Install via curl & unzip (No Local Repo Needed)",
                             code_block(
-                                "# Project-scoped Antigravity / generic agentskills host:\nmkdir -p .agent/skills && curl -fsSL https://vnknowledge2014.github.io/GraphProtocol/skills/gap-protocol.zip -o /tmp/gap-skill.zip\nunzip -o /tmp/gap-skill.zip -d .agent/skills && rm /tmp/gap-skill.zip\npython3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py",
+                                "# Project-scoped Antigravity / generic agentskills host:\nmkdir -p .agent/skills && curl -fsSL https://vnknowledge2014.github.io/omni-graph-protocol/skills/gap-protocol.zip -o /tmp/gap-skill.zip\nunzip -o /tmp/gap-skill.zip -d .agent/skills && rm /tmp/gap-skill.zip\npython3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py",
                                 "terminal",
                                 "skill-curl-install",
                                 "en",
@@ -46,7 +46,7 @@ def build_skill_en() -> dict[str, dict]:
                         (
                             "Drop into Your Specific AI Host Path",
                             code_block(
-                                "# Antigravity IDE (global):   ~/.gemini/config/skills/gap-protocol\n# Antigravity (project):      .agent/skills/gap-protocol\n# Claude Code:                .claude/skills/gap-protocol\n# Cursor:                     .cursor/skills/gap-protocol\n# OpenCode / Codex CLI / Pi:  .agents/skills/gap-protocol\n\n# Example: copy directly from a cloned GraphProtocol repo\ncp -R /path/to/GraphProtocol/skills/gap-protocol .agent/skills/gap-protocol\npython3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py",
+                                "# Antigravity IDE (global):   ~/.gemini/config/skills/gap-protocol\n# Antigravity (project):      .agent/skills/gap-protocol\n# Claude Code:                .claude/skills/gap-protocol\n# Cursor:                     .cursor/skills/gap-protocol\n# OpenCode / Codex CLI / Pi:  .agents/skills/gap-protocol\n\n# Example: copy directly from a cloned GraphProtocol repo\ncp -R /path/to/omni-graph-protocol/skills/gap-protocol .agent/skills/gap-protocol\npython3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py",
                                 "terminal",
                                 "skill-host-paths",
                                 "en",

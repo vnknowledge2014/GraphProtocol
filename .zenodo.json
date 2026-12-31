@@ -26,7 +26,7 @@
   ],
   "related_identifiers": [
     {
-      "identifier": "https://github.com/vnknowledge2014/GraphProtocol",
+      "identifier": "https://github.com/vnknowledge2014/omni-graph-protocol",
       "relation": "isSupplementTo",
       "scheme": "url"
     }

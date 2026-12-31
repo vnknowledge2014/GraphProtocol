@@ -6,7 +6,7 @@ compatibility: Requires Rust 1.98.1+ (edition 2024) and Cargo; optional Docker E
 metadata:
   author: Duy Duc Nguyen <office@infiniteagentlabs.com>
   version: "2.3.0"
-  repository: https://github.com/vnknowledge2014/GraphProtocol
+  repository: https://github.com/vnknowledge2014/omni-graph-protocol
 ---
 
 # Graph Agent Protocol (`GAP v2.3.0`) Integration Skill
@@ -29,7 +29,7 @@ Use this skill when building, deploying, or connecting applications and AI agent
 
 ```bash
 # Install the unified `gap` CLI directly from GitHub (crates are not on crates.io yet)
-cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked
+cargo install --git https://github.com/vnknowledge2014/omni-graph-protocol gap-cli --locked
 gap --version
 ```
 

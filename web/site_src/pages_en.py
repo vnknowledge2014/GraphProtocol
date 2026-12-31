@@ -372,10 +372,10 @@ def build_en_part1() -> dict[str, dict]:
   <a class="btn" href="{esc(u('wiki-hub'))}">GAP Wiki</a>
   <a class="btn" href="{esc(u('production-config'))}">Production &amp; Embeddings</a>
   <a class="btn" href="{esc(u('releases-and-benchmarks'))}">Releases &amp; Benchmarks</a>
-  <a class="btn" href="https://github.com/vnknowledge2014/GraphProtocol" target="_blank" rel="noopener noreferrer">GitHub</a>
+  <a class="btn" href="https://github.com/vnknowledge2014/omni-graph-protocol" target="_blank" rel="noopener noreferrer">GitHub</a>
 </div>"""
                 + code_block(
-                    "cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked\ngap init my-gateway && cd my-gateway\ngap doctor --config gap.toml",
+                    "cargo install --git https://github.com/vnknowledge2014/omni-graph-protocol gap-cli --locked\ngap init my-gateway && cd my-gateway\ngap doctor --config gap.toml",
                     "terminal",
                     "home-init",
                     "en",
@@ -436,7 +436,7 @@ Graph Agent Protocol (GAP v2.2.0 / M23) gives AI agents one safe, typed GraphQL-
                 "subheadings": [],
                 "html": """<p>Install the single static gateway binary straight from Git on <strong>Rust <code>1.98.1+</code></strong> (<code>edition = "2024"</code>):</p>"""
                 + code_block(
-                    "cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked\ngap --version\ngap --help",
+                    "cargo install --git https://github.com/vnknowledge2014/omni-graph-protocol gap-cli --locked\ngap --version\ngap --help",
                     "terminal",
                     "sdk-install-cli",
                     "en",
@@ -444,7 +444,7 @@ Graph Agent Protocol (GAP v2.2.0 / M23) gives AI agents one safe, typed GraphQL-
                 )
                 + """<p>Or build completely offline using the checked-in vendor directory:</p>"""
                 + code_block(
-                    "git clone https://github.com/vnknowledge2014/GraphProtocol.git && cd GraphProtocol\ncargo build --release --offline --locked -p gap-cli\n./target/release/gap config check examples/walking-skeleton/gap.toml",
+                    "git clone https://github.com/vnknowledge2014/omni-graph-protocol.git && cd omni-graph-protocol\ncargo build --release --offline --locked -p gap-cli\n./target/release/gap config check examples/walking-skeleton/gap.toml",
                     "terminal",
                     "sdk-build-offline",
                     "en",
@@ -474,7 +474,7 @@ Graph Agent Protocol (GAP v2.2.0 / M23) gives AI agents one safe, typed GraphQL-
                 "subheadings": [],
                 "html": """<p>Mount GAP routes cleanly alongside your existing Axum app without overriding your SPA fallback, toggle <code>0</code>–<code>3</code> transport modes at runtime via <code>TransportModeController</code>, warm-start from <code>SnapshotCache</code>, or drive the local IPC hub via <code>gap {exec, ls, search, schema, decide, hub}</code>:</p>"""
                 + code_block(
-                    '[dependencies]\ngap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\ngap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# Add "embed-ipc" to include unix://, npipe://, and stdio:// IPC without HTTP/3 or WAN adapters:\ngap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-minimal", "embed-ipc"] }',
+                    '[dependencies]\ngap-core = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }\ngap-ngc-sdk = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }\n# Add "embed-ipc" to include unix://, npipe://, and stdio:// IPC without HTTP/3 or WAN adapters:\ngap-server = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main", default-features = false, features = ["embed-minimal", "embed-ipc"] }',
                     "toml",
                     "sdk-cargo-toml",
                     "en",
@@ -525,7 +525,7 @@ Graph Agent Protocol (GAP v2.2.0 / M23) gives AI agents one safe, typed GraphQL-
                 "subheadings": [],
                 "html": f"""<p>Teach coding assistants (Antigravity, Claude Code, Cursor, Codex, OpenCode, Pi) GAP patterns automatically via <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> — <a href="{esc(u('agent-skill'))}">open the AI Agent Skill Hub</a> or <a href="{esc(a('skills/gap-protocol.zip'))}" download>download <code>gap-protocol.zip</code> directly</a>:</p>"""
                 + code_block(
-                    "mkdir -p .agent/skills\ncp -R /path/to/GraphProtocol/skills/gap-protocol .agent/skills/gap-protocol\npython3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py",
+                    "mkdir -p .agent/skills\ncp -R /path/to/omni-graph-protocol/skills/gap-protocol .agent/skills/gap-protocol\npython3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py",
                     "terminal",
                     "sdk-skill-install",
                     "en",
@@ -540,7 +540,7 @@ Graph Agent Protocol (GAP v2.2.0 / M23) gives AI agents one safe, typed GraphQL-
         ],
         "markdown": """# Install, Embed Mesh & SDKs (GAP v2.2.0)
 
-1. **CLI Install (`22` subcommands):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
+1. **CLI Install (`22` subcommands):** `cargo install --git https://github.com/vnknowledge2014/omni-graph-protocol gap-cli --locked` (incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
 2. **Rust Embed Mesh (`embed-minimal` / `embed-ipc`):** Embed `EmbeddedGatewayBuilder` with `routes_explicit()`, direct `execute()` / `decide()`, hot `register_branch()`, hot-toggle `enable_local_ipc()` / `set_transport_modes()`, and warm `SnapshotCache`.
 3. **Isomorphic SDKs:** Browser/Edge TypeScript SDK (WebCrypto + pure-JS SHA-256) and Python SDK with `decide` and A2A v1.0 methods.
 4. **Next:** See `getting-started/production-config.html` for `[transport_modes]`, `[gateway.response_cache]`, `[limits.cluster_quota]`, `[embeddings]`, `[ingest.enricher]`, PQC, and SurrealDB v4.
@@ -742,7 +742,7 @@ At N <= 50 flat lookups with prompt caching warm, Direct-MCP uses fewer raw toke
                 "subheadings": [],
                 "html": f"""<p>Rather than exposing every REST endpoint individually, attach your AI client to GAP's fixed 5-tool MCP <code>2026-07-28</code> server over stdio or HTTP, or stream AG-UI <code>v1.0</code> events over SSE. Read full host details on <a href="{esc(u('facades-and-hosts'))}">MCP, A2A &amp; AG-UI Facades</a>.</p>"""
                 + code_block(
-                    '{\n  "mcpServers": {\n    "gap-gateway": {\n      "command": "/path/to/GraphProtocol/target/dist/gap",\n      "args": ["serve", "--config", "examples/walking-skeleton/gap.toml", "--stdio"]\n    }\n  }\n}',
+                    '{\n  "mcpServers": {\n    "gap-gateway": {\n      "command": "/path/to/omni-graph-protocol/target/dist/gap",\n      "args": ["serve", "--config", "examples/walking-skeleton/gap.toml", "--stdio"]\n    }\n  }\n}',
                     "json",
                     "qs-mcp-cfg",
                     "en",

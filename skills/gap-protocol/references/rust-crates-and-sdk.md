@@ -22,12 +22,12 @@ GAP crates are installed from the Git repository (not yet published to `crates.i
 
 ```toml
 [dependencies]
-gap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
-gap-sec = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
-gap-net = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
-gap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
-gap-transport = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-ipc"] }
-gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-minimal", "embed-ipc"] }
+gap-core = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }
+gap-sec = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }
+gap-net = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }
+gap-ngc-sdk = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }
+gap-transport = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main", default-features = false, features = ["embed-ipc"] }
+gap-server = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main", default-features = false, features = ["embed-minimal", "embed-ipc"] }
 ```
 
 ### Hot-Toggle Modes & Warm `SnapshotCache` on `EmbeddedGateway` (`OPS-050`, `OPS-054`)

@@ -361,10 +361,10 @@ def build_vi_part1() -> dict[str, dict]:
   <a class="btn" href="{esc(u('wiki-hub'))}">Bách khoa Wiki</a>
   <a class="btn" href="{esc(u('production-config'))}">Production &amp; Embeddings</a>
   <a class="btn" href="{esc(u('releases-and-benchmarks'))}">Phát hành &amp; Benchmark</a>
-  <a class="btn" href="https://github.com/vnknowledge2014/GraphProtocol" target="_blank" rel="noopener noreferrer">GitHub</a>
+  <a class="btn" href="https://github.com/vnknowledge2014/omni-graph-protocol" target="_blank" rel="noopener noreferrer">GitHub</a>
 </div>"""
                 + code_block(
-                    "cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked\ngap init my-gateway && cd my-gateway\ngap doctor --config gap.toml",
+                    "cargo install --git https://github.com/vnknowledge2014/omni-graph-protocol gap-cli --locked\ngap init my-gateway && cd my-gateway\ngap doctor --config gap.toml",
                     "terminal",
                     "home-init",
                     "vi",
@@ -434,7 +434,7 @@ GAP v2.2.0 (M23) hợp nhất 18 giao thức backend trên 43/43 crate Rust khô
                 "subheadings": [],
                 "html": """<p>GAP yêu cầu <strong>Rust <code>1.98.1+</code></strong> (<code>edition = "2024"</code>) và hiện phân phối trực tiếp từ GitHub (chưa đẩy lên <code>crates.io</code>):</p>"""
                 + code_block(
-                    "cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked\ngap --version\ngap --help",
+                    "cargo install --git https://github.com/vnknowledge2014/omni-graph-protocol gap-cli --locked\ngap --version\ngap --help",
                     "terminal",
                     "sdk-install-cli",
                     "vi",
@@ -442,7 +442,7 @@ GAP v2.2.0 (M23) hợp nhất 18 giao thức backend trên 43/43 crate Rust khô
                 )
                 + """<p>Hoặc clone và biên dịch offline bằng thư mục <code>.local/vendor/</code> có sẵn:</p>"""
                 + code_block(
-                    "git clone https://github.com/vnknowledge2014/GraphProtocol.git && cd GraphProtocol\ncargo build --release --offline --locked -p gap-cli\n./target/release/gap config check examples/walking-skeleton/gap.toml",
+                    "git clone https://github.com/vnknowledge2014/omni-graph-protocol.git && cd omni-graph-protocol\ncargo build --release --offline --locked -p gap-cli\n./target/release/gap config check examples/walking-skeleton/gap.toml",
                     "terminal",
                     "sdk-build-offline",
                     "vi",
@@ -455,7 +455,7 @@ GAP v2.2.0 (M23) hợp nhất 18 giao thức backend trên 43/43 crate Rust khô
                 "subheadings": [],
                 "html": """<p>Mọi crate workspace của GAP (<strong>43/43</strong>, gồm cả <code>gap-s1</code> sau khi gỡ <code>UNS-001..005</code> ở <code>M20</code>) đều bật <code>#![forbid(unsafe_code)]</code>, hoàn toàn không dùng <code>aws-lc-rs</code> hay <code>webpki-roots</code> và sạch bóng crate BSL <code>surrealdb</code> trong build mặc định:</p>"""
                 + code_block(
-                    '[package]\nname = "my-agent-gateway"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.98.1"\n\n[dependencies]\n# L0: Schema cấu hình (PqcTlsMode, SurrealBranchSpec), ID, AVL Snapshot\ngap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L1: FIPS 203 ML-KEM + FIPS 204 ML-DSA, JWK/JWT lai, Cedar authz, VC receipts\ngap-sec = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L2: EgressGuard HTTP/2 + client TLS 1.3 hậu lượng tử X25519MLKEM768 thuần Rust\ngap-net = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L2: Native Graph Connector SDK (Connector, ForeachRun, ForeachCollector)\ngap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L4-L5 (tùy chọn): Dual-stack HTTP/2 + HTTP/3 QUIC & lắp ráp server 15 giao thức\ngap-transport = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\ngap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }',
+                    '[package]\nname = "my-agent-gateway"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.98.1"\n\n[dependencies]\n# L0: Schema cấu hình (PqcTlsMode, SurrealBranchSpec), ID, AVL Snapshot\ngap-core = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }\n# L1: FIPS 203 ML-KEM + FIPS 204 ML-DSA, JWK/JWT lai, Cedar authz, VC receipts\ngap-sec = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }\n# L2: EgressGuard HTTP/2 + client TLS 1.3 hậu lượng tử X25519MLKEM768 thuần Rust\ngap-net = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }\n# L2: Native Graph Connector SDK (Connector, ForeachRun, ForeachCollector)\ngap-ngc-sdk = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }\n# L4-L5 (tùy chọn): Dual-stack HTTP/2 + HTTP/3 QUIC & lắp ráp server 15 giao thức\ngap-transport = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }\ngap-server = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }',
                     "toml",
                     "sdk-cargo-toml",
                     "vi",
@@ -479,7 +479,7 @@ GAP v2.2.0 (M23) hợp nhất 18 giao thức backend trên 43/43 crate Rust khô
                 "subheadings": [],
                 "html": """<p>GAP v2.2.0 cho phép ứng dụng Rust chỉ nhúng phần lõi qua <code>embed-minimal</code> (hoặc thêm <code>embed-ipc</code> cho <code>unix://</code>, <code>npipe://</code>, <code>stdio://</code> không kéo HTTP/3 hay adapter WAN), bật/tắt nóng <code>0</code>–<code>3</code> chế độ truyền tải qua <code>TransportModeController</code>, tận dụng <code>SnapshotCache</code> ấm, hoán đổi connector qua <code>ArcSwap</code> và chạy CLI cục bộ <code>gap {exec, ls, search, schema, decide, hub}</code>:</p>"""
                 + code_block(
-                    'gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-minimal", "embed-ipc"] }\n\nlet gw = EmbeddedGatewayBuilder::from_config(cfg)\n    .with_branch("catalog", TrustTier::T1, catalog_connector)?\n    .with_a2a_text_agent(agent_handler)\n    .build().await?;\nlet _modes = gw.enable_local_ipc(local_ipc_cfg).await?;\nlet next_gen = gw.register_branch("notes", notes_connector, TrustTier::T1).await?;\nlet resp = gw.execute(ctx.clone(), "{ catalog_items { id } }", serde_json::Value::Null, None).await;\nlet app = Router::new().merge(gw.into_routes_explicit()).fallback(host_spa);',
+                    'gap-server = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main", default-features = false, features = ["embed-minimal", "embed-ipc"] }\n\nlet gw = EmbeddedGatewayBuilder::from_config(cfg)\n    .with_branch("catalog", TrustTier::T1, catalog_connector)?\n    .with_a2a_text_agent(agent_handler)\n    .build().await?;\nlet _modes = gw.enable_local_ipc(local_ipc_cfg).await?;\nlet next_gen = gw.register_branch("notes", notes_connector, TrustTier::T1).await?;\nlet resp = gw.execute(ctx.clone(), "{ catalog_items { id } }", serde_json::Value::Null, None).await;\nlet app = Router::new().merge(gw.into_routes_explicit()).fallback(host_spa);',
                     "rust",
                     "sdk-embed-mesh-v2",
                     "vi",
@@ -505,7 +505,7 @@ GAP v2.2.0 (M23) hợp nhất 18 giao thức backend trên 43/43 crate Rust khô
                 "subheadings": [],
                 "html": f"""<p>Các Agent lập trình (Antigravity, Claude Code, Cursor, Codex, OpenCode, Pi) nạp hướng dẫn và mẫu cấu hình chuẩn mực theo đặc tả mở <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> — <a href="{esc(u('agent-skill'))}">mở Trung tâm Tải Agent Skill</a> hoặc <a href="{esc(a('skills/gap-protocol.zip'))}" download>tải trực tiếp <code>gap-protocol.zip</code></a>:</p>"""
                 + code_block(
-                    "mkdir -p .agent/skills\ncp -R /path/to/GraphProtocol/skills/gap-protocol .agent/skills/gap-protocol\npython3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py\ngap config check .agent/skills/gap-protocol/assets/gap.starter.toml",
+                    "mkdir -p .agent/skills\ncp -R /path/to/omni-graph-protocol/skills/gap-protocol .agent/skills/gap-protocol\npython3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py\ngap config check .agent/skills/gap-protocol/assets/gap.starter.toml",
                     "terminal",
                     "sdk-skill-install",
                     "vi",
@@ -520,7 +520,7 @@ GAP v2.2.0 (M23) hợp nhất 18 giao thức backend trên 43/43 crate Rust khô
         ],
         "markdown": f"""# Cài đặt CLI & Rust SDK (GAP v2.2.0)
 
-1. **Cài CLI (`22` lệnh con):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
+1. **Cài CLI (`22` lệnh con):** `cargo install --git https://github.com/vnknowledge2014/omni-graph-protocol gap-cli --locked` (gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
 2. **Crate Rust & Mesh Nhúng (`embed-minimal` / `embed-ipc`):** Nhúng `EmbeddedGatewayBuilder` với `routes_explicit()`, gọi trực tiếp `execute()` / `decide()`, bật/tắt nóng `0`–`3` chế độ (`enable_local_ipc()` / `set_transport_modes()`), và tăng tốc khởi động bằng `SnapshotCache`.
 3. **TypeScript Trình duyệt/WebCrypto & Python SDK:** `sdks/typescript/src/` sạch import `node:*`/`process.*` nhờ SHA-256 FIPS 180-4 thuần JS + WebCrypto, kèm đủ hàm `decide` và A2A v1.0.
 4. **Agent Skill (`agentskills.io`):** Sao chép `skills/gap-protocol/` và kiểm tra bằng `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
@@ -719,7 +719,7 @@ GAP mang lại một cổng vào duy nhất, định kiểu chặt chẽ cho RES
                 "subheadings": [],
                 "html": f"""<p>Thay vì cấu hình từng công cụ REST rời rạc, hãy trỏ AI host vào MCP server 5 tool cố định của GAP qua stdio, hoặc nhận luồng sự kiện AG-UI <code>v1.0</code> qua SSE. Xem chi tiết tích hợp tại <a href="{esc(u('facades-and-hosts'))}">Tích hợp MCP, A2A &amp; AG-UI</a>.</p>"""
                 + code_block(
-                    '{\n  "mcpServers": {\n    "gap-gateway": {\n      "command": "/path/to/GraphProtocol/target/dist/gap",\n      "args": ["serve", "--config", "examples/walking-skeleton/gap.toml", "--stdio"]\n    }\n  }\n}',
+                    '{\n  "mcpServers": {\n    "gap-gateway": {\n      "command": "/path/to/omni-graph-protocol/target/dist/gap",\n      "args": ["serve", "--config", "examples/walking-skeleton/gap.toml", "--stdio"]\n    }\n  }\n}',
                     "json",
                     "qs-mcp-cfg",
                     "vi",

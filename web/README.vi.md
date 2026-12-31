@@ -6,9 +6,9 @@ Bộ **website tài liệu, Hình động, Tour GAP, Bách khoa Wiki, Skill AI A
 - **Biên dịch & kiểm định tự động:** Sinh từ [`web/site_src/`](site_src/nav.py) qua `python3 web/build_site.py` (kèm kiểm định hình học SVG `python3 web/build_site.py --check`), xuất [`llms.txt`](llms.txt), `robots.txt`, `sitemap.xml`, `skills/gap-protocol.zip`, tìm kiếm toàn site (`search-index.vi.js` / `search-index.en.js`), nút **Sao chép Markdown** & copy snippet, mục lục Scrollspy và [`vi.html`](vi.html).
 
 Truy cập bản công khai trực tuyến:
-- **Tiếng Việt:** [https://vnknowledge2014.github.io/GraphProtocol/vi/](https://vnknowledge2014.github.io/GraphProtocol/vi/) (hoặc [`/vi.html`](https://vnknowledge2014.github.io/GraphProtocol/vi.html))
-- **English:** [https://vnknowledge2014.github.io/GraphProtocol/](https://vnknowledge2014.github.io/GraphProtocol/)
-- **Gói Skill cho AI Agent:** [`https://vnknowledge2014.github.io/GraphProtocol/skills/gap-protocol.zip`](https://vnknowledge2014.github.io/GraphProtocol/skills/gap-protocol.zip)
+- **Tiếng Việt:** [https://vnknowledge2014.github.io/omni-graph-protocol/vi/](https://vnknowledge2014.github.io/omni-graph-protocol/vi/) (hoặc [`/vi.html`](https://vnknowledge2014.github.io/omni-graph-protocol/vi.html))
+- **English:** [https://vnknowledge2014.github.io/omni-graph-protocol/](https://vnknowledge2014.github.io/omni-graph-protocol/)
+- **Gói Skill cho AI Agent:** [`https://vnknowledge2014.github.io/omni-graph-protocol/skills/gap-protocol.zip`](https://vnknowledge2014.github.io/omni-graph-protocol/skills/gap-protocol.zip)
 
 ## 1. Tạo lại & Kiểm tra Cổng Tài liệu Tĩnh
 

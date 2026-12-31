@@ -8,7 +8,7 @@ GAP requires **Rust `1.98.1+`** (`edition = "2024"`). GAP crates are currently d
 
 ```bash
 # Install the unified `gap` CLI binary into $CARGO_HOME/bin
-cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked
+cargo install --git https://github.com/vnknowledge2014/omni-graph-protocol gap-cli --locked
 
 # Verify installation and inspect all 16 subcommands
 gap --version
@@ -18,8 +18,8 @@ gap --help
 Alternatively, clone and build from source (reproducibly offline with `.local/vendor/` when enabled):
 
 ```bash
-git clone https://github.com/vnknowledge2014/GraphProtocol.git
-cd GraphProtocol
+git clone https://github.com/vnknowledge2014/omni-graph-protocol.git
+cd omni-graph-protocol
 cargo build --release -p gap-cli --locked
 ./target/release/gap --version
 ```
@@ -37,20 +37,20 @@ rust-version = "1.98.1"
 
 [dependencies]
 # Core config (`ServerConfig`, `PqcTlsMode`), IDs, Snapshot types (Layer L0)
-gap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-core = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }
 
 # Pure-Rust FIPS 203/204 PQC + Ed25519 crypto, JWKS/JWT, Cedar authz, W3C VC receipts (Layer L1)
-gap-sec = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-sec = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }
 
 # Unified EgressGuard HTTP/2, TLS 1.3 (X25519MLKEM768) & in-handshake SPIFFE client (Layer L2)
-gap-net = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-net = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }
 
 # Native Graph Connector SDK (`Connector`, `ForeachRun`, `ForeachCollector`) (Layer L2)
-gap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-ngc-sdk = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }
 
 # Optional: dual-stack HTTP/2 + HTTP/3 QUIC transport & full server assembly (Layers L4-L5)
-gap-transport = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
-gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-transport = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }
+gap-server = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main" }
 ```
 
 > **Note (`no_ml` & Pure-Rust Supply Chain):** All execution-plane crates compile with zero OpenSSL, zero `aws-lc-rs`, zero `webpki-roots`, and zero BSL `surrealdb` dependencies.
@@ -62,7 +62,7 @@ Give coding agents (Antigravity, Claude Code, Cursor, Codex, OpenCode) structure
 ```bash
 # Example: install into a project-local agent skills directory
 mkdir -p .agent/skills
-cp -R /path/to/GraphProtocol/skills/gap-protocol .agent/skills/gap-protocol
+cp -R /path/to/omni-graph-protocol/skills/gap-protocol .agent/skills/gap-protocol
 
 # Validate frontmatter, relative references, and starter TOML manifests
 python3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py
@@ -444,7 +444,7 @@ Disable unused adapters and HTTP/3/System-1 crates when embedding in-process Rus
 
 ```toml
 [dependencies]
-gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-minimal"] }
+gap-server = { git = "https://github.com/vnknowledge2014/omni-graph-protocol", branch = "main", default-features = false, features = ["embed-minimal"] }
 # Opt in only to what you need:
 # features = ["embed-minimal", "s1", "adapter-peer", "adapter-mcp", "http3"]
 ```

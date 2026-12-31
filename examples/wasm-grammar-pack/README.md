@@ -23,7 +23,7 @@ The `gap-ngc-code` test suite (`adapters/gap-ngc-code/tests/m23_grammars_wasm.rs
 
 ## Using with `gap`
 
-Replace `/abs/path/to/GraphProtocol` in [`gap.toml`](./gap.toml) with your checkout path and run:
+Replace `/abs/path/to/omni-graph-protocol` in [`gap.toml`](./gap.toml) with your checkout path and run:
 
 ```bash
 gap config check examples/wasm-grammar-pack/gap.toml

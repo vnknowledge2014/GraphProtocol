@@ -18,10 +18,10 @@
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Cài đặt, SDK Nhúng &amp; Đa Môi trường — Tài liệu GAP" />
   <meta property="og:description" content="Cài đặt CLI gap (22 lệnh gồm exec &amp; hub), nhúng Rust SDK (embed-minimal / embed-ipc), dùng TypeScript WebCrypto &amp; Python SDK và gắn Agent Skill." />
-  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/install-and-rust-sdk.html" />
-  <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/install-and-rust-sdk.html" />
-  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/install-and-rust-sdk.html" />
-  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/install-and-rust-sdk.html" />
+  <meta property="og:url" content="https://vnknowledge2014.github.io/omni-graph-protocol/vi/getting-started/install-and-rust-sdk.html" />
+  <link rel="canonical" href="https://vnknowledge2014.github.io/omni-graph-protocol/vi/getting-started/install-and-rust-sdk.html" />
+  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/omni-graph-protocol/getting-started/install-and-rust-sdk.html" />
+  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/omni-graph-protocol/vi/getting-started/install-and-rust-sdk.html" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f766e&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="../../styles.css" />
 </head>
@@ -214,7 +214,7 @@
       <article class="doc-article">
         <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Cài đặt CLI &amp; Rust SDK (GAP v2.2.0)
 
-1. **Cài CLI (`22` lệnh con):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
+1. **Cài CLI (`22` lệnh con):** `cargo install --git https://github.com/vnknowledge2014/omni-graph-protocol gap-cli --locked` (gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
 2. **Crate Rust &amp; Mesh Nhúng (`embed-minimal` / `embed-ipc`):** Nhúng `EmbeddedGatewayBuilder` với `routes_explicit()`, gọi trực tiếp `execute()` / `decide()`, bật/tắt nóng `0`–`3` chế độ (`enable_local_ipc()` / `set_transport_modes()`), và tăng tốc khởi động bằng `SnapshotCache`.
 3. **TypeScript Trình duyệt/WebCrypto &amp; Python SDK:** `sdks/typescript/src/` sạch import `node:*`/`process.*` nhờ SHA-256 FIPS 180-4 thuần JS + WebCrypto, kèm đủ hàm `decide` và A2A v1.0.
 4. **Agent Skill (`agentskills.io`):** Sao chép `skills/gap-protocol/` và kiểm tra bằng `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
@@ -259,7 +259,7 @@
       <span class="tip" role="status"></span>
     </span>
   </div>
-  <pre role="region" aria-label="Terminal — Cài đặt Công cụ CLI gap Thống nhất" tabindex="0"><code id="sdk-install-cli" class="language-terminal">cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked
+  <pre role="region" aria-label="Terminal — Cài đặt Công cụ CLI gap Thống nhất" tabindex="0"><code id="sdk-install-cli" class="language-terminal">cargo install --git https://github.com/vnknowledge2014/omni-graph-protocol gap-cli --locked
 gap --version
 gap --help</code></pre>
 </figure><p>Hoặc clone và biên dịch offline bằng thư mục <code>.local/vendor/</code> có sẵn:</p><figure class="code-figure">
@@ -275,7 +275,7 @@ gap --help</code></pre>
       <span class="tip" role="status"></span>
     </span>
   </div>
-  <pre role="region" aria-label="Terminal — Biên dịch Offline Tái lập" tabindex="0"><code id="sdk-build-offline" class="language-terminal">git clone https://github.com/vnknowledge2014/GraphProtocol.git &amp;&amp; cd GraphProtocol
+  <pre role="region" aria-label="Terminal — Biên dịch Offline Tái lập" tabindex="0"><code id="sdk-build-offline" class="language-terminal">git clone https://github.com/vnknowledge2014/omni-graph-protocol.git &amp;&amp; cd omni-graph-protocol
 cargo build --release --offline --locked -p gap-cli
 ./target/release/gap config check examples/walking-skeleton/gap.toml</code></pre>
 </figure>
@@ -302,16 +302,16 @@ rust-version = &quot;1.98.1&quot;
 
 [dependencies]
 # L0: Schema cấu hình (PqcTlsMode, SurrealBranchSpec), ID, AVL Snapshot
-gap-core = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }
+gap-core = { git = &quot;https://github.com/vnknowledge2014/omni-graph-protocol&quot;, branch = &quot;main&quot; }
 # L1: FIPS 203 ML-KEM + FIPS 204 ML-DSA, JWK/JWT lai, Cedar authz, VC receipts
-gap-sec = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }
+gap-sec = { git = &quot;https://github.com/vnknowledge2014/omni-graph-protocol&quot;, branch = &quot;main&quot; }
 # L2: EgressGuard HTTP/2 + client TLS 1.3 hậu lượng tử X25519MLKEM768 thuần Rust
-gap-net = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }
+gap-net = { git = &quot;https://github.com/vnknowledge2014/omni-graph-protocol&quot;, branch = &quot;main&quot; }
 # L2: Native Graph Connector SDK (Connector, ForeachRun, ForeachCollector)
-gap-ngc-sdk = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }
+gap-ngc-sdk = { git = &quot;https://github.com/vnknowledge2014/omni-graph-protocol&quot;, branch = &quot;main&quot; }
 # L4-L5 (tùy chọn): Dual-stack HTTP/2 + HTTP/3 QUIC &amp; lắp ráp server 15 giao thức
-gap-transport = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }
-gap-server = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }</code></pre>
+gap-transport = { git = &quot;https://github.com/vnknowledge2014/omni-graph-protocol&quot;, branch = &quot;main&quot; }
+gap-server = { git = &quot;https://github.com/vnknowledge2014/omni-graph-protocol&quot;, branch = &quot;main&quot; }</code></pre>
 </figure><div tabindex="0" role="region" aria-labelledby="cap-d0a413a9" class="table-wrapper">
   <table class="data-table" style="--col-2: &quot;Tầng&quot;; --col-3: &quot;Chức năng Cốt lõi&quot;;">
     <caption id="cap-d0a413a9">Bảng Vai trò Các Crate GAP cho Nhà phát triển Rust</caption>
@@ -338,7 +338,7 @@ gap-server = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot
       <span class="tip" role="status"></span>
     </span>
   </div>
-  <pre role="region" aria-label="Rust Embed SDK — embed-minimal, embed-ipc, Mesh Động &amp; Đa Chế độ" tabindex="0"><code id="sdk-embed-mesh-v2" class="language-rust">gap-server = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot;, default-features = false, features = [&quot;embed-minimal&quot;, &quot;embed-ipc&quot;] }
+  <pre role="region" aria-label="Rust Embed SDK — embed-minimal, embed-ipc, Mesh Động &amp; Đa Chế độ" tabindex="0"><code id="sdk-embed-mesh-v2" class="language-rust">gap-server = { git = &quot;https://github.com/vnknowledge2014/omni-graph-protocol&quot;, branch = &quot;main&quot;, default-features = false, features = [&quot;embed-minimal&quot;, &quot;embed-ipc&quot;] }
 
 let gw = EmbeddedGatewayBuilder::from_config(cfg)
     .with_branch(&quot;catalog&quot;, TrustTier::T1, catalog_connector)?
@@ -389,7 +389,7 @@ gap exec &#x27;{ customer(id: 1) { id name } }&#x27; --json</code></pre>
     </span>
   </div>
   <pre role="region" aria-label="Terminal — Cài &amp; Kiểm tra Skill skills/gap-protocol/" tabindex="0"><code id="sdk-skill-install" class="language-terminal">mkdir -p .agent/skills
-cp -R /path/to/GraphProtocol/skills/gap-protocol .agent/skills/gap-protocol
+cp -R /path/to/omni-graph-protocol/skills/gap-protocol .agent/skills/gap-protocol
 python3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py
 gap config check .agent/skills/gap-protocol/assets/gap.starter.toml</code></pre>
 </figure><aside class="callout callout-note">

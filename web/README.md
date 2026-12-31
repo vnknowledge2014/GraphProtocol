@@ -6,9 +6,9 @@ Topic-focused **56-page bilingual documentation, Visual Primers, Interactive Tou
 - **Clean static output + agent index:** Built from [`web/site_src/`](site_src/nav.py) via `python3 web/build_site.py` (checked with `python3 web/build_site.py --check` including SVG text bounding-box checks), generating [`llms.txt`](llms.txt), `robots.txt`, `sitemap.xml`, `skills/gap-protocol.zip`, cross-page search (`search-index.en.js` / `search-index.vi.js`), copyable Markdown & code blocks, responsive 3-column shell with right-hand scrollspy, and [`vi.html`](vi.html) redirecting to [`vi/index.html`](vi/index.html).
 
 Live portals on GitHub Pages:
-- **English:** [https://vnknowledge2014.github.io/GraphProtocol/](https://vnknowledge2014.github.io/GraphProtocol/) (`web/index.html` + 27 subpages)
-- **Tiếng Việt:** [https://vnknowledge2014.github.io/GraphProtocol/vi/](https://vnknowledge2014.github.io/GraphProtocol/vi/) (also [`/vi.html`](https://vnknowledge2014.github.io/GraphProtocol/vi.html))
-- **AI Agent Skill Bundle:** [`https://vnknowledge2014.github.io/GraphProtocol/skills/gap-protocol.zip`](https://vnknowledge2014.github.io/GraphProtocol/skills/gap-protocol.zip)
+- **English:** [https://vnknowledge2014.github.io/omni-graph-protocol/](https://vnknowledge2014.github.io/omni-graph-protocol/) (`web/index.html` + 27 subpages)
+- **Tiếng Việt:** [https://vnknowledge2014.github.io/omni-graph-protocol/vi/](https://vnknowledge2014.github.io/omni-graph-protocol/vi/) (also [`/vi.html`](https://vnknowledge2014.github.io/omni-graph-protocol/vi.html))
+- **AI Agent Skill Bundle:** [`https://vnknowledge2014.github.io/omni-graph-protocol/skills/gap-protocol.zip`](https://vnknowledge2014.github.io/omni-graph-protocol/skills/gap-protocol.zip)
 
 ## 1. Rebuild & Validate Static Site
 

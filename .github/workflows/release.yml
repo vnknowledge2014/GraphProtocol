@@ -369,7 +369,7 @@ jobs:
           - **18 unified protocols & 43/43 \`#![forbid(unsafe_code)]\` Rust crates**: REST/OpenAPI, GraphQL, gRPC, SQL, CLI, Code AST, Vector, Peer, NDC, OLAP, SurrealDB v3/v4, MCP, A2A v1.0, AG-UI, Browser AXTree/WebMCP, Desktop Computer Use, LSP, Obsidian/PDF/LibreOffice UNO \`.oxt\`, and cost-capped AI Video (\`ComfyUI\`/\`Veo\`/\`Kling\`/\`OmniStudio\`).
           - **40 built-in AST languages + reproducible WASM grammar pack**: \`lang-core\` (9), \`lang-extended\` (17), \`lang-fp\` (10 functional languages incl. pure-Rust \`Clojure\`), and 4 structured formats enabled by default in \`gap-cli\` (\`code-all-grammars\`), plus \`starlark.wasm\` / \`scheme.wasm\`.
           - **Zero-trust & post-quantum governance**: 651 fixed discovery tokens, Cedar default-deny (\`54.9 ns/res\`), \`X25519MLKEM768\` TLS 1.3, \`Ed25519 + ML-DSA-65\` W3C VC v2.0 receipts, LMAX Disruptor rings, and \`CMP-010\` stateful MCP negotiation.
-          - **Flagship bilingual website & skill bundle**: Explore https://vnknowledge2014.github.io/GraphProtocol/ (EN / VI) — designed with \`Taste Skill\` × \`Primer Craft\` (\`Lighthouse 99 / 100 / 100 / 100 / 100\`).
+          - **Flagship bilingual website & skill bundle**: Explore https://vnknowledge2014.github.io/omni-graph-protocol/ (EN / VI) — designed with \`Taste Skill\` × \`Primer Craft\` (\`Lighthouse 99 / 100 / 100 / 100 / 100\`).
 
           ### Verify Downloads
 

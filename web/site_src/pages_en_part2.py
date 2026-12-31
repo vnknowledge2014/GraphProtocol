@@ -584,7 +584,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener noreferrer">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v2.2.0 (Milestone M23: 18 protocols, 43/43 forbid(unsafe_code) crates, 67 ADRs, 40 AST languages incl. 10 FP + wasmi WASM sandbox ADR-067, Live LibreOffice UNO .oxt ADR-065, AI Video Providers ComfyUI/Veo/Kling/OmniStudio ADR-066; M22 A2A Dual-Tier Profiles ADR-060, Tree-sitter 0.27.1 Vectorless AST ADR-061, gap-ngc-lsp ADR-062, gap-ngc-docs ADR-063, ArtifactRef + gap-ngc-media ADR-064; M21 Adaptive Engine; M20 Zero-Unsafe & Hardening; M19 Computer Use; M18 System-1 Decision v2; M17 LMAX & GAPB v1; M16 Multi-Mode Transports); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v2.2.0 (Milestone M23: 18 protocols, 43/43 forbid(unsafe_code) crates, 67 ADRs, 40 AST languages incl. 10 FP + wasmi WASM sandbox ADR-067, Live LibreOffice UNO .oxt ADR-065, AI Video Providers ComfyUI/Veo/Kling/OmniStudio ADR-066; M22 A2A Dual-Tier Profiles ADR-060, Tree-sitter 0.27.1 Vectorless AST ADR-061, gap-ngc-lsp ADR-062, gap-ngc-docs ADR-063, ArtifactRef + gap-ngc-media ADR-064; M21 Adaptive Engine; M20 Zero-Unsafe & Hardening; M19 Computer Use; M18 System-1 Decision v2; M17 LMAX & GAPB v1; M16 Multi-Mode Transports); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/omni-graph-protocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "en",
@@ -596,7 +596,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
 - **20 Architectural Invariants (`INV-01..20`):** Enforced continuously via `tools/spec_trace.py --strict`, 20 fuzz targets, and `tools/check_egress.py`.
 - **ASD-STE100 Controlled Vocabulary:** Checked automatically by `python3 dist/check-ste100.py`.
 - **Author:** Duy Đức Nguyễn (Infinite Agent Labs, ORCID `0009-0009-4741-5637`).
-- **Repository:** `https://github.com/vnknowledge2014/GraphProtocol`
+- **Repository:** `https://github.com/vnknowledge2014/omni-graph-protocol`
 """,
     }
 

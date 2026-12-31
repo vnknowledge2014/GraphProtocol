@@ -352,7 +352,7 @@ def render_landing_page(lang: str) -> str:
     a = lambda rel: link_to_asset("home", lang, rel)
     alt_lang_href = link_to_mirror("home", lang)
 
-    canonical_base = "https://vnknowledge2014.github.io/GraphProtocol/"
+    canonical_base = "https://vnknowledge2014.github.io/omni-graph-protocol/"
     canonical_url = canonical_base if lang == "en" else f"{canonical_base}vi/"
 
     css_href = a("landing.css")
@@ -704,7 +704,7 @@ def render_landing_page(lang: str) -> str:
         <div class="ft-meta">
           <a href="{esc(design_href)}">DESIGN.md</a>
           <a href="{esc(llms_href)}">llms.txt</a>
-          <a href="https://github.com/vnknowledge2014/GraphProtocol" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/vnknowledge2014/omni-graph-protocol" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
       </div>
       <div class="ft-mark-wrap">{_footer_wordmark_svg()}</div>

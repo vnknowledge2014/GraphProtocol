@@ -168,8 +168,8 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
     u = lambda target: link_to_page(slug, target, lang)
     a = lambda asset: link_to_asset(slug, lang, asset)
     mirror_href = link_to_mirror(slug, lang)
-    en_alt = f"https://vnknowledge2014.github.io/GraphProtocol/{page_out_path(slug, 'en')}"
-    vi_alt = f"https://vnknowledge2014.github.io/GraphProtocol/{page_out_path(slug, 'vi')}"
+    en_alt = f"https://vnknowledge2014.github.io/omni-graph-protocol/{page_out_path(slug, 'en')}"
+    vi_alt = f"https://vnknowledge2014.github.io/omni-graph-protocol/{page_out_path(slug, 'vi')}"
 
     # Inline data-URI favicon (zero external network fetches, passes offline --check)
     favicon_uri = (
@@ -295,8 +295,8 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
   <meta property="og:type" content="website" />
   <meta property="og:title" content="{esc(title)} — {esc(c['site_name'])}" />
   <meta property="og:description" content="{esc(summary)}" />
-  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/{esc(out_path)}" />
-  <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/{esc(out_path)}" />
+  <meta property="og:url" content="https://vnknowledge2014.github.io/omni-graph-protocol/{esc(out_path)}" />
+  <link rel="canonical" href="https://vnknowledge2014.github.io/omni-graph-protocol/{esc(out_path)}" />
   <link rel="alternate" hreflang="en" href="{esc(en_alt)}" />
   <link rel="alternate" hreflang="vi" href="{esc(vi_alt)}" />
   <link rel="icon" type="image/svg+xml" href="{esc(favicon_uri)}" />
@@ -505,7 +505,7 @@ def build_search_index(lang: str, pages_dict: dict[str, dict]) -> list[dict]:
 
 def render_llms_txt() -> str:
     """Render Apollo-style `/llms.txt` directory covering both English and Vietnamese docs."""
-    base = "https://vnknowledge2014.github.io/GraphProtocol"
+    base = "https://vnknowledge2014.github.io/omni-graph-protocol"
     lines = [
         "# Graph Agent Protocol (GAP) Documentation",
         "",
@@ -609,13 +609,13 @@ def render_robots_txt() -> str:
     return (
         "User-agent: *\n"
         "Allow: /\n"
-        "Sitemap: https://vnknowledge2014.github.io/GraphProtocol/sitemap.xml\n"
+        "Sitemap: https://vnknowledge2014.github.io/omni-graph-protocol/sitemap.xml\n"
     )
 
 
 def render_sitemap_xml() -> str:
     """Render `web/sitemap.xml` covering all bilingual HTML pages."""
-    base = "https://vnknowledge2014.github.io/GraphProtocol"
+    base = "https://vnknowledge2014.github.io/omni-graph-protocol"
     urls = []
     for lang in ("en", "vi"):
         for p in PAGES:
